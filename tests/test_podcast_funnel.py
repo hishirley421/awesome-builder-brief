@@ -592,6 +592,17 @@ class PodcastFunnelTests(unittest.TestCase):
                 duration_seconds=2400,
                 views=60_000,
             ),
+            # Should DROP: a16z crypto tokens episode (must not match bare "tokens")
+            _make_video(
+                video_id="a16z_crypto_tokens",
+                channel_handle="a16z",
+                channel_id="UC9cn0TuPq4dnbTY-CBsm8XA",
+                title="Crypto Tokens & DeFi Governance",
+                description="Layer-1 governance, staking rewards, and DAO treasury.",
+                published_at=now - timedelta(days=1),
+                duration_seconds=2400,
+                views=60_000,
+            ),
             # Should KEEP: a16z AI episode
             _make_video(
                 video_id="a16z_ai",
@@ -599,6 +610,17 @@ class PodcastFunnelTests(unittest.TestCase):
                 channel_id="UC9cn0TuPq4dnbTY-CBsm8XA",
                 title="Scaling AI Agents and LLM Inference in Enterprise",
                 description="Deep look at model routing, RAG, and agent evals.",
+                published_at=now - timedelta(days=1),
+                duration_seconds=2400,
+                views=60_000,
+            ),
+            # Should KEEP: genuine AI compound terms (LLM Evals & Tokenization)
+            _make_video(
+                video_id="a16z_llm_evals",
+                channel_handle="a16z",
+                channel_id="UC9cn0TuPq4dnbTY-CBsm8XA",
+                title="LLM Evals & Tokenization Benchmarks",
+                description="Context token budgets and evaluation suites for models.",
                 published_at=now - timedelta(days=1),
                 duration_seconds=2400,
                 views=60_000,
@@ -647,6 +669,29 @@ class PodcastFunnelTests(unittest.TestCase):
                 duration_seconds=1800,
                 views=45_000,
             ),
+            # Should KEEP: LangChain Interrupt talk with footer quickstart CTA & tutorial tag
+            _make_video(
+                video_id="lc_interrupt_footer",
+                channel_handle="LangChain",
+                channel_id="UC_langchain",
+                title="Interrupt: How Klarna Built Production Agents (v1.0 Architecture)",
+                description="Klarna engineers unpack production agent architecture. Check our quickstart in the link below.",
+                tags=["LangChain tutorial", "agents", "production"],
+                published_at=now - timedelta(days=1),
+                duration_seconds=1800,
+                views=45_000,
+            ),
+            # Should DROP: Lenny non-AI business/career episode (must not match bare "alignment"/"evaluation")
+            _make_video(
+                video_id="lenny_non_ai_align",
+                channel_handle="LennysPodcast",
+                channel_id="UC6t1O76G0jYXOAoYCm153dA",
+                title="Career Alignment & Performance Evaluation Frameworks",
+                description="Executive team alignment and quarterly evaluation rubrics.",
+                published_at=now - timedelta(days=1),
+                duration_seconds=3600,
+                views=90_000,
+            ),
             # Should KEEP: Lenny's Podcast AI/builder guest
             _make_video(
                 video_id="lenny_ai",
@@ -657,6 +702,28 @@ class PodcastFunnelTests(unittest.TestCase):
                 published_at=now - timedelta(days=1),
                 duration_seconds=3600,
                 views=90_000,
+            ),
+            # Should DROP: Ryan Peterman non-AI career alignment & evaluation episode
+            _make_video(
+                video_id="ryan_non_ai_eval",
+                channel_handle="RyanLPeterman",
+                channel_id="UC_ryan",
+                title="Career Alignment & Performance Evaluation",
+                description="How managers calibrate annual performance evaluation ratings.",
+                published_at=now - timedelta(days=1),
+                duration_seconds=1800,
+                views=50_000,
+            ),
+            # Should KEEP: Ryan Peterman genuine AI Alignment episode
+            _make_video(
+                video_id="ryan_ai_alignment",
+                channel_handle="RyanLPeterman",
+                channel_id="UC_ryan",
+                title="AI Alignment & RLHF Systems at Frontier Labs",
+                description="Post-training alignment research and safety eval harnesses.",
+                published_at=now - timedelta(days=1),
+                duration_seconds=2200,
+                views=50_000,
             ),
             # Should DROP: Ryan Peterman pure comp/career prep
             _make_video(
@@ -713,9 +780,28 @@ class PodcastFunnelTests(unittest.TestCase):
         )
         survivor_ids = {v["video_id"] for v in survivors}
 
-        for expected_drop in ("a16z_crypto", "lex_mma", "lc_promo", "ryan_career", "yc_non_ai"):
+        for expected_drop in (
+            "a16z_crypto",
+            "a16z_crypto_tokens",
+            "lex_mma",
+            "lc_promo",
+            "lenny_non_ai_align",
+            "ryan_career",
+            "ryan_non_ai_eval",
+            "yc_non_ai",
+        ):
             self.assertNotIn(expected_drop, survivor_ids)
-        for expected_keep in ("a16z_ai", "lex_ai", "lc_interrupt", "lenny_ai", "ryan_ai", "yc_ai"):
+        for expected_keep in (
+            "a16z_ai",
+            "a16z_llm_evals",
+            "lex_ai",
+            "lc_interrupt",
+            "lc_interrupt_footer",
+            "lenny_ai",
+            "ryan_ai",
+            "ryan_ai_alignment",
+            "yc_ai",
+        ):
             self.assertIn(expected_keep, survivor_ids)
 
         # Also verify case-insensitive disabled_handles filtering (with leading '@')
@@ -991,6 +1077,48 @@ class PodcastFunnelTests(unittest.TestCase):
             self.assertFalse(small_out[0]["transcript_budgeted"])
             self.assertEqual(small_out[0]["transcript_chars"], small_out[0]["transcript_total_chars"])
             self.assertGreater(small_out[0]["transcript_chars"], 18_000)
+
+        # Verify duration_seconds == 0 with non-empty title does NOT pass metadata(duration_seconds=0),
+        # so fetch_watch_metadata runs and enforces the 90% coverage gate
+        zero_dur_ep = _make_video(
+            video_id="zeroDurVid1",
+            channel_handle="dwarkeshpatel",
+            channel_id="UCXl4i9dYBrFOabk0xGmbkRA",
+            title="Unenriched RSS Episode",
+            published_at=now - timedelta(days=1),
+            duration_seconds=0,
+            chapters=[],
+        )
+        partial_snippets = [
+            _FakeSnippet(text="Opening discussion.", start=0.0, duration=10.0),
+            _FakeSnippet(text="Stops halfway at 50 percent.", start=490.0, duration=10.0),
+        ]
+        partial_api = MagicMock(
+            side_effect=lambda: MagicMock(
+                list=MagicMock(
+                    return_value=_FakeTranscriptList(
+                        [_FakeTranscript("en", is_generated=False, snippets=partial_snippets)]
+                    )
+                )
+            )
+        )
+        del partial_api.list_transcripts
+        watch_session = MagicMock()
+        watch_session.get.return_value = _make_http_resp(
+            200,
+            text=_make_watch_html(video_id="zeroDurVid1", title="Unenriched RSS Episode", duration_seconds=1000),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_dir = Path(tmp) / "cache" / "transcripts"
+            with (
+                patch("builder_brief.youtube_transcript.get_thread_session", return_value=watch_session),
+                patch("builder_brief.youtube_transcript.YouTubeTranscriptApi", partial_api),
+            ):
+                zero_dur_out = attach_step1_transcripts([zero_dur_ep], cache_dir=cache_dir)
+
+        self.assertEqual(watch_session.get.call_count, 1)
+        self.assertTrue(zero_dur_out[0]["transcript_unavailable"])
+        self.assertIn("coverage", zero_dur_out[0]["transcript_error"].lower())
 
 
 if __name__ == "__main__":

@@ -76,9 +76,12 @@ _STRONG_AI_RE = re.compile(
     r"machine learning|deep learning|reinforcement learning|rlhf|post-training|pre-training|"
     r"fine-?tun(?:e|ing)|rag|retrieval[- ]augmented|embedding(?:s)?|vector database(?:s)?|"
     r"ai agent(?:s)?|coding agent(?:s)?|agentic|mcp|model context protocol|inference|vllm|"
-    r"cuda|tpu|gpu(?:s)?|eval(?:s|uation)?|synthetic data|mechanistic interpretability|"
-    r"alignment|reasoning model(?:s)?|cursor|devin|copilot|vibe coding|neural|tokenization|"
-    r"token(?:s)?|kv[- ]cache|speculative decoding|quantization|fp8|fp4)\b",
+    r"cuda|tpu|gpu(?:s)?|(?:llm|model|agent|ai)\s+eval(?:s|uation(?:s)?)?|eval\s+(?:harness(?:es)?|benchmark(?:s)?|suite(?:s)?)|"
+    r"synthetic data|mechanistic interpretability|(?:ai|model|llm|rlhf|safety)\s+alignment|"
+    r"alignment\s+(?:research|science|faking|tax)|reasoning model(?:s)?|cursor|devin|copilot|vibe coding|"
+    r"neural|tokenization|(?:context|input|output|reasoning|thinking|llm|model)\s+token(?:s)?|"
+    r"token\s+(?:window|limit|budget|throughput|generation|prediction|efficiency|pricing)|"
+    r"kv[- ]cache|speculative decoding|quantization|fp8|fp4)\b",
     re.IGNORECASE,
 )
 
@@ -120,8 +123,9 @@ _LEX_EXCLUDE_RE = re.compile(
 _RYAN_EXCLUDE_RE = re.compile(
     r"\b(?:total comp(?:ensation)?|compensation|salary negotiation|negotiate\b.{0,20}\bsalary|"
     r"job offer|promotion(?:s)?|promo packet|staff promo|career ladder|career advice|"
-    r"performance review|pip|leetcode|system design interview|behavioral interview|"
-    r"coding interview|interview prep|resume review|mock interview|job hunt|layoff(?:s)?)\b",
+    r"career alignment|performance evaluation|performance review|pip|leetcode|"
+    r"system design interview|behavioral interview|coding interview|interview prep|"
+    r"resume review|mock interview|job hunt|layoff(?:s)?)\b",
     re.IGNORECASE,
 )
 
@@ -130,12 +134,25 @@ _VENDOR_INCLUDE_RE = re.compile(
     re.IGNORECASE,
 )
 
-_VENDOR_EXCLUDE_RE = re.compile(
-    r"(?:"
-    r"\b(?:introducing langchain|changelog|quickstart|tutorial|release notes|new feature(?:s)?|"
-    r"product demo|getting started|crash course|how to use langchain)\b"
-    r"|\bv[01]\.\d*"
-    r")",
+_VENDOR_CONF_INTERVIEW_RE = re.compile(
+    r"\b(?:interrupt|interview|how\b.{1,45}\bbuilt|in production|case study|fireside)\b",
+    re.IGNORECASE,
+)
+
+_VENDOR_HARD_PROMO_RE = re.compile(
+    r"\b(?:introducing langchain|changelog|release notes|new feature(?:s)?|product demo)\b",
+    re.IGNORECASE,
+)
+
+_VENDOR_TITLE_PROMO_RE = re.compile(
+    r"\b(?:quickstart|tutorial|getting started|crash course|how to use langchain)\b",
+    re.IGNORECASE,
+)
+
+_VENDOR_VERSION_RE = re.compile(r"\bv[01]\.\d*", re.IGNORECASE)
+
+_VENDOR_FOOTER_PROMO_RE = re.compile(
+    r"(?:" + _VENDOR_TITLE_PROMO_RE.pattern + r"|" + _VENDOR_VERSION_RE.pattern + r")",
     re.IGNORECASE,
 )
 
@@ -1026,9 +1043,26 @@ def _passes_topic_filter(
         return guest_match or bool(_LIGHT_AI_RE.search(full_text))
 
     if category == "vendor_filtered":
-        if _VENDOR_EXCLUDE_RE.search(title) or _VENDOR_EXCLUDE_RE.search(desc_no_urls) or _VENDOR_EXCLUDE_RE.search(tags_text):
+        include_in_title = bool(_VENDOR_INCLUDE_RE.search(title))
+        conf_interview_in_title = bool(_VENDOR_CONF_INTERVIEW_RE.search(title))
+        include_anywhere = guest_match or include_in_title or bool(_VENDOR_INCLUDE_RE.search(full_text))
+
+        if _VENDOR_HARD_PROMO_RE.search(title) or _VENDOR_TITLE_PROMO_RE.search(title):
             return False
-        return guest_match or bool(_VENDOR_INCLUDE_RE.search(full_text))
+        if _VENDOR_VERSION_RE.search(title) and not (guest_match or conf_interview_in_title):
+            return False
+        if not include_anywhere:
+            return False
+
+        body_or_tags_hard = bool(_VENDOR_HARD_PROMO_RE.search(desc_no_urls) or _VENDOR_HARD_PROMO_RE.search(tags_text))
+        if body_or_tags_hard and not (guest_match or conf_interview_in_title):
+            return False
+
+        body_or_tags_footer = bool(_VENDOR_FOOTER_PROMO_RE.search(desc_no_urls) or _VENDOR_FOOTER_PROMO_RE.search(tags_text))
+        if body_or_tags_footer and not (guest_match or include_in_title):
+            return False
+
+        return True
 
     if category == "mixed":
         strong_in_title = bool(_STRONG_AI_RE.search(title))
@@ -1325,11 +1359,10 @@ def _call_fetch_transcript(
     accepts_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
 
     dur = _safe_int(episode.get("duration_seconds"), 0)
-    if (accepts_var_kw or "duration_seconds" in params) and dur > 0:
-        kwargs["duration_seconds"] = dur
-    if accepts_var_kw or "metadata" in params:
-        has_meta = dur > 0 or bool(episode.get("title") or episode.get("description") or episode.get("chapters"))
-        if has_meta:
+    if dur > 0:
+        if accepts_var_kw or "duration_seconds" in params:
+            kwargs["duration_seconds"] = dur
+        if accepts_var_kw or "metadata" in params:
             kwargs["metadata"] = {
                 "video_id": video_id,
                 "title": episode.get("title", ""),
