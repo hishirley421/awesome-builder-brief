@@ -1,0 +1,797 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+
+def _make_response(status_code: int, payload: object) -> MagicMock:
+    resp = MagicMock()
+    resp.status_code = status_code
+    resp.text = json.dumps(payload)
+    resp.json.return_value = payload
+    return resp
+
+
+def _make_tweet(
+    tweet_id: str,
+    handle: str,
+    text: str,
+    *,
+    name: str | None = None,
+    created_at: str = "2026-12-16T10:00:00+00:00",
+    likes: int = 100,
+    replies: int = 10,
+    retweets: int = 5,
+    quotes: int = 2,
+    conversation_id: str | None = None,
+    is_reply: bool = False,
+    in_reply_to_id: str = "",
+    in_reply_to_username: str = "",
+    is_note_tweet: bool = False,
+    note_tweet: dict | None = None,
+    entities_urls: list[dict] | None = None,
+    article: dict | None = None,
+    quoted_tweet: dict | None = None,
+) -> dict:
+    obj: dict = {
+        "id": tweet_id,
+        "url": f"https://x.com/{handle}/status/{tweet_id}",
+        "text": text,
+        "createdAt": created_at,
+        "likeCount": likes,
+        "replyCount": replies,
+        "retweetCount": retweets,
+        "quoteCount": quotes,
+        "conversationId": conversation_id or tweet_id,
+        "isReply": is_reply,
+        "author": {
+            "userName": handle,
+            "name": name or handle.title(),
+            "description": "AI systems builder",
+        },
+    }
+    if in_reply_to_id:
+        obj["inReplyToId"] = in_reply_to_id
+    if in_reply_to_username:
+        obj["inReplyToUsername"] = in_reply_to_username
+    if is_note_tweet:
+        obj["isNoteTweet"] = True
+    if note_tweet is not None:
+        obj["note_tweet"] = note_tweet
+    if entities_urls is not None:
+        obj["entities"] = {"urls": entities_urls}
+    if article is not None:
+        obj["article"] = article
+    if quoted_tweet is not None:
+        obj["quoted_tweet"] = quoted_tweet
+    return obj
+
+
+class XPipelineTests(unittest.TestCase):
+    def test_discussion_heat_and_four_stage_funnel_diversity(self) -> None:
+        from builder_brief.x_fetcher import (
+            apply_quality_funnel,
+            calc_discussion_heat,
+            select_diverse_context_rows,
+        )
+
+        # Exact HN-style formula: likes + replies*12 + retweets*3 + quotes*8 + 180*has_article
+        base_row = {
+            "likes": 100,
+            "replies": 10,
+            "retweets": 5,
+            "quotes": 2,
+            "has_article": False,
+            "is_icymi": False,
+            "is_repeat_ext": False,
+        }
+        expected_base = 100 + 10 * 12 + 5 * 3 + 2 * 8
+        self.assertEqual(calc_discussion_heat(base_row), expected_base)
+
+        article_row = {**base_row, "has_article": True}
+        self.assertEqual(calc_discussion_heat(article_row), expected_base + 180)
+
+        icymi_row = {**article_row, "is_icymi": True}
+        self.assertEqual(calc_discussion_heat(icymi_row), int((expected_base + 180) * 0.25))
+
+        repeat_row = {**base_row, "is_repeat_ext": True}
+        self.assertEqual(calc_discussion_heat(repeat_row), int(expected_base * 0.25))
+
+        shared_ext = "https://example.org/engineering/kv-cache-benchmark?utm_source=x"
+        shared_qt = "https://x.com/target/status/999"
+
+        raw_rows = [
+            # Empty reaction QT -> dropped in Stage 1
+            {
+                "id": "1",
+                "url": "https://x.com/chatter/status/1",
+                "author_handle": "chatter",
+                "text": "Agree!\n[Quoted @someone (https://x.com/someone/status/88)]: Deep kernel post",
+                "quoted_tweet": {"url": "https://x.com/someone/status/88"},
+                "likes": 50,
+                "replies": 2,
+                "retweets": 1,
+                "quotes": 0,
+                "has_article": False,
+                "ext_urls": [],
+            },
+            # Low-signal short chatter without links -> dropped in Stage 1
+            {
+                "id": "2",
+                "url": "https://x.com/chatter/status/2",
+                "author_handle": "chatter",
+                "text": "gm builders",
+                "likes": 40,
+                "replies": 3,
+                "retweets": 0,
+                "quotes": 0,
+                "has_article": False,
+                "ext_urls": [],
+            },
+            # 3 authors quoting the same target/external URL -> cross_author_target_cap=2 drops 3rd
+            {
+                "id": "3",
+                "url": "https://x.com/alice/status/3",
+                "author_handle": "alice",
+                "text": "Detailed breakdown of KV cache memory hierarchy and GPU occupancy tradeoffs.",
+                "quoted_tweet": {"url": shared_qt},
+                "ext_urls": [shared_ext],
+                "likes": 400,
+                "replies": 30,
+                "retweets": 20,
+                "quotes": 5,
+                "has_article": False,
+            },
+            {
+                "id": "4",
+                "url": "https://x.com/bob/status/4",
+                "author_handle": "bob",
+                "text": "We reproduced the KV cache latency numbers across H100 nodes in production.",
+                "quoted_tweet": {"url": shared_qt},
+                "ext_urls": [shared_ext],
+                "likes": 300,
+                "replies": 25,
+                "retweets": 15,
+                "quotes": 4,
+                "has_article": False,
+            },
+            {
+                "id": "5",
+                "url": "https://x.com/carol/status/5",
+                "author_handle": "carol",
+                "text": "Another independent check on the same KV cache benchmark and quantization setup.",
+                "quoted_tweet": {"url": shared_qt},
+                "ext_urls": [shared_ext],
+                "likes": 200,
+                "replies": 20,
+                "retweets": 10,
+                "quotes": 3,
+                "has_article": False,
+            },
+            # Author alice has 2 more independent high-signal posts -> total 3 for alice -> cap 2 drops 1
+            {
+                "id": "6",
+                "url": "https://x.com/alice/status/6",
+                "author_handle": "alice",
+                "text": "Open-sourcing our deterministic CUDA graph capture profiler for vLLM workloads.",
+                "ext_urls": ["https://github.com/org/cuda-graph-profiler"],
+                "likes": 350,
+                "replies": 22,
+                "retweets": 18,
+                "quotes": 4,
+                "has_article": False,
+            },
+            {
+                "id": "7",
+                "url": "https://x.com/alice/status/7",
+                "author_handle": "alice",
+                "text": "Benchmarking FP8 vs BF16 attention kernels on long-context tool-calling evals.",
+                "ext_urls": [],
+                "likes": 120,
+                "replies": 8,
+                "retweets": 5,
+                "quotes": 1,
+                "has_article": False,
+            },
+            # Non-stale lower-heat builder dave vs stale high-heat ICYMI builder eve
+            {
+                "id": "8",
+                "url": "https://x.com/dave/status/8",
+                "author_handle": "dave",
+                "text": "Post-mortem on distributed checkpointing stalls at 1024-GPU scale and how we fixed it.",
+                "ext_urls": [],
+                "likes": 80,
+                "replies": 4,
+                "retweets": 2,
+                "quotes": 1,
+                "has_article": False,
+            },
+            {
+                "id": "9",
+                "url": "https://x.com/eve/status/9",
+                "author_handle": "eve",
+                "text": "ICYMI: reposting our runtime architecture blog from last week with updated benchmarks.",
+                "ext_urls": [],
+                "likes": 900,
+                "replies": 30,
+                "retweets": 20,
+                "quotes": 5,
+                "has_article": False,
+                "is_icymi": True,
+            },
+        ]
+        for r in raw_rows:
+            r["heat_score"] = calc_discussion_heat(r)
+
+        kept, drops = apply_quality_funnel(raw_rows, per_account_cap=2, cross_author_target_cap=2)
+        kept_ids = {r["id"] for r in kept}
+        self.assertEqual(drops["dropped_low_signal"], 2)
+        self.assertEqual(drops["dropped_cluster"], 1)
+        self.assertEqual(drops["dropped_cap"], 1)
+        self.assertEqual(kept_ids, {"3", "4", "6", "8", "9"})
+
+        # Breadth-first selection (limit=3):
+        # alice (2 posts), bob (1 post), dave (1 post), eve (1 ICYMI post)
+        # Wave 1 picks 1 non-stale post per unique builder: alice(#3), bob(#4), dave(#8) -> before alice's 2nd(#6) or eve(#9)
+        diverse = select_diverse_context_rows(kept, limit=3)
+        self.assertEqual([r["id"] for r in diverse], ["3", "4", "8"])
+
+    def test_partial_inline_x_article_triggers_full_fetch_and_explicit_cap_warning(self) -> None:
+        from builder_brief.x_content import has_complete_article_body
+        from builder_brief.x_fetcher import fetch_x_list, format_x_context
+
+        teaser_contents = [
+            {"text": "Paragraph 1: Why speculative decoding plateaus on memory-bound batch sizes."},
+            {"text": "Paragraph 2: Here is our benchmark setup across four inference engines."},
+        ]
+        partial_article = {
+            "title": "Deep Speculative Decoding Analysis",
+            "preview_text": "Why speculative decoding plateaus on memory-bound batch sizes.",
+            "contents": teaser_contents,
+        }
+        self.assertFalse(has_complete_article_body(partial_article, min_chars=800))
+
+        now_dt = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+        tweet = _make_tweet(
+            "1001",
+            "researcher",
+            "Published a long-form breakdown of speculative decoding throughput. https://t.co/art1",
+            created_at="2026-12-16T10:00:00+00:00",
+            likes=450,
+            replies=42,
+            retweets=60,
+            quotes=12,
+            entities_urls=[{"url": "https://t.co/art1", "expanded_url": "https://x.com/i/article/555"}],
+            article=partial_article,
+        )
+
+        body_12k = (("Section detail: kernel occupancy and acceptance length telemetry. " * 200)[:11999] + ".")
+        body_35k = (("Longform analysis paragraph with quantitative profiling traces. " * 600)[:34999] + ".")
+        self.assertEqual(len(body_12k), 12000)
+        self.assertEqual(len(body_35k), 35000)
+
+        def _run_case(full_body: str, *, article_max_chars: int):
+            article_calls: list[dict] = []
+
+            def _fake_get(url: str, *, params=None, headers=None, timeout=None, **_kwargs):
+                self.assertEqual((headers or {}).get("X-API-Key"), "test_api_key")
+                if url.endswith("/twitter/list/tweets"):
+                    return _make_response(200, {"tweets": [tweet], "has_next_page": False})
+                if url.endswith("/twitter/article"):
+                    article_calls.append(dict(params or {}))
+                    return _make_response(
+                        200,
+                        {
+                            "article": {
+                                "title": "Deep Speculative Decoding Analysis",
+                                "contents": [{"text": full_body}],
+                            }
+                        },
+                    )
+                if url.endswith("/twitter/tweet/replies/v2"):
+                    return _make_response(200, {"tweets": []})
+                raise AssertionError(f"Unexpected URL: {url}")
+
+            fake_sess = MagicMock()
+            fake_sess.get.side_effect = _fake_get
+            with patch("builder_brief.x_fetcher.get_thread_session", return_value=fake_sess):
+                rows, stats = fetch_x_list(
+                    "2122626655709729074",
+                    "test_api_key",
+                    article_max_chars=article_max_chars,
+                    now=now_dt,
+                )
+            self.assertEqual(article_calls, [{"tweet_id": "1001"}])
+            self.assertEqual(len(rows), 1)
+            return rows, stats
+
+        # 12,000 chars kept completely intact under default 30,000 cap
+        rows_12k, stats_12k = _run_case(body_12k, article_max_chars=30000)
+        r12 = rows_12k[0]
+        self.assertTrue(r12["has_article"])
+        self.assertEqual(r12["article_total_chars"], 12000)
+        self.assertFalse(r12["article_truncated"])
+        self.assertEqual(len(r12["article_text"]), 12000)
+        ctx_12k = format_x_context(rows_12k, stats_12k, article_max_chars=30000)
+        self.assertIn(body_12k, ctx_12k)
+        self.assertNotIn("TRUNCATION WARNING", ctx_12k)
+
+        # 35,000 chars capped at 30,000 with explicit truncation warning
+        rows_35k_cap, stats_35k_cap = _run_case(body_35k, article_max_chars=30000)
+        r35_cap = rows_35k_cap[0]
+        self.assertEqual(r35_cap["article_total_chars"], 35000)
+        self.assertTrue(r35_cap["article_truncated"])
+        self.assertEqual(len(r35_cap["article_text"]), 30000)
+        ctx_35k_cap = format_x_context(rows_35k_cap, stats_35k_cap, article_max_chars=30000)
+        self.assertIn("TRUNCATION WARNING", ctx_35k_cap)
+        self.assertIn("35000", ctx_35k_cap)
+        self.assertIn("30000", ctx_35k_cap)
+
+        # article_max_chars=0 keeps all 35,000 chars intact with no warning
+        rows_35k_full, stats_35k_full = _run_case(body_35k, article_max_chars=0)
+        r35_full = rows_35k_full[0]
+        self.assertEqual(r35_full["article_total_chars"], 35000)
+        self.assertFalse(r35_full["article_truncated"])
+        self.assertEqual(len(r35_full["article_text"]), 35000)
+        ctx_35k_full = format_x_context(rows_35k_full, stats_35k_full, article_max_chars=0)
+        self.assertIn(body_35k, ctx_35k_full)
+        self.assertNotIn("TRUNCATION WARNING", ctx_35k_full)
+
+    def test_note_tweet_hydration_self_thread_stitching_and_reply_dedup(self) -> None:
+        from builder_brief.x_fetcher import fetch_x_list, format_x_context
+
+        now_dt = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+
+        # 265-char truncated isNoteTweet ending in ellipsis
+        note_prefix = "Architecture deep dive on paged KV cache eviction across multi-node clusters. " * 4
+        truncated_body = note_prefix[:264] + "…"
+        self.assertEqual(len(truncated_body), 265)
+        hydrated_body = "Full hydrated Note Tweet architecture post: " + ("detail " * 80) + " https://t.co/doc1"
+
+        t_note = _make_tweet(
+            "2001",
+            "alice",
+            truncated_body,
+            created_at="2026-12-16T11:00:00+00:00",
+            likes=300,
+            replies=2,
+            retweets=20,
+            quotes=3,
+            is_note_tweet=True,
+        )
+
+        # 3-part author self-thread from bob: root + part 2 in list + part 3 via thread_context
+        t_thread_root = _make_tweet(
+            "3001",
+            "bob",
+            "1/ How we eliminated tail-latency spikes in our multi-tenant agent sandbox 🧵",
+            created_at="2026-12-16T09:00:00+00:00",
+            likes=600,
+            replies=25,
+            retweets=45,
+            quotes=10,
+            conversation_id="3001",
+        )
+        t_thread_part2 = _make_tweet(
+            "3002",
+            "bob",
+            "2/ First, cgroup v2 memory pressure throttled background compaction workers.",
+            created_at="2026-12-16T09:02:00+00:00",
+            likes=120,
+            replies=1,
+            conversation_id="3001",
+            is_reply=True,
+            in_reply_to_id="3001",
+            in_reply_to_username="bob",
+        )
+        t_thread_part3 = _make_tweet(
+            "3003",
+            "bob",
+            "3/ Moving snapshot diffing to io_uring cut p99 latency from 420ms to 38ms.",
+            created_at="2026-12-16T09:04:00+00:00",
+            likes=150,
+            replies=2,
+            conversation_id="3001",
+            is_reply=True,
+            in_reply_to_id="3002",
+            in_reply_to_username="bob",
+        )
+        # Second independent post by bob (must survive per_account_cap=2 because 3-part thread counts as 1!)
+        t_bob_second = _make_tweet(
+            "3010",
+            "bob",
+            "2nd independent post by Bob: releasing open benchmarks for tool-use evaluation suites.",
+            created_at="2026-12-16T10:30:00+00:00",
+            likes=220,
+            replies=2,
+            retweets=10,
+            quotes=2,
+        )
+
+        batch_calls: list[str] = []
+
+        def _fake_get(url: str, *, params=None, headers=None, timeout=None, **_kwargs):
+            if url.endswith("/twitter/list/tweets"):
+                return _make_response(
+                    200,
+                    # Intentionally put part2 before root to verify order-independent chronological stitching
+                    {"tweets": [t_thread_part2, t_note, t_thread_root, t_bob_second], "has_next_page": False},
+                )
+            if url.endswith("/twitter/tweets"):
+                batch_calls.append(str((params or {}).get("tweet_ids") or ""))
+                hydrated_note = _make_tweet(
+                    "2001",
+                    "alice",
+                    hydrated_body,
+                    created_at="2026-12-16T11:00:00+00:00",
+                    likes=300,
+                    replies=2,
+                    is_note_tweet=True,
+                    note_tweet={"text": hydrated_body},
+                    entities_urls=[{"url": "https://t.co/doc1", "expanded_url": "https://docs.example.org/spec"}],
+                )
+                return _make_response(200, {"tweets": [hydrated_note]})
+            if url.endswith("/twitter/tweet/thread_context"):
+                self.assertEqual((params or {}).get("tweetId"), "3001")
+                return _make_response(200, {"tweets": [t_thread_root, t_thread_part3, t_thread_part2]})
+            if url.endswith("/twitter/tweet/replies/v2"):
+                self.assertEqual((params or {}).get("tweetId"), "3001")
+                return _make_response(
+                    200,
+                    {
+                        "tweets": [
+                            # Thread continuation already stitched -> must be stripped from top_replies
+                            t_thread_part2,
+                            t_thread_part3,
+                            # Promoted non-reply ad injected into Relevance feed -> must be stripped
+                            _make_tweet(
+                                "9991",
+                                "ad_sponsor",
+                                "Buy our enterprise cloud credits today with zero commitment and big discounts!",
+                                likes=5000,
+                                replies=50,
+                                conversation_id="9991",
+                                is_reply=False,
+                            ),
+                            # Another promoted tweet with mismatched conversationId -> must be stripped
+                            _make_tweet(
+                                "9992",
+                                "other_promo",
+                                "Check out this completely unrelated webinar on growth hacking pipelines.",
+                                likes=3000,
+                                replies=20,
+                                conversation_id="88888",
+                                is_reply=True,
+                                in_reply_to_id="88888",
+                            ),
+                            # Two standalone author self-replies (outside thread_parts) -> capped at 1!
+                            _make_tweet(
+                                "3004",
+                                "bob",
+                                "@bob Quick addendum: kernel 6.8+ is required for the async ring buffers here.",
+                                likes=90,
+                                replies=4,
+                                conversation_id="3001",
+                                is_reply=True,
+                                in_reply_to_id="3001",
+                                in_reply_to_username="bob",
+                            ),
+                            _make_tweet(
+                                "3005",
+                                "bob",
+                                "@bob Second addendum: full patch series will land upstream next Tuesday.",
+                                likes=75,
+                                replies=3,
+                                conversation_id="3001",
+                                is_reply=True,
+                                in_reply_to_id="3001",
+                                in_reply_to_username="bob",
+                            ),
+                            # Two external community pushbacks
+                            _make_tweet(
+                                "4001",
+                                "reviewer_a",
+                                "@bob Wait: did io_uring bypass cgroup writeback accounting in your benchmarks?",
+                                likes=140,
+                                replies=8,
+                                conversation_id="3001",
+                                is_reply=True,
+                                in_reply_to_id="3001",
+                                in_reply_to_username="bob",
+                            ),
+                            _make_tweet(
+                                "4002",
+                                "reviewer_b",
+                                "@bob We tested the same pattern on ext4 and saw page-cache contention under bursts.",
+                                likes=85,
+                                replies=2,
+                                conversation_id="3001",
+                                is_reply=True,
+                                in_reply_to_id="3001",
+                                in_reply_to_username="bob",
+                            ),
+                        ]
+                    },
+                )
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        ext_excerpt = (
+            "External engineering specification covering distributed lock-free ring buffers and cache coherence. " * 3
+        ).strip()
+        fake_sess = MagicMock()
+        fake_sess.get.side_effect = _fake_get
+        with patch("builder_brief.x_fetcher.get_thread_session", return_value=fake_sess), patch(
+            "builder_brief.x_fetcher.fetch_public_article_text", return_value=ext_excerpt
+        ):
+            rows, stats = fetch_x_list(
+                "2122626655709729074",
+                "test_api_key",
+                per_account_cap=2,
+                now=now_dt,
+            )
+
+        self.assertEqual(batch_calls, ["2001"])
+        self.assertEqual(stats["hydrated_long_tweets"], 1)
+        self.assertEqual(stats["enriched_blogs"], 1)
+        by_id = {r["id"]: r for r in rows}
+
+        # Verify Pre-flight Ruling 3 pinned JSON-serializable schema keys
+        pinned_keys = {
+            "id",
+            "url",
+            "author_handle",
+            "author_name",
+            "created_at",
+            "created_ts",
+            "text",
+            "heat_score",
+            "has_article",
+            "article_title",
+            "article_text",
+            "article_total_chars",
+            "article_truncated",
+            "thread_parts",
+            "quoted_tweet",
+            "top_replies",
+            "ext_urls",
+            "ext_articles",
+            "likes",
+            "replies",
+            "retweets",
+            "quotes",
+            "is_icymi",
+            "is_repeat_ext",
+        }
+        for r in rows:
+            self.assertEqual(set(r.keys()), pinned_keys)
+            json.dumps(r)
+        json.dumps(stats)
+
+        # Bob's 3-part thread counted as 1 post, so both 3001 and 3010 survived per_account_cap=2
+        self.assertEqual(set(by_id.keys()), {"2001", "3001", "3010"})
+
+        # Note tweet hydrated with expanded URL and external blog excerpt
+        self.assertIn("Full hydrated Note Tweet architecture post:", by_id["2001"]["text"])
+        self.assertIn("https://docs.example.org/spec", by_id["2001"]["text"])
+        self.assertIn("https://docs.example.org/spec", by_id["2001"]["ext_urls"])
+        self.assertEqual(
+            by_id["2001"]["ext_articles"],
+            [{"url": "https://docs.example.org/spec", "text": ext_excerpt}],
+        )
+
+        # Self-thread stitched chronologically: 3002 -> 3003
+        thread_parts = by_id["3001"]["thread_parts"]
+        self.assertEqual([p["id"] for p in thread_parts], ["3002", "3003"])
+
+        # top_replies stripped thread IDs (3002, 3003) and ads (9991, 9992), and capped author self-replies at 1
+        top_replies = by_id["3001"]["top_replies"]
+        reply_ids = {r["id"] for r in top_replies}
+        self.assertTrue(reply_ids.isdisjoint({"3002", "3003", "9991", "9992"}))
+        author_self_count = sum(1 for r in top_replies if r["is_author"])
+        self.assertEqual(author_self_count, 1)
+        self.assertEqual(reply_ids, {"3004", "4001", "4002"})
+
+        ctx = format_x_context(
+            rows,
+            stats,
+            recent_headlines=[{"date": "2026-12-15", "headlines": ["Prior Topic"]}],
+        )
+        self.assertIn("RECENT_HEADLINES_BEGIN", ctx)
+        self.assertIn("Prior Topic", ctx)
+        self.assertIn("Author Self-Thread", ctx)
+        self.assertIn("@reviewer_a", ctx)
+        self.assertIn("External Article Excerpt", ctx)
+
+    def test_weekly_window_scales_list_scan_limit_to_1500(self) -> None:
+        from builder_brief.x_fetcher import fetch_x_list
+
+        now_dt = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+
+        # Build 1,600 synthetic tweets across 80 pages (20 per page) within the 7-day window
+        all_tweets = [
+            _make_tweet(
+                str(10000 + i),
+                f"builder_{i % 50}",
+                f"Detailed technical benchmark #{i} measuring compiler scheduling throughput on GPUs.",
+                created_at=(now_dt - timedelta(hours=i // 20 + 1)).isoformat(),
+                likes=50 + (i % 100),
+                replies=5,
+            )
+            for i in range(1600)
+        ]
+
+        def _make_fake_get():
+            def _fake_get(url: str, *, params=None, **_kwargs):
+                if url.endswith("/twitter/list/tweets"):
+                    cursor = str((params or {}).get("cursor") or "0")
+                    page = int(cursor)
+                    chunk = all_tweets[page * 20 : (page + 1) * 20]
+                    has_next = (page + 1) * 20 < len(all_tweets)
+                    return _make_response(
+                        200,
+                        {"tweets": chunk, "has_next_page": has_next, "next_cursor": str(page + 1) if has_next else ""},
+                    )
+                raise AssertionError(f"Unexpected URL: {url}")
+
+            return _fake_get
+
+        fake_sess_24 = MagicMock()
+        fake_sess_24.get.side_effect = _make_fake_get()
+        with patch("builder_brief.x_fetcher.get_thread_session", return_value=fake_sess_24):
+            _rows_24, stats_24 = fetch_x_list(
+                "2122626655709729074",
+                "test_api_key",
+                window_hours=24,
+                enrich_details=False,
+                now=now_dt,
+            )
+        self.assertEqual(stats_24["list_scan_limit"], 300)
+        self.assertEqual(stats_24["scanned"], 300)
+
+        fake_sess_168 = MagicMock()
+        fake_sess_168.get.side_effect = _make_fake_get()
+        with patch("builder_brief.x_fetcher.get_thread_session", return_value=fake_sess_168):
+            _rows_168, stats_168 = fetch_x_list(
+                "2122626655709729074",
+                "test_api_key",
+                window_hours=168,
+                enrich_details=False,
+                now=now_dt,
+            )
+        self.assertEqual(stats_168["list_scan_limit"], 1500)
+        self.assertEqual(stats_168["scanned"], 1500)
+
+    def test_record_x_digest_extracts_published_urls_and_headlines_only_post_draft(self) -> None:
+        from builder_brief.x_fetcher import fetch_x_list, load_x_state, record_x_digest
+
+        now_dt = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+        today_str = "2026-12-16"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state_dir = root / "state"
+            archive_dir = root / "digests" / "x"
+            state_dir.mkdir(parents=True)
+
+            # Seed stale (>7d URL, >5d headline) and fresh entries
+            sent_urls_path = state_dir / "x_sent_urls.json"
+            recent_headlines_path = state_dir / "x_recent_headlines.json"
+            sent_urls_path.write_text(
+                json.dumps(
+                    {
+                        "https://x.com/stale/status/1": "2026-12-08",  # 8 days old -> prune
+                        "https://x.com/recent/status/2": "2026-12-12",  # 4 days old -> keep
+                    }
+                ),
+                encoding="utf-8",
+            )
+            recent_headlines_path.write_text(
+                json.dumps(
+                    {
+                        "2026-12-10": ["Stale Headline 6 Days Ago"],  # 6 days old -> prune
+                        "2026-12-14": ["Recent Headline 2 Days Ago"],  # 2 days old -> keep
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            before_urls = sent_urls_path.read_text(encoding="utf-8")
+            before_heads = recent_headlines_path.read_text(encoding="utf-8")
+
+            # load_x_state returns pruned views in memory without mutating disk
+            with patch("builder_brief.x_fetcher.tz_now", return_value=now_dt):
+                sent_set, recent_list = load_x_state(state_dir, tz_name="UTC")
+            self.assertEqual(sent_set, {"https://x.com/recent/status/2"})
+            self.assertEqual(recent_list, [{"date": "2026-12-14", "headlines": ["Recent Headline 2 Days Ago"]}])
+            self.assertEqual(sent_urls_path.read_text(encoding="utf-8"), before_urls)
+            self.assertEqual(recent_headlines_path.read_text(encoding="utf-8"), before_heads)
+
+            # fetch_x_list must also remain strictly read-only on state_dir
+            t_kept = _make_tweet(
+                "5001",
+                "alice",
+                "Published benchmark on compiler graph fusion across heterogeneous accelerators.",
+                created_at="2026-12-16T08:00:00+00:00",
+                likes=200,
+                replies=2,
+            )
+            t_omitted = _make_tweet(
+                "5002",
+                "bob",
+                "Another candidate post that the editor ultimately chooses not to publish today.",
+                created_at="2026-12-16T08:30:00+00:00",
+                likes=180,
+                replies=2,
+            )
+            fake_sess = MagicMock()
+            fake_sess.get.return_value = _make_response(200, {"tweets": [t_kept, t_omitted], "has_next_page": False})
+            with patch("builder_brief.x_fetcher.get_thread_session", return_value=fake_sess):
+                rows, _stats = fetch_x_list(
+                    "2122626655709729074",
+                    "test_api_key",
+                    sent_before=sent_set,
+                    enrich_details=False,
+                    now=now_dt,
+                )
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(sent_urls_path.read_text(encoding="utf-8"), before_urls)
+            self.assertEqual(recent_headlines_path.read_text(encoding="utf-8"), before_heads)
+
+            # Draft includes ONLY 5001 + external blog URL, NOT 5002
+            draft_md = """# X Deep Debates — 2026-12-16
+
+## 30-Second Scan
+
+- Compiler graph fusion cuts kernel launch overhead by 35%.
+
+## Deep Debates
+
+### [Compiler Graph Fusion Across Heterogeneous Accelerators](https://twitter.com/Alice/status/5001?s=20&t=xyz)
+
+Alice detailed the scheduling pass and shared benchmarks in https://blog.example.org/fusion?utm_source=x.
+
+### Speculative Decoding Memory Roofline
+
+Community benchmarks showed mixed gains at batch size 64.
+
+## Quick Radar
+
+- Quick note without dedicated deep dive.
+
+## Sources
+
+- [Alice Post](https://x.com/alice/status/5001)
+"""
+            with patch("builder_brief.x_fetcher.tz_now", return_value=now_dt):
+                rec = record_x_digest(draft_md, state_dir, tz_name="UTC", archive_dir=archive_dir)
+
+            self.assertEqual(rec["date"], today_str)
+            saved_urls = json.loads(sent_urls_path.read_text(encoding="utf-8"))
+            self.assertNotIn("https://x.com/stale/status/1", saved_urls)
+            self.assertEqual(saved_urls["https://x.com/recent/status/2"], "2026-12-12")
+            self.assertEqual(saved_urls["https://x.com/alice/status/5001"], today_str)
+            self.assertEqual(saved_urls["https://blog.example.org/fusion"], today_str)
+            self.assertNotIn("https://x.com/bob/status/5002", saved_urls)
+
+            saved_heads = json.loads(recent_headlines_path.read_text(encoding="utf-8"))
+            self.assertNotIn("2026-12-10", saved_heads)
+            self.assertEqual(saved_heads["2026-12-14"], ["Recent Headline 2 Days Ago"])
+            self.assertEqual(
+                saved_heads[today_str],
+                [
+                    "Compiler Graph Fusion Across Heterogeneous Accelerators",
+                    "Speculative Decoding Memory Roofline",
+                ],
+            )
+
+            archived_file = archive_dir / f"{today_str}.md"
+            self.assertTrue(archived_file.is_file())
+            self.assertEqual(archived_file.read_text(encoding="utf-8"), draft_md)
+
+
+if __name__ == "__main__":
+    unittest.main()
