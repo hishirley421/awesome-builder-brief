@@ -237,15 +237,13 @@ class YoutubeAndVerifyTests(unittest.TestCase):
         api_cls = MagicMock(return_value=api_instance)
         del api_cls.list_transcripts  # simulate youtube-transcript-api v1.x
 
-        with (
-            patch("builder_brief.youtube_transcript.get_thread_session", return_value=session),
-            patch("builder_brief.youtube_transcript.YouTubeTranscriptApi", api_cls),
-        ):
-            res = fetch_transcript(
-                f"https://youtu.be/{vid}",
-                prefer_free=True,
-                paid_api_key="yt_paid_secret_999",
-            )
+        with patch("builder_brief.youtube_transcript.get_thread_session", return_value=session):
+            with patch("builder_brief.youtube_transcript.YouTubeTranscriptApi", api_cls):
+                res = fetch_transcript(
+                    f"https://youtu.be/{vid}",
+                    prefer_free=True,
+                    paid_api_key="yt_paid_secret_999",
+                )
 
         self.assertEqual(res["source"], "paid")
         self.assertGreaterEqual(res["coverage"], 0.90)
@@ -273,12 +271,10 @@ class YoutubeAndVerifyTests(unittest.TestCase):
         session.get.return_value = _make_http_resp(200, text=watch_html)
         session.post.return_value = _make_http_resp(200, json_data=paid_partial_payload)
 
-        with (
-            patch("builder_brief.youtube_transcript.get_thread_session", return_value=session),
-            patch("builder_brief.youtube_transcript.YouTubeTranscriptApi", api_cls),
-        ):
-            with self.assertRaises(TranscriptError) as ctx:
-                fetch_transcript(vid, prefer_free=True, paid_api_key="yt_paid_secret_999")
+        with patch("builder_brief.youtube_transcript.get_thread_session", return_value=session):
+            with patch("builder_brief.youtube_transcript.YouTubeTranscriptApi", api_cls):
+                with self.assertRaises(TranscriptError) as ctx:
+                    fetch_transcript(vid, prefer_free=True, paid_api_key="yt_paid_secret_999")
         self.assertIn("coverage", str(ctx.exception).lower())
 
         # Also check v0.6.x API compatibility + non-English video fallback
@@ -299,11 +295,9 @@ class YoutubeAndVerifyTests(unittest.TestCase):
             )
         )
         session.get.return_value = _make_http_resp(200, text=watch_html)
-        with (
-            patch("builder_brief.youtube_transcript.get_thread_session", return_value=session),
-            patch("builder_brief.youtube_transcript.YouTubeTranscriptApi", v06_cls),
-        ):
-            zh_res = fetch_transcript(vid, prefer_free=True)
+        with patch("builder_brief.youtube_transcript.get_thread_session", return_value=session):
+            with patch("builder_brief.youtube_transcript.YouTubeTranscriptApi", v06_cls):
+                zh_res = fetch_transcript(vid, prefer_free=True)
         self.assertEqual(zh_res["source"], "free")
         self.assertEqual(zh_res["language"], "zh-Hans")
         self.assertGreaterEqual(zh_res["coverage"], 0.90)
@@ -324,23 +318,19 @@ class YoutubeAndVerifyTests(unittest.TestCase):
             ]
         )
         api_instance.list.return_value = full_free_v1
-        with (
-            patch("builder_brief.youtube_transcript.get_thread_session", return_value=session),
-            patch("builder_brief.youtube_transcript.YouTubeTranscriptApi", api_cls),
-        ):
-            fallback_res = fetch_transcript(vid, prefer_free=False, paid_api_key="yt_paid_secret_999")
+        with patch("builder_brief.youtube_transcript.get_thread_session", return_value=session):
+            with patch("builder_brief.youtube_transcript.YouTubeTranscriptApi", api_cls):
+                fallback_res = fetch_transcript(vid, prefer_free=False, paid_api_key="yt_paid_secret_999")
         self.assertEqual(fallback_res["source"], "free")
         session.post.side_effect = None
 
         # Verify secret masked if both paid error and free fail
         session.post.return_value = _make_http_resp(500, text="bad auth yt_paid_secret_999")
         api_instance.list.return_value = free_partial
-        with (
-            patch("builder_brief.youtube_transcript.get_thread_session", return_value=session),
-            patch("builder_brief.youtube_transcript.YouTubeTranscriptApi", api_cls),
-        ):
-            with self.assertRaises(TranscriptError) as err_ctx:
-                fetch_transcript(vid, prefer_free=False, paid_api_key="yt_paid_secret_999")
+        with patch("builder_brief.youtube_transcript.get_thread_session", return_value=session):
+            with patch("builder_brief.youtube_transcript.YouTubeTranscriptApi", api_cls):
+                with self.assertRaises(TranscriptError) as err_ctx:
+                    fetch_transcript(vid, prefer_free=False, paid_api_key="yt_paid_secret_999")
         self.assertNotIn("yt_paid_secret_999", str(err_ctx.exception))
 
     def test_language_spoof_gate_rejects_mislabeled_non_latin_en_track(self) -> None:
@@ -391,11 +381,9 @@ class YoutubeAndVerifyTests(unittest.TestCase):
         api_cls = MagicMock(return_value=api_instance)
         del api_cls.list_transcripts
 
-        with (
-            patch("builder_brief.youtube_transcript.get_thread_session", return_value=session),
-            patch("builder_brief.youtube_transcript.YouTubeTranscriptApi", api_cls),
-        ):
-            res = fetch_transcript(vid, prefer_free=True, paid_api_key="paid_key_abc")
+        with patch("builder_brief.youtube_transcript.get_thread_session", return_value=session):
+            with patch("builder_brief.youtube_transcript.YouTubeTranscriptApi", api_cls):
+                res = fetch_transcript(vid, prefer_free=True, paid_api_key="paid_key_abc")
 
         self.assertEqual(res["source"], "paid")
         self.assertEqual(res["language"], "en")
@@ -403,12 +391,10 @@ class YoutubeAndVerifyTests(unittest.TestCase):
 
         # Without paid fallback, spoofed 'en' track must fail explicitly
         session.get.return_value = _make_http_resp(200, text=watch_html)
-        with (
-            patch("builder_brief.youtube_transcript.get_thread_session", return_value=session),
-            patch("builder_brief.youtube_transcript.YouTubeTranscriptApi", api_cls),
-        ):
-            with self.assertRaises(TranscriptError):
-                fetch_transcript(vid, prefer_free=True, paid_api_key="")
+        with patch("builder_brief.youtube_transcript.get_thread_session", return_value=session):
+            with patch("builder_brief.youtube_transcript.YouTubeTranscriptApi", api_cls):
+                with self.assertRaises(TranscriptError):
+                    fetch_transcript(vid, prefer_free=True, paid_api_key="")
 
     def test_transcript_disk_cache_reused_without_refetch(self) -> None:
         from builder_brief.youtube_transcript import fetch_transcript
@@ -444,11 +430,9 @@ class YoutubeAndVerifyTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             cache_dir = Path(tmp) / "cache" / "transcripts"
-            with (
-                patch("builder_brief.youtube_transcript.get_thread_session", return_value=session),
-                patch("builder_brief.youtube_transcript.YouTubeTranscriptApi", api_cls),
-            ):
-                first = fetch_transcript(vid, cache_dir=cache_dir)
+            with patch("builder_brief.youtube_transcript.get_thread_session", return_value=session):
+                with patch("builder_brief.youtube_transcript.YouTubeTranscriptApi", api_cls):
+                    first = fetch_transcript(vid, cache_dir=cache_dir)
 
             self.assertFalse(first["cached"])
             self.assertTrue((cache_dir / f"{vid}.json").is_file())
@@ -460,11 +444,9 @@ class YoutubeAndVerifyTests(unittest.TestCase):
             session_2.get.side_effect = AssertionError("Network watch fetch called on cache hit")
             api_cls_2 = MagicMock(side_effect=AssertionError("Transcript API called on cache hit"))
 
-            with (
-                patch("builder_brief.youtube_transcript.get_thread_session", return_value=session_2),
-                patch("builder_brief.youtube_transcript.YouTubeTranscriptApi", api_cls_2),
-            ):
-                second = fetch_transcript(vid, cache_dir=cache_dir)
+            with patch("builder_brief.youtube_transcript.get_thread_session", return_value=session_2):
+                with patch("builder_brief.youtube_transcript.YouTubeTranscriptApi", api_cls_2):
+                    second = fetch_transcript(vid, cache_dir=cache_dir)
 
             self.assertTrue(second["cached"])
             self.assertEqual(second["video_id"], vid)
@@ -647,6 +629,46 @@ Production failure modes.
             ok, errs = verify_deep_nav_markdown(bad_inline_md, video_id="VID12345678", duration_seconds=4500)
             self.assertFalse(ok, f"Expected malformed inline link {bad_inline} to fail")
             self.assertTrue(any("t=" in e or "invalid" in e.lower() for e in errs), errs)
+
+    def test_paid_source_redacts_basic_bare_token_boundary_and_invalid_json_errors(self) -> None:
+        from builder_brief.youtube_transcript import TranscriptError, fetch_transcript
+
+        vid = "redactVid12"
+        watch_html = _make_watch_html(video_id=vid, title="Redaction Test", duration_seconds=1000)
+        bare_tok = "paid_bare_tok_987654"
+        basic_key = f"Basic {bare_tok}"
+
+        api_instance = MagicMock()
+        api_instance.list.side_effect = RuntimeError("free source disabled")
+        api_cls = MagicMock(return_value=api_instance)
+        del api_cls.list_transcripts
+
+        # 1. Bare token straddling the 200-char slice cutoff in paid HTTP error body
+        session = MagicMock()
+        session.get.return_value = _make_http_resp(200, text=watch_html)
+        session.post.return_value = _make_http_resp(500, text=("X" * 195) + bare_tok + " trailing")
+        with patch("builder_brief.youtube_transcript.get_thread_session", return_value=session):
+            with patch("builder_brief.youtube_transcript.YouTubeTranscriptApi", api_cls):
+                with self.assertRaises(TranscriptError) as http_ctx:
+                    fetch_transcript(vid, prefer_free=False, paid_api_key=basic_key)
+        http_err = str(http_ctx.exception)
+        self.assertNotIn(bare_tok, http_err)
+        self.assertNotIn("paid_bare", http_err)
+        self.assertIn("***", http_err)
+
+        # 2. Invalid JSON error containing Basic <token> and bare <token> is routed through _clean_err
+        bad_json_resp = _make_http_resp(200, text="{invalid json")
+        bad_json_resp.json.side_effect = ValueError(f"JSON error near {basic_key} and {bare_tok}")
+        session.get.return_value = _make_http_resp(200, text=watch_html)
+        session.post.return_value = bad_json_resp
+        with patch("builder_brief.youtube_transcript.get_thread_session", return_value=session):
+            with patch("builder_brief.youtube_transcript.YouTubeTranscriptApi", api_cls):
+                with self.assertRaises(TranscriptError) as json_ctx:
+                    fetch_transcript(vid, prefer_free=False, paid_api_key=basic_key)
+        json_err = str(json_ctx.exception)
+        self.assertNotIn(bare_tok, json_err)
+        self.assertNotIn(basic_key, json_err)
+        self.assertIn("***", json_err)
 
 
 if __name__ == "__main__":

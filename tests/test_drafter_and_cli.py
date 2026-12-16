@@ -297,6 +297,69 @@ class DrafterAndCliTests(unittest.TestCase):
                 )
         self.assertNotIn(fake_openai_key, str(ctx.exception))
 
+        # Boundary-straddling secret across 400-char REST HTTP error cutoff must not leak partial prefix
+        boundary_key = "sk-" + "boundary_secret_token_987654321"
+        def _boundary_failing_post(url: str, *, headers=None, json=None, timeout=None, **kwargs):
+            resp = MagicMock()
+            resp.status_code = 500
+            resp.text = ("E" * 392) + boundary_key + " tail_msg"
+            return resp
+
+        with patch("requests.Session.post", side_effect=_boundary_failing_post):
+            with self.assertRaises(RuntimeError) as b_ctx:
+                drafter.draft_from_payload(
+                    "podcast-week",
+                    payload,
+                    env={"LLM_PROVIDER": "openai", "LLM_API_KEY": boundary_key, "LLM_MODEL": "gpt-4o-mini"},
+                )
+        self.assertNotIn(boundary_key, str(b_ctx.exception))
+        self.assertNotIn("sk-bound", str(b_ctx.exception))
+        self.assertIn("***", str(b_ctx.exception))
+
+        # Boundary-straddling secret across AGENT_CMD 500-char exit-error & 300-char empty-output cutoffs
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            fail_cli = tmp_path / "fail_cli.py"
+            fail_cli.write_text(
+                "import os, sys\n"
+                "tok = os.environ['LLM_API_KEY']\n"
+                "sys.stderr.write(('F' * 492) + tok + ' end')\n"
+                "sys.exit(2)\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(RuntimeError) as cli_err_ctx:
+                drafter.draft_from_payload(
+                    "x",
+                    _make_sample_payload("x"),
+                    env={
+                        "AGENT_CMD": f'"{sys.executable}" "{fail_cli}"',
+                        "LLM_API_KEY": boundary_key,
+                    },
+                )
+            self.assertNotIn(boundary_key, str(cli_err_ctx.exception))
+            self.assertNotIn("sk-bound", str(cli_err_ctx.exception))
+            self.assertIn("***", str(cli_err_ctx.exception))
+
+            empty_cli = tmp_path / "empty_cli.py"
+            empty_cli.write_text(
+                "import os, sys\n"
+                "tok = os.environ['LLM_API_KEY']\n"
+                "sys.stderr.write(('G' * 292) + tok + ' end')\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(RuntimeError) as empty_err_ctx:
+                drafter.draft_from_payload(
+                    "x",
+                    _make_sample_payload("x"),
+                    env={
+                        "AGENT_CMD": f'"{sys.executable}" "{empty_cli}"',
+                        "LLM_API_KEY": boundary_key,
+                    },
+                )
+            self.assertNotIn(boundary_key, str(empty_err_ctx.exception))
+            self.assertNotIn("sk-bound", str(empty_err_ctx.exception))
+            self.assertIn("***", str(empty_err_ctx.exception))
+
     def test_run_auto_x_records_state_only_after_draft_succeeds_and_invokes_delivery_hook(self) -> None:
         from builder_brief import drafter
 
@@ -719,6 +782,48 @@ class DrafterAndCliTests(unittest.TestCase):
             self.assertTrue(yt_out.is_file())
             self.assertTrue(draft_out.is_file())
             self.assertIn("https://x.com/karpathy", (readme_dir / "README.md").read_text(encoding="utf-8"))
+
+            # doctor must NOT scrub AGENT_CMD values like "python" or "claude" from Python:/LLM_MODEL/User Dir,
+            # while still masking real secrets in doctor and default-.env main() errors without --user-dir
+            py_u_dir = tmp_path / "python_user_home"
+            py_u_dir.mkdir(parents=True, exist_ok=True)
+            default_secret = "custom_default_env_secret_778899"
+            (py_u_dir / ".env").write_text(
+                f"AGENT_CMD=python\n"
+                f"LLM_MODEL=python-claude-custom\n"
+                f"LLM_API_KEY={default_secret}\n"
+                f"TWITTERAPI_IO_KEY={secret_x}\n",
+                encoding="utf-8",
+            )
+            doc_env = dict(clean_env)
+            doc_env["AGENT_CMD"] = "python"
+            doc_env["LLM_MODEL"] = "python-claude-custom"
+            proc_doc_agent = subprocess.run(
+                [sys.executable, "-m", "builder_brief", "doctor", "--user-dir", str(py_u_dir)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=doc_env,
+                check=False,
+            )
+            self.assertEqual(proc_doc_agent.returncode, 0, msg=proc_doc_agent.stderr)
+            self.assertIn(f"User Dir: {py_u_dir}", proc_doc_agent.stdout)
+            self.assertIn("AGENT_CMD: set", proc_doc_agent.stdout)
+            self.assertIn("LLM_MODEL: python-claude-custom", proc_doc_agent.stdout)
+            self.assertIn(f"Python: {sys.version.split()[0]}", proc_doc_agent.stdout)
+            self.assertNotIn(default_secret, proc_doc_agent.stdout)
+            self.assertNotIn(secret_x, proc_doc_agent.stdout)
+
+            # main() top-level error handler redacts DEFAULT_USER_DIR/.env secrets even when --user-dir is omitted
+            buf_main_err = io.StringIO()
+            with patch("builder_brief.cli.DEFAULT_USER_DIR", py_u_dir):
+                with patch("builder_brief.cli.load_config", side_effect=RuntimeError(f"boom {default_secret}")):
+                    with contextlib.redirect_stderr(buf_main_err):
+                        rc_main_err = cli.main(["prepare-x"])
+            self.assertEqual(rc_main_err, 1)
+            self.assertNotIn(default_secret, buf_main_err.getvalue())
+            self.assertIn("***", buf_main_err.getvalue())
 
 
 if __name__ == "__main__":

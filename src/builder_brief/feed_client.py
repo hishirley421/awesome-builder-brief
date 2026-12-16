@@ -357,7 +357,7 @@ def _extract_cached_channel_ids(prev_state: dict[str, Any] | None) -> dict[str, 
     if isinstance(raw_channels, dict):
         for k, v in raw_channels.items():
             hk = str(k or "").lstrip("@").strip().lower()
-            cid = str(v.get("channel_id") if isinstance(v, dict) else v or "").strip()
+            cid = str((v.get("channel_id") if isinstance(v, dict) else v) or "").strip()
             if hk and cid:
                 cached[hk] = cid
     elif isinstance(raw_channels, list):

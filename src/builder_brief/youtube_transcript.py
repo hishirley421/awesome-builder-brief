@@ -604,10 +604,14 @@ def _fetch_from_paid_source(
         "User-Agent": DEFAULT_BROWSER_UA,
     }
     def _clean_err(msg: str) -> str:
-        masked = redact_secrets(msg)
-        if raw_key:
+        masked = str(msg or "")
+        if len(raw_key) >= 4:
             masked = masked.replace(raw_key, "***")
-        return masked
+            if raw_key.lower().startswith(("basic ", "bearer ")):
+                bare = raw_key[6:].strip()
+                if len(bare) >= 4:
+                    masked = masked.replace(bare, "***")
+        return redact_secrets(masked)
 
     session = get_thread_session()
     try:
@@ -622,12 +626,13 @@ def _fetch_from_paid_source(
 
     status = getattr(resp, "status_code", 0)
     if status != 200:
-        raise TranscriptError(f"paid source HTTP {status}: {_clean_err((getattr(resp, 'text', '') or '')[:200])}")
+        raw_detail = str(getattr(resp, "text", "") or "")
+        raise TranscriptError(f"paid source HTTP {status}: {_clean_err(raw_detail[:4000])[:200]}")
 
     try:
         payload = resp.json()
     except Exception as exc:
-        raise TranscriptError(f"paid source returned invalid JSON: {exc}") from exc
+        raise TranscriptError(f"paid source returned invalid JSON: {_clean_err(str(exc))}") from exc
 
     item = _extract_paid_item(payload, video_id)
     if not item:

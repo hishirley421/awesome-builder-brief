@@ -334,12 +334,14 @@ def _draft_via_agent_cmd(
         raise RuntimeError(f"AGENT_CMD execution failed: {redact_with_secrets(exc, *secrets)}") from exc
 
     if proc.returncode != 0:
-        err_detail = redact_with_secrets((proc.stderr or proc.stdout or "").strip()[:500], *secrets)
+        raw_err = (proc.stderr or proc.stdout or "").strip()
+        err_detail = redact_with_secrets(raw_err[:4000], *secrets)[:500]
         raise RuntimeError(f"AGENT_CMD exited with code {proc.returncode}: {err_detail}")
 
     output = (proc.stdout or "").strip()
     if not output:
-        err_detail = redact_with_secrets((proc.stderr or "").strip()[:300], *secrets)
+        raw_err = (proc.stderr or "").strip()
+        err_detail = redact_with_secrets(raw_err[:4000], *secrets)[:300]
         raise RuntimeError(f"AGENT_CMD returned empty output{': ' + err_detail if err_detail else ''}")
     return output
 
@@ -474,7 +476,8 @@ def _draft_via_rest(
 
     status = int(getattr(resp, "status_code", 0) or 0)
     if status >= 400:
-        detail = redact_with_secrets(str(getattr(resp, "text", "") or "")[:400], *secrets)
+        raw_detail = str(getattr(resp, "text", "") or "")
+        detail = redact_with_secrets(raw_detail[:4000], *secrets)[:400]
         raise RuntimeError(f"LLM REST HTTP {status} ({provider}): {detail}")
 
     try:

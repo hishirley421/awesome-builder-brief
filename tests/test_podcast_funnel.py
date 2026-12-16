@@ -1110,11 +1110,9 @@ class PodcastFunnelTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as tmp:
             cache_dir = Path(tmp) / "cache" / "transcripts"
-            with (
-                patch("builder_brief.youtube_transcript.get_thread_session", return_value=watch_session),
-                patch("builder_brief.youtube_transcript.YouTubeTranscriptApi", partial_api),
-            ):
-                zero_dur_out = attach_step1_transcripts([zero_dur_ep], cache_dir=cache_dir)
+            with patch("builder_brief.youtube_transcript.get_thread_session", return_value=watch_session):
+                with patch("builder_brief.youtube_transcript.YouTubeTranscriptApi", partial_api):
+                    zero_dur_out = attach_step1_transcripts([zero_dur_ep], cache_dir=cache_dir)
 
         self.assertEqual(watch_session.get.call_count, 1)
         self.assertTrue(zero_dur_out[0]["transcript_unavailable"])

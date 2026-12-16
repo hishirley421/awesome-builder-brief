@@ -531,7 +531,7 @@ def _extract_channels_map(raw_channels: Any) -> dict[str, str]:
     if isinstance(raw_channels, dict):
         for k, v in raw_channels.items():
             hk = _normalize_handle_key(str(k or ""))
-            cid = str(v.get("channel_id") if isinstance(v, dict) else v or "").strip()
+            cid = str((v.get("channel_id") if isinstance(v, dict) else v) or "").strip()
             if hk and cid:
                 out[hk] = cid
     elif isinstance(raw_channels, list):

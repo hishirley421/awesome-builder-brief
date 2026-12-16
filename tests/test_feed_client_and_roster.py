@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import tempfile
 import unittest
@@ -264,11 +265,10 @@ class FeedClientAndRosterTests(unittest.TestCase):
             cfg_daily = default_config()
             cfg_daily["language"] = "bilingual"
 
-            with (
-                patch("builder_brief.feed_client.get_thread_session", return_value=session),
-                patch("builder_brief.x_fetcher.tz_now", return_value=datetime(2027, 6, 1, 12, 0, tzinfo=timezone.utc)),
-                patch("builder_brief.io_utils.tz_now", return_value=datetime(2027, 6, 1, 12, 0, tzinfo=timezone.utc)),
-            ):
+            with contextlib.ExitStack() as stack:
+                stack.enter_context(patch("builder_brief.feed_client.get_thread_session", return_value=session))
+                stack.enter_context(patch("builder_brief.x_fetcher.tz_now", return_value=datetime(2027, 6, 1, 12, 0, tzinfo=timezone.utc)))
+                stack.enter_context(patch("builder_brief.io_utils.tz_now", return_value=datetime(2027, 6, 1, 12, 0, tzinfo=timezone.utc)))
                 res_daily = prepare_x_payload(
                     cfg_daily,
                     user_dir=user_dir,
@@ -502,13 +502,12 @@ class FeedClientAndRosterTests(unittest.TestCase):
             cfg["podcast"]["disabled_starter_handles"] = ["a16z"]
             cfg["podcast"]["extra_guests"] = ["Lauren Tan"]
 
-            with (
-                patch("builder_brief.feed_client.get_thread_session", return_value=session),
-                patch("builder_brief.podcast_funnel.poll_channels_rss", side_effect=AssertionError("must not poll RSS")),
-                patch("builder_brief.podcast_funnel.enrich_videos_metadata", side_effect=AssertionError("must not enrich metadata")),
-                patch("builder_brief.youtube_transcript.fetch_watch_metadata", side_effect=AssertionError("must not touch watch pages")),
-                patch("builder_brief.podcast_funnel.fetch_transcript", side_effect=_fake_fetch_transcript) as mock_tx,
-            ):
+            with contextlib.ExitStack() as stack:
+                stack.enter_context(patch("builder_brief.feed_client.get_thread_session", return_value=session))
+                stack.enter_context(patch("builder_brief.podcast_funnel.poll_channels_rss", side_effect=AssertionError("must not poll RSS")))
+                stack.enter_context(patch("builder_brief.podcast_funnel.enrich_videos_metadata", side_effect=AssertionError("must not enrich metadata")))
+                stack.enter_context(patch("builder_brief.youtube_transcript.fetch_watch_metadata", side_effect=AssertionError("must not touch watch pages")))
+                mock_tx = stack.enter_context(patch("builder_brief.podcast_funnel.fetch_transcript", side_effect=_fake_fetch_transcript))
                 payload = prepare_podcast_week_payload(
                     cfg,
                     user_dir=user_dir,
@@ -563,18 +562,16 @@ class FeedClientAndRosterTests(unittest.TestCase):
 
             # Verify days_override=7 excludes 9d/11d uploads from the same 14d pool
             session.get.return_value = _make_http_resp(200, json_data=pool_doc)
-            with (
-                patch("builder_brief.feed_client.get_thread_session", return_value=session),
-                patch("builder_brief.podcast_funnel.fetch_transcript", side_effect=_fake_fetch_transcript),
-            ):
-                payload_7d = prepare_podcast_week_payload(
-                    cfg,
-                    user_dir=user_dir,
-                    days_override=7,
-                    repo_root=repo_root,
-                    feed_base_url="https://feeds.example.test/feeds",
-                    now=now,
-                )
+            with patch("builder_brief.feed_client.get_thread_session", return_value=session):
+                with patch("builder_brief.podcast_funnel.fetch_transcript", side_effect=_fake_fetch_transcript):
+                    payload_7d = prepare_podcast_week_payload(
+                        cfg,
+                        user_dir=user_dir,
+                        days_override=7,
+                        repo_root=repo_root,
+                        feed_base_url="https://feeds.example.test/feeds",
+                        now=now,
+                    )
             self.assertEqual(payload_7d["days"], 7)
             self.assertEqual(payload_7d["episodes"], [])
 
@@ -601,12 +598,11 @@ class FeedClientAndRosterTests(unittest.TestCase):
             )
             fake_state = {"version": 1, "videos": {"custom_ep_1": custom_video}}
             fake_poll_stats = {"channels_polled": 1, "videos_count": 1, "videos": [custom_video]}
-            with (
-                patch("builder_brief.feed_client.resolve_channel_handle", return_value="UCResolvedMock00001"),
-                patch("builder_brief.feed_client.poll_channels_rss", return_value=(fake_state, fake_poll_stats)) as mock_poll,
-                patch("builder_brief.feed_client.enrich_videos_metadata", side_effect=lambda vids, **kw: vids) as mock_enrich,
-                patch("builder_brief.podcast_funnel.fetch_transcript", side_effect=_fake_fetch_transcript),
-            ):
+            with contextlib.ExitStack() as stack:
+                stack.enter_context(patch("builder_brief.feed_client.resolve_channel_handle", return_value="UCResolvedMock00001"))
+                mock_poll = stack.enter_context(patch("builder_brief.feed_client.poll_channels_rss", return_value=(fake_state, fake_poll_stats)))
+                mock_enrich = stack.enter_context(patch("builder_brief.feed_client.enrich_videos_metadata", side_effect=lambda vids, **kw: vids))
+                stack.enter_context(patch("builder_brief.podcast_funnel.fetch_transcript", side_effect=_fake_fetch_transcript))
                 payload_byok = prepare_podcast_week_payload(
                     cfg_byok,
                     user_dir=user_dir,
@@ -824,12 +820,11 @@ class FeedClientAndRosterTests(unittest.TestCase):
                     return None
                 return f"UC_RESOLVED_{clean}"
 
-            with (
-                patch("builder_brief.feed_client.fetch_x_list", return_value=(daily_x_rows, daily_x_stats)),
-                patch("builder_brief.podcast_funnel.resolve_channel_handle", side_effect=_fake_resolve) as mock_resolve,
-                patch("builder_brief.feed_client.poll_channels_rss", side_effect=_fake_poll) as mock_poll_fn,
-                patch("builder_brief.feed_client.enrich_videos_metadata", side_effect=_fake_enrich) as mock_enrich,
-            ):
+            with contextlib.ExitStack() as stack:
+                stack.enter_context(patch("builder_brief.feed_client.fetch_x_list", return_value=(daily_x_rows, daily_x_stats)))
+                mock_resolve = stack.enter_context(patch("builder_brief.podcast_funnel.resolve_channel_handle", side_effect=_fake_resolve))
+                mock_poll_fn = stack.enter_context(patch("builder_brief.feed_client.poll_channels_rss", side_effect=_fake_poll))
+                mock_enrich = stack.enter_context(patch("builder_brief.feed_client.enrich_videos_metadata", side_effect=_fake_enrich))
                 summary = build_central_feeds(
                     out_dir,
                     x_api_key="x_key",
@@ -861,12 +856,11 @@ class FeedClientAndRosterTests(unittest.TestCase):
             self.assertEqual(feed_p_state["channels"]["andrejkarpathy"], "UC_RESOLVED_AndrejKarpathy")
             # Second run pointing prev_feeds_dir at out_dir reuses cached channel IDs without re-resolving them
             out_dir_2 = root / "out_2"
-            with (
-                patch("builder_brief.feed_client.fetch_x_list", return_value=(daily_x_rows, daily_x_stats)),
-                patch("builder_brief.podcast_funnel.resolve_channel_handle", return_value=None) as mock_resolve_2,
-                patch("builder_brief.feed_client.poll_channels_rss", side_effect=_fake_poll),
-                patch("builder_brief.feed_client.enrich_videos_metadata", side_effect=_fake_enrich),
-            ):
+            with contextlib.ExitStack() as stack:
+                stack.enter_context(patch("builder_brief.feed_client.fetch_x_list", return_value=(daily_x_rows, daily_x_stats)))
+                mock_resolve_2 = stack.enter_context(patch("builder_brief.podcast_funnel.resolve_channel_handle", return_value=None))
+                stack.enter_context(patch("builder_brief.feed_client.poll_channels_rss", side_effect=_fake_poll))
+                stack.enter_context(patch("builder_brief.feed_client.enrich_videos_metadata", side_effect=_fake_enrich))
                 summary_2 = build_central_feeds(
                     out_dir_2,
                     x_api_key="x_key",
@@ -902,13 +896,12 @@ class FeedClientAndRosterTests(unittest.TestCase):
             out_dir_404 = root / "out_404"
             session_404 = MagicMock()
             session_404.get.return_value = _make_http_resp(404, text="Not Found")
-            with (
-                patch("builder_brief.feed_client.get_thread_session", return_value=session_404),
-                patch("builder_brief.feed_client.fetch_x_list", return_value=(daily_x_rows, daily_x_stats)),
-                patch("builder_brief.podcast_funnel.resolve_channel_handle", side_effect=_fake_resolve),
-                patch("builder_brief.feed_client.poll_channels_rss", side_effect=_fake_poll),
-                patch("builder_brief.feed_client.enrich_videos_metadata", side_effect=_fake_enrich),
-            ):
+            with contextlib.ExitStack() as stack:
+                stack.enter_context(patch("builder_brief.feed_client.get_thread_session", return_value=session_404))
+                stack.enter_context(patch("builder_brief.feed_client.fetch_x_list", return_value=(daily_x_rows, daily_x_stats)))
+                stack.enter_context(patch("builder_brief.podcast_funnel.resolve_channel_handle", side_effect=_fake_resolve))
+                stack.enter_context(patch("builder_brief.feed_client.poll_channels_rss", side_effect=_fake_poll))
+                stack.enter_context(patch("builder_brief.feed_client.enrich_videos_metadata", side_effect=_fake_enrich))
                 summary_404 = build_central_feeds(
                     out_dir_404,
                     x_api_key="x_key",
@@ -1026,12 +1019,11 @@ class FeedClientAndRosterTests(unittest.TestCase):
             cfg = default_config()
             cfg["podcast"]["mode"] = "byok"
 
-            with (
-                patch("builder_brief.podcast_funnel.resolve_channel_handle", return_value="UCXUPKJO5MZQN11PqgIvyuvQ") as mock_resolve,
-                patch("builder_brief.podcast_funnel.get_thread_session", return_value=rss_session_1),
-                patch("builder_brief.podcast_funnel.fetch_watch_metadata", return_value=watch_meta) as mock_watch,
-                patch("builder_brief.podcast_funnel.fetch_transcript", side_effect=_fake_fetch_transcript),
-            ):
+            with contextlib.ExitStack() as stack:
+                mock_resolve = stack.enter_context(patch("builder_brief.podcast_funnel.resolve_channel_handle", return_value="UCXUPKJO5MZQN11PqgIvyuvQ"))
+                stack.enter_context(patch("builder_brief.podcast_funnel.get_thread_session", return_value=rss_session_1))
+                mock_watch = stack.enter_context(patch("builder_brief.podcast_funnel.fetch_watch_metadata", return_value=watch_meta))
+                stack.enter_context(patch("builder_brief.podcast_funnel.fetch_transcript", side_effect=_fake_fetch_transcript))
                 payload_1 = prepare_podcast_week_payload(
                     cfg,
                     user_dir=user_dir,
@@ -1080,12 +1072,15 @@ class FeedClientAndRosterTests(unittest.TestCase):
                     45_000,
                 ),
             )
-            with (
-                patch("builder_brief.podcast_funnel.resolve_channel_handle", side_effect=AssertionError("must reuse cached channel_id")) as mock_resolve_2,
-                patch("builder_brief.podcast_funnel.get_thread_session", return_value=rss_session_2),
-                patch("builder_brief.podcast_funnel.fetch_watch_metadata", side_effect=AssertionError("must not re-scrape enriched video")) as mock_watch_2,
-                patch("builder_brief.podcast_funnel.fetch_transcript", side_effect=_fake_fetch_transcript),
-            ):
+            with contextlib.ExitStack() as stack:
+                mock_resolve_2 = stack.enter_context(
+                    patch("builder_brief.podcast_funnel.resolve_channel_handle", side_effect=AssertionError("must reuse cached channel_id"))
+                )
+                stack.enter_context(patch("builder_brief.podcast_funnel.get_thread_session", return_value=rss_session_2))
+                mock_watch_2 = stack.enter_context(
+                    patch("builder_brief.podcast_funnel.fetch_watch_metadata", side_effect=AssertionError("must not re-scrape enriched video"))
+                )
+                stack.enter_context(patch("builder_brief.podcast_funnel.fetch_transcript", side_effect=_fake_fetch_transcript))
                 payload_2 = prepare_podcast_week_payload(
                     cfg,
                     user_dir=user_dir,
@@ -1102,6 +1097,39 @@ class FeedClientAndRosterTests(unittest.TestCase):
             self.assertEqual(persisted["channels"]["andrejkarpathy"], "UCXUPKJO5MZQN11PqgIvyuvQ")
             self.assertEqual(persisted["videos"]["vid_karpathy_01"]["duration_seconds"], 2700)
             self.assertEqual(len(persisted["videos"]["vid_karpathy_01"]["samples"]), 2)
+
+    def test_extract_channels_treats_none_channel_id_as_blank(self) -> None:
+        from builder_brief.feed_client import _extract_cached_channel_ids
+        from builder_brief.podcast_funnel import _extract_channels_map
+
+        raw_channels = {
+            "@noneDict": {"channel_id": None},
+            "@noneScalar": None,
+            "@validDict": {"channel_id": "UCvalidChannelId123456"},
+        }
+        self.assertEqual(
+            _extract_cached_channel_ids({"channels": raw_channels}),
+            {"validdict": "UCvalidChannelId123456"},
+        )
+        self.assertEqual(
+            _extract_channels_map(raw_channels),
+            {"validdict": "UCvalidChannelId123456"},
+        )
+
+    def test_fetch_x_list_members_redacts_boundary_straddling_secret_in_http_error(self) -> None:
+        from builder_brief.config import DEFAULT_X_LIST_ID
+        from builder_brief.roster_sync import fetch_x_list_members
+
+        tok = "sk-" + "roster_boundary_token_123456"
+        err_sess = MagicMock()
+        err_sess.get.return_value = _make_http_resp(401, text=("X" * 231) + " " + tok + " trailing")
+        with patch("builder_brief.roster_sync.get_thread_session", return_value=err_sess):
+            with self.assertRaises(RuntimeError) as ctx:
+                fetch_x_list_members(DEFAULT_X_LIST_ID, "test_x_api_key")
+        msg = str(ctx.exception)
+        self.assertNotIn(tok, msg)
+        self.assertNotIn("sk-roste", msg)
+        self.assertIn("***", msg)
 
 
 if __name__ == "__main__":

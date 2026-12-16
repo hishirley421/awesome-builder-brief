@@ -792,6 +792,24 @@ Community benchmarks showed mixed gains at batch size 64.
             self.assertTrue(archived_file.is_file())
             self.assertEqual(archived_file.read_text(encoding="utf-8"), draft_md)
 
+    def test_fetch_x_list_redacts_boundary_straddling_secret_in_http_error(self) -> None:
+        from builder_brief.x_fetcher import fetch_x_list
+
+        tok = "sk-" + "twitter_boundary_token_123456"
+        err_resp = MagicMock()
+        err_resp.status_code = 401
+        err_resp.text = ("X" * 231) + " " + tok + " trailing"
+        sess = MagicMock()
+        sess.get.return_value = err_resp
+
+        with patch("builder_brief.x_fetcher.get_thread_session", return_value=sess):
+            with self.assertRaises(RuntimeError) as ctx:
+                fetch_x_list("2122626655709729074", "test_api_key", enrich_details=False)
+        msg = str(ctx.exception)
+        self.assertNotIn(tok, msg)
+        self.assertNotIn("sk-twitt", msg)
+        self.assertIn("***", msg)
+
 
 if __name__ == "__main__":
     unittest.main()

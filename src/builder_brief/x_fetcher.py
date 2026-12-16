@@ -1136,10 +1136,13 @@ def fetch_x_list(
             max_attempts=4,
         )
         if resp.status_code >= 400:
-            raise RuntimeError(f"twitterapi.io HTTP {resp.status_code}: {redact_secrets(resp.text[:240])}")
+            raw_detail = str(getattr(resp, "text", "") or "")[:4000]
+            if len(clean_api_key) >= 4:
+                raw_detail = raw_detail.replace(clean_api_key, "***")
+            raise RuntimeError(f"twitterapi.io HTTP {resp.status_code}: {redact_secrets(raw_detail)[:240]}")
         data = resp.json()
         if not isinstance(data, dict):
-            raise RuntimeError(f"twitterapi.io returned non-object JSON: {redact_secrets(str(data)[:200])}")
+            raise RuntimeError(f"twitterapi.io returned non-object JSON: {redact_secrets(str(data)[:4000])[:200]}")
         if str(data.get("status", "")).lower() == "error":
             err_detail = data.get("msg") or data.get("message") or data
             raise RuntimeError(f"twitterapi.io error: {redact_secrets(str(err_detail))}")

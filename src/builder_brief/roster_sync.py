@@ -103,7 +103,10 @@ def fetch_x_list_members(list_id: str, api_key: str, *, max_pages: int = 50) -> 
             raise RuntimeError("twitterapi.io list/members request failed")
 
         if resp.status_code >= 400:
-            raise RuntimeError(f"twitterapi.io HTTP {resp.status_code}: {redact_secrets(resp.text[:240])}")
+            raw_detail = str(getattr(resp, "text", "") or "")[:4000]
+            if len(clean_key) >= 4:
+                raw_detail = raw_detail.replace(clean_key, "***")
+            raise RuntimeError(f"twitterapi.io HTTP {resp.status_code}: {redact_secrets(raw_detail)[:240]}")
 
         try:
             data = resp.json()

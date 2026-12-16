@@ -55,7 +55,15 @@ _DEMO_SAMPLES = {
     "yt": "sample-podcast-deep-nav.md",
 }
 
-_DOCTOR_SECRET_FLAGS = (
+_DOCTOR_SECRET_KEYS = (
+    "TWITTERAPI_IO_KEY",
+    "YOUTUBE_DATA_API_KEY",
+    "YOUTUBE_TRANSCRIPT_API_KEY",
+    "LLM_API_KEY",
+    "HTTPS_PROXY",
+)
+
+_DOCTOR_DISPLAY_KEYS = (
     "TWITTERAPI_IO_KEY",
     "YOUTUBE_DATA_API_KEY",
     "YOUTUBE_TRANSCRIPT_API_KEY",
@@ -349,7 +357,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
             *[
                 v.strip()
                 for k, v in eff_env.items()
-                if k in _DOCTOR_SECRET_FLAGS and v.strip()
+                if k in _DOCTOR_SECRET_KEYS and v.strip()
             ],
         }
     )
@@ -362,7 +370,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     try:
         cfg = load_config(u_dir)
         if cfg_path.is_file():
-            cfg_status = f"valid ({cfg_path})"
+            cfg_status = f"valid ({redact_with_secrets(cfg_path, *secret_values)})"
     except Exception as exc:
         cfg_ok = False
         cfg_status = f"INVALID ({redact_with_secrets(exc, *secret_values)})"
@@ -383,7 +391,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         f"Modes: x={x_mode} podcast={p_mode} delivery={d_mode}",
         "Optional Keys:",
     ]
-    for key in _DOCTOR_SECRET_FLAGS:
+    for key in _DOCTOR_DISPLAY_KEYS:
         state = "set" if (eff_env.get(key) or "").strip() else "not set"
         lines.append(f"  {key}: {state}")
 
@@ -428,6 +436,10 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         clean = (secret or "").strip()
         if len(clean) >= 4:
             report = report.replace(clean, "***")
+            if clean.lower().startswith(("bearer ", "basic ")):
+                bare = clean[6:].strip()
+                if len(bare) >= 4:
+                    report = report.replace(bare, "***")
     print(report)
     return 0 if (py_ok and cfg_ok and online_ok) else 1
 
@@ -561,8 +573,10 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:
         secrets = _collect_env_secrets()
         raw_u_dir = getattr(args, "user_dir", None)
-        if raw_u_dir:
+        try:
             secrets.extend(_collect_env_secrets(load_env_file(_resolve_user_dir(raw_u_dir) / ".env")))
+        except Exception:
+            pass
         msg = str(exc).strip() or repr(exc)
         print(f"[ERROR] {redact_with_secrets(msg, *secrets)}", file=sys.stderr)
         return 1
