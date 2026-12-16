@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+dist/
+build/
+.env
+.env.*
+!.env.example
+.superpowers/
+_feeds_out/
+.DS_Store
+*.db
+*.sqlite*

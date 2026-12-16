@@ -1,0 +1,160 @@
+{
+  "version": 1,
+  "x": {
+    "list_id": "2122626655709729074",
+    "list_url": "https://x.com/i/lists/2122626655709729074"
+  },
+  "youtube_channels": [
+    {
+      "handle": "dwarkeshpatel",
+      "channel_id": "UCXl4i9dYBrFOabk0xGmbkRA",
+      "name": "Dwarkesh Patel",
+      "category": "podcast",
+      "weight": 1.2
+    },
+    {
+      "handle": "latentspacepod",
+      "channel_id": "UCxBcwypKK-W3GHd_RZ9FZrQ",
+      "name": "Latent Space",
+      "category": "podcast",
+      "weight": 1.2
+    },
+    {
+      "handle": "CognitiveRevolutionPodcast",
+      "channel_id": "UCjNRVMBVI30Sak_p6HRWhIA",
+      "name": "Cognitive Revolution",
+      "category": "podcast",
+      "weight": 1.0
+    },
+    {
+      "handle": "NoPriorsPodcast",
+      "channel_id": "UCSI7h9hydQ40K5MJHnCrQvw",
+      "name": "No Priors",
+      "category": "podcast",
+      "weight": 1.0
+    },
+    {
+      "handle": "ycombinator",
+      "channel_id": "UCcefcZRL2oaA_uBNeo5UOWg",
+      "name": "Y Combinator",
+      "category": "podcast",
+      "weight": 1.1,
+      "light_ai_filter": true
+    },
+    {
+      "handle": "aiDotEngineer",
+      "channel_id": "UCLKPca3kwwd-B59HNr-_lvA",
+      "name": "AI Engineer",
+      "category": "talk",
+      "weight": 1.2
+    },
+    {
+      "handle": "WelchLabs",
+      "channel_id": "UConVfxXodg78Tzh5nNu85Ew",
+      "name": "Welch Labs",
+      "category": "talk",
+      "weight": 1.1
+    },
+    {
+      "handle": "AndrejKarpathy",
+      "channel_id": "",
+      "name": "Andrej Karpathy",
+      "category": "talk",
+      "weight": 1.3
+    },
+    {
+      "handle": "pragmaticengineer",
+      "channel_id": "",
+      "name": "The Pragmatic Engineer",
+      "category": "podcast",
+      "weight": 1.1
+    },
+    {
+      "handle": "SemiAnalysis",
+      "channel_id": "",
+      "name": "SemiAnalysis",
+      "category": "podcast",
+      "weight": 1.2
+    },
+    {
+      "handle": "LennysPodcast",
+      "channel_id": "UC6t1O76G0jYXOAoYCm153dA",
+      "name": "Lenny's Podcast",
+      "category": "mixed",
+      "weight": 1.1
+    },
+    {
+      "handle": "SequoiaCapital",
+      "channel_id": "UCWrF0oN6unbXrWsTN7RctTw",
+      "name": "Sequoia Capital",
+      "category": "mixed",
+      "weight": 1.0
+    },
+    {
+      "handle": "a16z",
+      "channel_id": "UC9cn0TuPq4dnbTY-CBsm8XA",
+      "name": "a16z",
+      "category": "mixed",
+      "weight": 1.0
+    },
+    {
+      "handle": "lexfridman",
+      "channel_id": "",
+      "name": "Lex Fridman",
+      "category": "mixed",
+      "weight": 1.0
+    },
+    {
+      "handle": "RyanLPeterman",
+      "channel_id": "",
+      "name": "Ryan Peterman",
+      "category": "mixed",
+      "weight": 1.0
+    },
+    {
+      "handle": "LangChain",
+      "channel_id": "",
+      "name": "LangChain",
+      "category": "vendor_filtered",
+      "weight": 1.0
+    }
+  ],
+  "guest_watchlist": [
+    "Andrej Karpathy",
+    "Dario Amodei",
+    "Sam Altman",
+    "Ilya Sutskever",
+    "Demis Hassabis",
+    "Jensen Huang",
+    "Dylan Patel",
+    "François Chollet",
+    "Francois Chollet",
+    "Noam Brown",
+    "Boris Cherny",
+    "Cat Wu",
+    "Swyx",
+    "Harrison Chase",
+    "Simon Willison",
+    "Jeff Dean",
+    "Yann LeCun",
+    "Greg Brockman",
+    "Amjad Masad",
+    "Michael Truell",
+    "Amanda Askell",
+    "Chris Olah",
+    "Pieter Levels",
+    "Jared Kaplan",
+    "Oriol Vinyals",
+    "Jakub Pachocki",
+    "Noam Shazeer",
+    "Sholto Douglas",
+    "Trenton Bricken",
+    "Jason Wei",
+    "Hyung Won Chung",
+    "Aidan Gomez",
+    "Aravind Srinivas",
+    "Guillermo Rauch",
+    "Barry Zhang",
+    "Erik Schluntz"
+  ]
+}
