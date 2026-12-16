@@ -613,6 +613,41 @@ Production failure modes.
         ok, errs = verify_deep_nav_markdown(neg_t_md, video_id="VID12345678", duration_seconds=4500)
         self.assertFalse(ok)
 
+        # 7. Real video ID containing "tbd" passes, while standalone TBD placeholder still fails
+        tbd_vid = "abcTbd12345"
+        tbd_vid_md = valid_md.replace("VID12345678", tbd_vid)
+        ok, errs = verify_deep_nav_markdown(tbd_vid_md, video_id=tbd_vid, duration_seconds=4500)
+        self.assertTrue(ok, f"Expected real video ID containing 'tbd' to pass, got: {errs}")
+
+        bare_tbd_md = tbd_vid_md.replace(f"https://youtu.be/{tbd_vid}?t=0", "https://youtu.be/TBD?t=0")
+        ok, errs = verify_deep_nav_markdown(bare_tbd_md, video_id=tbd_vid, duration_seconds=4500)
+        self.assertFalse(ok)
+        self.assertTrue(any("placeholder" in e.lower() for e in errs), errs)
+
+        t_param_tbd_md = tbd_vid_md + f"\nWatch at https://youtu.be/{tbd_vid}?t=TBD\n"
+        ok, errs = verify_deep_nav_markdown(t_param_tbd_md, video_id=tbd_vid, duration_seconds=4500)
+        self.assertFalse(ok)
+        self.assertTrue(any("placeholder" in e.lower() for e in errs), errs)
+
+        # 8. Non-timestamp inline YouTube links: valid without t= or valid integer ?t=60 pass;
+        #    malformed ?t=abc, ?t=1m30s, or ?t= fail loudly
+        valid_inline_md = (
+            valid_md
+            + "\nSee the [full talk](https://youtu.be/VID12345678) and [this clip](https://youtu.be/VID12345678?t=60).\n"
+        )
+        ok, errs = verify_deep_nav_markdown(valid_inline_md, video_id="VID12345678", duration_seconds=4500)
+        self.assertTrue(ok, f"Expected valid inline links to pass, got: {errs}")
+
+        for bad_inline in (
+            "[see clip](https://youtu.be/VID12345678?t=abc)",
+            "[see clip](https://www.youtube.com/watch?v=VID12345678&t=1m30s)",
+            "[see clip](https://youtu.be/VID12345678?t=)",
+        ):
+            bad_inline_md = valid_md + f"\n{bad_inline}\n"
+            ok, errs = verify_deep_nav_markdown(bad_inline_md, video_id="VID12345678", duration_seconds=4500)
+            self.assertFalse(ok, f"Expected malformed inline link {bad_inline} to fail")
+            self.assertTrue(any("t=" in e or "invalid" in e.lower() for e in errs), errs)
+
 
 if __name__ == "__main__":
     unittest.main()

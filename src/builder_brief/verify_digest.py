@@ -14,20 +14,23 @@ _TS_SHAPE_RE = re.compile(r"^\d+(?::\d+)+$")
 _T_PARAM_RE = re.compile(r"^(-?\d+)s?$")
 _PLACEHOLDER_TOKEN_RE = re.compile(r"(?:<VID>|<S>|VIDEO_ID|\bTBD\b)", re.IGNORECASE)
 _BARE_YT_PLACEHOLDER_RE = re.compile(
-    r"https?://(?:www\.|m\.)?(?:youtu\.be|youtube\.com)/\S*(?:<VID>|<S>|VIDEO_ID|TBD)",
+    r"https?://(?:www\.|m\.)?(?:youtu\.be|youtube\.com)/\S*(?:<VID>|<S>|VIDEO_ID|\bTBD\b)",
     re.IGNORECASE,
 )
 
 
-def _extract_yt_target(url: str) -> tuple[str | None, int | None, bool]:
-    """Return (target_video_id, t_seconds_or_None, is_valid_youtube_watch_or_short_url)."""
+def _extract_yt_target(url: str) -> tuple[str | None, int | None, bool, bool]:
+    """Return (target_video_id, t_seconds_or_None, is_valid_youtube_watch_or_short_url, has_t_param)."""
     try:
         parts = urlsplit(url)
     except ValueError:
-        return None, None, False
+        return None, None, False, False
+
+    qs = parse_qs(parts.query, keep_blank_values=True)
+    has_t_param = "t" in qs
 
     if parts.scheme.lower() != "https":
-        return None, None, False
+        return None, None, False, has_t_param
     host = (parts.hostname or "").lower()
 
     target_vid: str | None = None
@@ -36,23 +39,23 @@ def _extract_yt_target(url: str) -> tuple[str | None, int | None, bool]:
         if seg and "/" not in seg:
             target_vid = seg
     elif host in ("youtube.com", "www.youtube.com", "m.youtube.com") and parts.path == "/watch":
-        v_vals = parse_qs(parts.query).get("v") or []
+        v_vals = qs.get("v") or []
         if v_vals and v_vals[0].strip():
             target_vid = v_vals[0].strip()
 
     if target_vid is None:
-        return None, None, False
+        return None, None, False, has_t_param
 
-    t_vals = parse_qs(parts.query).get("t") or []
+    t_vals = qs.get("t") or []
     t_seconds: int | None = None
     if t_vals:
         m_t = _T_PARAM_RE.match(t_vals[0].strip())
         if m_t:
             t_seconds = int(m_t.group(1))
         else:
-            return target_vid, None, False
+            return target_vid, None, False, has_t_param
 
-    return target_vid, t_seconds, True
+    return target_vid, t_seconds, True, has_t_param
 
 
 def verify_deep_nav_markdown(
@@ -101,7 +104,7 @@ def verify_deep_nav_markdown(
             is_ts_label = bool(_TS_SHAPE_RE.match(label))
 
             has_placeholder = bool(_PLACEHOLDER_TOKEN_RE.search(url))
-            target_vid, t_sec, yt_ok = _extract_yt_target(url)
+            target_vid, t_sec, yt_ok, has_t_param = _extract_yt_target(url)
 
             if is_ts_label:
                 link_valid = True
@@ -159,17 +162,22 @@ def verify_deep_nav_markdown(
                     errors.append(
                         f"line {lineno}: title link targets invalid or wrong YouTube video {url!r} (expected {expected_vid!r})"
                     )
-                elif target_vid is not None and t_sec is not None:
-                    if target_vid != expected_vid:
+                elif has_t_param:
+                    if not yt_ok or target_vid is None or t_sec is None:
                         errors.append(
-                            f"line {lineno}: YouTube link targets wrong video_id {target_vid!r} (expected {expected_vid!r})"
+                            f"line {lineno}: invalid YouTube jump URL or 't=' timestamp parameter in {url!r}"
                         )
-                    if t_sec < 0:
-                        errors.append(f"line {lineno}: negative timestamp t={t_sec}s is out of bounds")
-                    elif duration_seconds > 0 and t_sec >= duration_seconds:
-                        errors.append(
-                            f"line {lineno}: timestamp t={t_sec}s is out of bounds (>= duration_seconds {duration_seconds})"
-                        )
+                    else:
+                        if target_vid != expected_vid:
+                            errors.append(
+                                f"line {lineno}: YouTube link targets wrong video_id {target_vid!r} (expected {expected_vid!r})"
+                            )
+                        if t_sec < 0:
+                            errors.append(f"line {lineno}: negative timestamp t={t_sec}s is out of bounds")
+                        elif duration_seconds > 0 and t_sec >= duration_seconds:
+                            errors.append(
+                                f"line {lineno}: timestamp t={t_sec}s is out of bounds (>= duration_seconds {duration_seconds})"
+                            )
 
     chapter_links = heading_ts_links if heading_ts_links else all_ts_links
     prev_sec: int | None = None
