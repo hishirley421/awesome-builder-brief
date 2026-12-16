@@ -478,6 +478,90 @@ def _ensure_sqlite_schema(conn: sqlite3.Connection) -> None:
         """
     )
     conn.execute("CREATE INDEX IF NOT EXISTS idx_samples_ts ON samples(ts)")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS channels (
+            handle_key TEXT PRIMARY KEY,
+            handle TEXT NOT NULL DEFAULT '',
+            channel_id TEXT NOT NULL DEFAULT '',
+            name TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL DEFAULT ''
+        )
+        """
+    )
+
+
+def _load_sqlite_channels(conn: sqlite3.Connection) -> dict[str, str]:
+    _ensure_sqlite_schema(conn)
+    channels: dict[str, str] = {}
+    for handle_key, channel_id in conn.execute("SELECT handle_key, channel_id FROM channels"):
+        hk = _normalize_handle_key(str(handle_key or ""))
+        cid = str(channel_id or "").strip()
+        if hk and cid:
+            channels[hk] = cid
+    return channels
+
+
+def _save_sqlite_channels(
+    conn: sqlite3.Connection,
+    channels_map: dict[str, str],
+    *,
+    now_iso: str,
+) -> None:
+    _ensure_sqlite_schema(conn)
+    for handle_key, channel_id in channels_map.items():
+        hk = _normalize_handle_key(handle_key)
+        cid = str(channel_id or "").strip()
+        if not hk or not cid:
+            continue
+        conn.execute(
+            """
+            INSERT INTO channels (handle_key, handle, channel_id, name, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(handle_key) DO UPDATE SET
+                channel_id = excluded.channel_id,
+                updated_at = excluded.updated_at
+            """,
+            (hk, hk, cid, "", now_iso),
+        )
+
+
+def _extract_channels_map(raw_channels: Any) -> dict[str, str]:
+    out: dict[str, str] = {}
+    if isinstance(raw_channels, dict):
+        for k, v in raw_channels.items():
+            hk = _normalize_handle_key(str(k or ""))
+            cid = str(v.get("channel_id") if isinstance(v, dict) else v or "").strip()
+            if hk and cid:
+                out[hk] = cid
+    elif isinstance(raw_channels, list):
+        for ch in raw_channels:
+            if not isinstance(ch, dict):
+                continue
+            hk = _normalize_handle_key(str(ch.get("handle") or ch.get("channel_handle") or ""))
+            cid = str(ch.get("channel_id") or "").strip()
+            if hk and cid:
+                out[hk] = cid
+    return out
+
+
+def _extract_videos_map(raw_videos: Any) -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
+    if isinstance(raw_videos, dict):
+        for vid, vdict in raw_videos.items():
+            if isinstance(vdict, dict):
+                norm = _normalize_video_record(vdict)
+                key = norm["video_id"] or str(vid)
+                if key:
+                    norm["video_id"] = key
+                    out[key] = norm
+    elif isinstance(raw_videos, list):
+        for vdict in raw_videos:
+            if isinstance(vdict, dict):
+                norm = _normalize_video_record(vdict)
+                if norm["video_id"]:
+                    out[norm["video_id"]] = norm
+    return out
 
 
 def _load_sqlite_videos(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
@@ -533,6 +617,7 @@ def _save_sqlite_videos(
     videos: dict[str, dict[str, Any]],
     *,
     now_iso: str,
+    channels_map: dict[str, str] | None = None,
 ) -> None:
     _ensure_sqlite_schema(conn)
     with conn:
@@ -570,6 +655,69 @@ def _save_sqlite_videos(
                     "INSERT OR REPLACE INTO samples (video_id, ts, views) VALUES (?, ?, ?)",
                     (vid, s["ts"], _safe_int(s.get("views"), 0)),
                 )
+        if channels_map:
+            _save_sqlite_channels(conn, channels_map, now_iso=now_iso)
+
+
+def load_podcast_state(
+    db_path: Path | None = None,
+    *,
+    state: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Load persisted podcast videos and resolved channel IDs from SQLite or an in-memory state dict."""
+    if db_path is not None:
+        db_file = Path(db_path)
+        if not db_file.is_file():
+            return {"version": 1, "updated_at": "", "channels": {}, "videos": {}}
+        conn = sqlite3.connect(str(db_file), timeout=30.0)
+        try:
+            videos = _load_sqlite_videos(conn)
+            channels = _load_sqlite_channels(conn)
+        finally:
+            conn.close()
+        return {"version": 1, "updated_at": "", "channels": channels, "videos": videos}
+
+    if isinstance(state, dict):
+        return {
+            "version": int(state.get("version") or 1),
+            "updated_at": str(state.get("updated_at") or ""),
+            "channels": _extract_channels_map(state.get("channels")),
+            "videos": _extract_videos_map(state.get("videos")),
+        }
+
+    return {"version": 1, "updated_at": "", "channels": {}, "videos": {}}
+
+
+def save_podcast_state(
+    state: dict[str, Any],
+    *,
+    db_path: Path | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Persist normalized podcast videos and resolved channel IDs back to SQLite (podcast_radar.db)."""
+    now_utc = _normalize_now(now)
+    now_iso = _format_iso_utc(now_utc)
+    normalized_videos = _extract_videos_map(state.get("videos") if isinstance(state, dict) else {})
+    channels_map = _extract_channels_map(state.get("channels") if isinstance(state, dict) else {})
+
+    if db_path is not None:
+        db_file = Path(db_path)
+        db_file.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(str(db_file), timeout=30.0)
+        try:
+            existing_channels = _load_sqlite_channels(conn)
+            merged_channels = {**existing_channels, **channels_map}
+            _save_sqlite_videos(conn, normalized_videos, now_iso=now_iso, channels_map=merged_channels)
+            channels_map = merged_channels
+        finally:
+            conn.close()
+
+    return {
+        "version": 1,
+        "updated_at": now_iso,
+        "channels": channels_map,
+        "videos": normalized_videos,
+    }
 
 
 def _merge_rss_entry(
@@ -622,30 +770,27 @@ def poll_channels_rss(
     cutoff_dt = now_utc - timedelta(days=max(1, int(retention_days)))
 
     working_videos: dict[str, dict[str, Any]] = {}
+    cached_channels: dict[str, str] = {}
     if db_path is not None:
         db_file = Path(db_path)
         db_file.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(str(db_file))
+        conn = sqlite3.connect(str(db_file), timeout=30.0)
         try:
             working_videos = _load_sqlite_videos(conn)
+            cached_channels = _load_sqlite_channels(conn)
         finally:
             conn.close()
     elif isinstance(state, dict):
-        raw_videos = state.get("videos")
-        if isinstance(raw_videos, dict):
-            for vid, vdict in raw_videos.items():
-                if isinstance(vdict, dict):
-                    norm = _normalize_video_record(vdict)
-                    key = norm["video_id"] or str(vid)
-                    if key:
-                        norm["video_id"] = key
-                        working_videos[key] = norm
-        elif isinstance(raw_videos, list):
-            for vdict in raw_videos:
-                if isinstance(vdict, dict):
-                    norm = _normalize_video_record(vdict)
-                    if norm["video_id"]:
-                        working_videos[norm["video_id"]] = norm
+        cached_channels = _extract_channels_map(state.get("channels"))
+        working_videos = _extract_videos_map(state.get("videos"))
+
+    for ch in channels:
+        if not isinstance(ch, dict):
+            continue
+        hk = _normalize_handle_key(str(ch.get("handle") or ""))
+        cid = str(ch.get("channel_id") or "").strip()
+        if hk and cid:
+            cached_channels[hk] = cid
 
     session = get_thread_session()
     headers = {"User-Agent": DEFAULT_BROWSER_UA, "Accept-Language": "en-US,en;q=0.9"}
@@ -721,9 +866,9 @@ def poll_channels_rss(
         retained_videos[vid] = updated
 
     if db_path is not None:
-        conn = sqlite3.connect(str(db_path))
+        conn = sqlite3.connect(str(db_path), timeout=30.0)
         try:
-            _save_sqlite_videos(conn, retained_videos, now_iso=now_iso)
+            _save_sqlite_videos(conn, retained_videos, now_iso=now_iso, channels_map=cached_channels)
         finally:
             conn.close()
 
@@ -735,6 +880,7 @@ def poll_channels_rss(
     new_state: dict[str, Any] = {
         "version": 1,
         "updated_at": now_iso,
+        "channels": cached_channels,
         "videos": retained_videos,
     }
     stats: dict[str, Any] = {

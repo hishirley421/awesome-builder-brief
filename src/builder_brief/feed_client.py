@@ -33,14 +33,20 @@ from builder_brief.io_utils import (
     tz_today,
     url_key,
 )
+from builder_brief import podcast_funnel as _podcast_funnel
 from builder_brief.podcast_funnel import (
     PODCAST_PER_CHANNEL_CAP,
     attach_step1_transcripts,
     compute_channel_baseline,
     enrich_videos_metadata,
+    load_podcast_state,
     poll_channels_rss,
+    resolve_channel_handle,
     run_stage2_funnel,
+    save_podcast_state,
 )
+
+_ORIG_RESOLVE_CHANNEL_HANDLE = resolve_channel_handle
 from builder_brief.x_fetcher import (
     DEFAULT_ARTICLE_MAX_CHARS,
     DEFAULT_EXT_BLOG_MAX_CHARS,
@@ -335,6 +341,99 @@ def _resolve_state_in(
     )
 
 
+def _resolve_channel_id_with_patch(handle: str) -> str | None:
+    fn = resolve_channel_handle
+    if fn is _ORIG_RESOLVE_CHANNEL_HANDLE:
+        fn = _podcast_funnel.resolve_channel_handle
+    return fn(handle)
+
+
+def _extract_cached_channel_ids(prev_state: dict[str, Any] | None) -> dict[str, str]:
+    cached: dict[str, str] = {}
+    if not isinstance(prev_state, dict):
+        return cached
+
+    raw_channels = prev_state.get("channels")
+    if isinstance(raw_channels, dict):
+        for k, v in raw_channels.items():
+            hk = str(k or "").lstrip("@").strip().lower()
+            cid = str(v.get("channel_id") if isinstance(v, dict) else v or "").strip()
+            if hk and cid:
+                cached[hk] = cid
+    elif isinstance(raw_channels, list):
+        for ch in raw_channels:
+            if not isinstance(ch, dict):
+                continue
+            hk = str(ch.get("handle") or ch.get("channel_handle") or "").lstrip("@").strip().lower()
+            cid = str(ch.get("channel_id") or "").strip()
+            if hk and cid:
+                cached[hk] = cid
+
+    raw_videos = prev_state.get("videos")
+    video_items = raw_videos.values() if isinstance(raw_videos, dict) else (raw_videos if isinstance(raw_videos, list) else [])
+    for v in video_items:
+        if not isinstance(v, dict):
+            continue
+        hk = str(v.get("channel_handle") or "").lstrip("@").strip().lower()
+        cid = str(v.get("channel_id") or "").strip()
+        if hk and cid:
+            cached.setdefault(hk, cid)
+
+    return cached
+
+
+def _ensure_channel_ids(
+    channels: list[dict[str, Any]],
+    *,
+    prev_state: dict[str, Any] | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """Populate blank channel_id entries from cached state first, then resolve_channel_handle."""
+    cached_ids = _extract_cached_channel_ids(prev_state)
+    resolved_map: dict[str, str] = dict(cached_ids)
+    attempted: dict[str, str | None] = {}
+    updated: list[dict[str, Any]] = []
+
+    for raw in channels or []:
+        if not isinstance(raw, dict):
+            continue
+        ch = copy.deepcopy(raw)
+        handle = str(ch.get("handle") or "").lstrip("@").strip()
+        hkey = handle.lower()
+        cid = str(ch.get("channel_id") or "").strip()
+
+        if cid:
+            if hkey:
+                resolved_map[hkey] = cid
+        elif hkey and cached_ids.get(hkey):
+            ch["channel_id"] = cached_ids[hkey]
+            resolved_map[hkey] = cached_ids[hkey]
+        elif handle:
+            if hkey not in attempted:
+                attempted[hkey] = _resolve_channel_id_with_patch(handle)
+            found = str(attempted[hkey] or "").strip()
+            if found:
+                ch["channel_id"] = found
+                resolved_map[hkey] = found
+        updated.append(ch)
+
+    return updated, resolved_map
+
+
+def _merge_enriched_into_state_videos(
+    state_videos: dict[str, dict[str, Any]],
+    enriched_videos: list[dict[str, Any]],
+) -> None:
+    for rec in enriched_videos:
+        if not isinstance(rec, dict):
+            continue
+        vid = str(rec.get("video_id") or "").strip()
+        if vid and vid in state_videos:
+            merged_rec = copy.deepcopy(rec)
+            if not merged_rec.get("samples") and state_videos[vid].get("samples"):
+                merged_rec["samples"] = copy.deepcopy(state_videos[vid]["samples"])
+            state_videos[vid] = merged_rec
+
+
 def _compute_pool_channel_baselines(
     channels: list[dict[str, Any]],
     videos: list[dict[str, Any]],
@@ -429,7 +528,11 @@ def build_central_feeds(
     atomic_json_write(feed_x_weekly_path, weekly_doc)
 
     # 2. Podcast daily RSS sample + 14-day pre-Stage-2 enriched metadata pool (NO transcripts)
+    channels, resolved_channel_map = _ensure_channel_ids(channels, prev_state=prev_podcast_state)
     new_podcast_state, poll_stats = poll_channels_rss(channels, state=prev_podcast_state, now=now_utc)
+    if not isinstance(new_podcast_state, dict):
+        new_podcast_state = {"version": 1, "updated_at": now_iso, "videos": {}}
+    new_podcast_state["channels"] = resolved_channel_map
     state_videos = new_podcast_state.get("videos") if isinstance(new_podcast_state.get("videos"), dict) else {}
 
     cutoff_14d = now_utc - timedelta(days=PODCAST_POOL_WINDOW_DAYS)
@@ -451,13 +554,7 @@ def build_central_feeds(
         allow_watch_fallback=not bool(clean_yt_key),
     )
 
-    for rec in enriched_14d:
-        vid = str(rec.get("video_id") or "").strip()
-        if vid and vid in state_videos:
-            merged_rec = copy.deepcopy(rec)
-            if not merged_rec.get("samples") and state_videos[vid].get("samples"):
-                merged_rec["samples"] = copy.deepcopy(state_videos[vid]["samples"])
-            state_videos[vid] = merged_rec
+    _merge_enriched_into_state_videos(state_videos, enriched_14d)
 
     feed_podcast_state_path = out_path / "feed-podcast-state.json"
     atomic_json_write(feed_podcast_state_path, new_podcast_state)
@@ -503,6 +600,8 @@ def build_central_feeds(
         "podcast_state_count": len(state_videos),
         "podcast_pool_count": len(pool_videos),
         "podcast_enriched_14d_count": len(enriched_14d),
+        "channels_skipped_no_id": int((poll_stats or {}).get("channels_skipped_no_id") or 0),
+        "skipped_handles": list((poll_stats or {}).get("skipped_handles") or []),
     }
 
 
@@ -577,7 +676,7 @@ def prepare_x_payload(
     use_byok = bool(live or str(x_cfg.get("mode") or "") == "byok" or is_custom_list)
     mode = "byok" if use_byok else "central_feed"
 
-    sent_urls, recent_headlines = load_x_state(u_dir / "state", tz_name=tz_name)
+    sent_urls, recent_headlines = load_x_state(u_dir / "state", tz_name=tz_name, now=now)
 
     if use_byok:
         resolved_key = _resolve_env_value("TWITTERAPI_IO_KEY", user_dir=u_dir, explicit=api_key)
@@ -766,18 +865,26 @@ def prepare_podcast_week_payload(
 
     extra_stats: dict[str, Any] = {}
     if use_byok:
+        db_path = u_dir / "state" / "podcast_radar.db"
+        existing_db_state = load_podcast_state(db_path=db_path)
         all_channels = _merge_channel_lists(starter_channels, custom_channels, prefer_override=True)
         active_channels = [
             ch
             for ch in all_channels
             if str(ch.get("handle") or "").lstrip("@").strip().lower() not in disabled_handles
         ]
+        active_channels, resolved_channel_map = _ensure_channel_ids(active_channels, prev_state=existing_db_state)
+        for ch in all_channels:
+            hk = str(ch.get("handle") or "").lstrip("@").strip().lower()
+            if hk and not str(ch.get("channel_id") or "").strip() and resolved_channel_map.get(hk):
+                ch["channel_id"] = resolved_channel_map[hk]
+
         state, poll_stats = poll_channels_rss(
             active_channels,
-            db_path=u_dir / "state" / "podcast_radar.db",
+            db_path=db_path,
             now=now_utc,
         )
-        state_videos = state.get("videos") if isinstance(state.get("videos"), dict) else {}
+        state_videos = dict(state.get("videos") or {}) if isinstance(state.get("videos"), dict) else {}
         cutoff = now_utc - timedelta(days=days)
         recent_videos: list[dict[str, Any]] = []
         older_videos: list[dict[str, Any]] = []
@@ -792,7 +899,18 @@ def prepare_podcast_week_payload(
 
         resolved_yt_key = _resolve_env_value("YOUTUBE_DATA_API_KEY", user_dir=u_dir, explicit=youtube_api_key)
         enriched_recent = enrich_videos_metadata(recent_videos, api_key=resolved_yt_key)
-        pool_videos = enriched_recent + older_videos
+        _merge_enriched_into_state_videos(state_videos, enriched_recent)
+        save_podcast_state(
+            {
+                "version": 1,
+                "updated_at": state.get("updated_at") or now_utc.isoformat(),
+                "channels": resolved_channel_map,
+                "videos": state_videos,
+            },
+            db_path=db_path,
+            now=now_utc,
+        )
+        pool_videos = list(state_videos.values())
         effective_channels = all_channels
         extra_stats["poll"] = {k: v for k, v in (poll_stats or {}).items() if k != "videos"}
     else:

@@ -22,6 +22,7 @@ from builder_brief.io_utils import (
     get_thread_session,
     parallel_map,
     redact_secrets,
+    resolve_tz,
     tz_now,
     url_key,
 )
@@ -1497,10 +1498,19 @@ def _read_json_dict(path: Path) -> dict[str, Any]:
     return loaded if isinstance(loaded, dict) else {}
 
 
-def load_x_state(state_dir: Path, *, tz_name: str = "UTC") -> tuple[set[str], list[dict[str, Any]]]:
+def load_x_state(
+    state_dir: Path,
+    *,
+    tz_name: str = "UTC",
+    now: datetime | None = None,
+) -> tuple[set[str], list[dict[str, Any]]]:
     """Read-only load of 7-day sent URLs and 5-day recent headlines, pruning expired entries in memory."""
     base = Path(state_dir)
-    now_dt = tz_now(tz_name)
+    if now is None:
+        now_dt = tz_now(tz_name)
+    else:
+        utc_now = now.astimezone(timezone.utc) if now.tzinfo else now.replace(tzinfo=timezone.utc)
+        now_dt = utc_now.astimezone(resolve_tz(tz_name))
     url_cutoff = (now_dt - timedelta(days=SENT_URLS_KEEP_DAYS)).strftime("%Y-%m-%d")
     head_cutoff = (now_dt - timedelta(days=RECENT_HEADLINES_KEEP_DAYS)).strftime("%Y-%m-%d")
 

@@ -264,7 +264,11 @@ class FeedClientAndRosterTests(unittest.TestCase):
             cfg_daily = default_config()
             cfg_daily["language"] = "bilingual"
 
-            with patch("builder_brief.feed_client.get_thread_session", return_value=session):
+            with (
+                patch("builder_brief.feed_client.get_thread_session", return_value=session),
+                patch("builder_brief.x_fetcher.tz_now", return_value=datetime(2027, 6, 1, 12, 0, tzinfo=timezone.utc)),
+                patch("builder_brief.io_utils.tz_now", return_value=datetime(2027, 6, 1, 12, 0, tzinfo=timezone.utc)),
+            ):
                 res_daily = prepare_x_payload(
                     cfg_daily,
                     user_dir=user_dir,
@@ -598,6 +602,7 @@ class FeedClientAndRosterTests(unittest.TestCase):
             fake_state = {"version": 1, "videos": {"custom_ep_1": custom_video}}
             fake_poll_stats = {"channels_polled": 1, "videos_count": 1, "videos": [custom_video]}
             with (
+                patch("builder_brief.feed_client.resolve_channel_handle", return_value="UCResolvedMock00001"),
                 patch("builder_brief.feed_client.poll_channels_rss", return_value=(fake_state, fake_poll_stats)) as mock_poll,
                 patch("builder_brief.feed_client.enrich_videos_metadata", side_effect=lambda vids, **kw: vids) as mock_enrich,
                 patch("builder_brief.podcast_funnel.fetch_transcript", side_effect=_fake_fetch_transcript),
@@ -781,9 +786,12 @@ class FeedClientAndRosterTests(unittest.TestCase):
 
             def _fake_poll(channels, *, state=None, **kwargs):
                 videos = dict((state or {}).get("videos") or {})
+                skipped = [ch.get("handle", "") for ch in channels if not str(ch.get("channel_id") or "").strip()]
                 return {"version": 1, "updated_at": now.isoformat(), "videos": videos}, {
                     "channels_total": len(channels),
-                    "channels_polled": 1,
+                    "channels_polled": len(channels) - len(skipped),
+                    "channels_skipped_no_id": len(skipped),
+                    "skipped_handles": skipped,
                     "videos_count": len(videos),
                     "videos": list(videos.values()),
                 }
@@ -798,9 +806,16 @@ class FeedClientAndRosterTests(unittest.TestCase):
                     enriched.append(copy_v)
                 return enriched
 
+            def _fake_resolve(handle: str) -> str | None:
+                clean = handle.lstrip("@")
+                if clean.lower() == "langchain":
+                    return None
+                return f"UC_RESOLVED_{clean}"
+
             with (
                 patch("builder_brief.feed_client.fetch_x_list", return_value=(daily_x_rows, daily_x_stats)),
-                patch("builder_brief.feed_client.poll_channels_rss", side_effect=_fake_poll),
+                patch("builder_brief.podcast_funnel.resolve_channel_handle", side_effect=_fake_resolve) as mock_resolve,
+                patch("builder_brief.feed_client.poll_channels_rss", side_effect=_fake_poll) as mock_poll_fn,
                 patch("builder_brief.feed_client.enrich_videos_metadata", side_effect=_fake_enrich) as mock_enrich,
             ):
                 summary = build_central_feeds(
@@ -813,6 +828,15 @@ class FeedClientAndRosterTests(unittest.TestCase):
                     now=now,
                 )
 
+            # 6 blank starter channels -> 5 resolved via resolve_channel_handle, 1 unresolvable (LangChain) surfaced
+            self.assertEqual(mock_resolve.call_count, 6)
+            self.assertEqual(summary["channels_skipped_no_id"], 1)
+            self.assertEqual(summary["skipped_handles"], ["LangChain"])
+            polled_channels = mock_poll_fn.call_args.args[0]
+            by_handle = {ch["handle"]: ch["channel_id"] for ch in polled_channels}
+            self.assertEqual(by_handle["AndrejKarpathy"], "UC_RESOLVED_AndrejKarpathy")
+            self.assertEqual(by_handle["LangChain"], "")
+
             self.assertEqual(summary["x_daily_count"], 1)
             self.assertEqual(summary["x_weekly_count"], 2)
 
@@ -820,6 +844,28 @@ class FeedClientAndRosterTests(unittest.TestCase):
             feed_x_weekly = json.loads((out_dir / "feed-x-weekly.json").read_text(encoding="utf-8"))
             feed_p_state = json.loads((out_dir / "feed-podcast-state.json").read_text(encoding="utf-8"))
             feed_p_pool = json.loads((out_dir / "feed-podcasts-pool.json").read_text(encoding="utf-8"))
+
+            self.assertEqual(feed_p_state["channels"]["andrejkarpathy"], "UC_RESOLVED_AndrejKarpathy")
+            # Second run pointing prev_feeds_dir at out_dir reuses cached channel IDs without re-resolving them
+            out_dir_2 = root / "out_2"
+            with (
+                patch("builder_brief.feed_client.fetch_x_list", return_value=(daily_x_rows, daily_x_stats)),
+                patch("builder_brief.podcast_funnel.resolve_channel_handle", return_value=None) as mock_resolve_2,
+                patch("builder_brief.feed_client.poll_channels_rss", side_effect=_fake_poll),
+                patch("builder_brief.feed_client.enrich_videos_metadata", side_effect=_fake_enrich),
+            ):
+                summary_2 = build_central_feeds(
+                    out_dir_2,
+                    x_api_key="x_key",
+                    x_list_id=DEFAULT_X_LIST_ID,
+                    youtube_api_key="yt_key",
+                    prev_feeds_dir=out_dir,
+                    now=now,
+                )
+            # Only the still-missing LangChain handle was attempted on run 2; all 5 cached IDs were reused
+            self.assertEqual(mock_resolve_2.call_count, 1)
+            self.assertEqual(mock_resolve_2.call_args.args[0], "LangChain")
+            self.assertEqual(summary_2["channels_skipped_no_id"], 1)
 
             self.assertEqual([it["id"] for it in feed_x["items"]], ["new_1"])
             self.assertEqual([it["id"] for it in feed_x_weekly["items"]], ["new_1", "prev_keep"])
@@ -845,6 +891,7 @@ class FeedClientAndRosterTests(unittest.TestCase):
             with (
                 patch("builder_brief.feed_client.get_thread_session", return_value=session_404),
                 patch("builder_brief.feed_client.fetch_x_list", return_value=(daily_x_rows, daily_x_stats)),
+                patch("builder_brief.podcast_funnel.resolve_channel_handle", side_effect=_fake_resolve),
                 patch("builder_brief.feed_client.poll_channels_rss", side_effect=_fake_poll),
                 patch("builder_brief.feed_client.enrich_videos_metadata", side_effect=_fake_enrich),
             ):
@@ -858,6 +905,188 @@ class FeedClientAndRosterTests(unittest.TestCase):
                 )
             self.assertEqual(summary_404["x_weekly_count"], 1)
             self.assertEqual(session_404.get.call_count, 2)
+
+    def test_byok_podcast_resolves_channel_ids_and_persists_enriched_metadata_in_sqlite(self) -> None:
+        import sqlite3
+
+        from builder_brief.config import default_config
+        from builder_brief.feed_client import prepare_podcast_week_payload
+        from builder_brief.podcast_funnel import load_podcast_state
+
+        now = datetime(2026, 12, 16, 12, 0, 0, tzinfo=timezone.utc)
+        pub_iso = (now - timedelta(days=2)).isoformat().replace("+00:00", "Z")
+
+        def _make_rss_xml(channel_id: str, channel_name: str, video_id: str, title: str, views: int) -> str:
+            return (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" '
+                'xmlns:media="http://search.yahoo.com/mrss/" '
+                'xmlns="http://www.w3.org/2005/Atom">'
+                f"<title>{channel_name}</title>"
+                "<entry>"
+                f"<yt:videoId>{video_id}</yt:videoId>"
+                f"<yt:channelId>{channel_id}</yt:channelId>"
+                f"<title>{title}</title>"
+                f'<link rel="alternate" href="https://www.youtube.com/watch?v={video_id}"/>'
+                f"<author><name>{channel_name}</name></author>"
+                f"<published>{pub_iso}</published>"
+                "<media:group>"
+                "<media:description>Short RSS snippet</media:description>"
+                f'<media:community><media:statistics views="{views}"/></media:community>'
+                "</media:group>"
+                "</entry>"
+                "</feed>"
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo_root = root / "repo"
+            _write_temp_prompts(repo_root)
+            (repo_root / "config").mkdir(parents=True, exist_ok=True)
+            (repo_root / "config" / "starter-sources.json").write_text(
+                json.dumps(
+                    {
+                        "version": 1,
+                        "x": {"list_id": "2122626655709729074"},
+                        "youtube_channels": [
+                            {
+                                "handle": "AndrejKarpathy",
+                                "channel_id": "",
+                                "name": "Andrej Karpathy",
+                                "category": "talk",
+                                "weight": 1.3,
+                            }
+                        ],
+                        "guest_watchlist": ["Andrej Karpathy"],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            user_dir = root / "user"
+
+            rss_session_1 = MagicMock()
+            rss_session_1.get.return_value = _make_http_resp(
+                200,
+                text=_make_rss_xml(
+                    "UCXUPKJO5MZQN11PqgIvyuvQ",
+                    "Andrej Karpathy",
+                    "vid_karpathy_01",
+                    "Deep Dive into LLM Training",
+                    30_000,
+                ),
+            )
+            watch_meta = {
+                "title": "Deep Dive into LLM Training",
+                "channel": "Andrej Karpathy",
+                "duration_seconds": 2700,
+                "description": "00:00 Intro\n15:00 Pretraining\n35:00 Post-training",
+                "view_count": 31_000,
+                "like_count": 1900,
+                "chapters": [
+                    {"title": "Intro", "start_seconds": 0, "timestamp": "00:00"},
+                    {"title": "Pretraining", "start_seconds": 900, "timestamp": "15:00"},
+                    {"title": "Post-training", "start_seconds": 2100, "timestamp": "35:00"},
+                ],
+                "throttled": False,
+            }
+
+            def _fake_fetch_transcript(vid: str, **kwargs):
+                cdir = Path(kwargs["cache_dir"])
+                payload = {
+                    "video_id": vid,
+                    "url": f"https://youtu.be/{vid}",
+                    "title": "Deep Dive into LLM Training",
+                    "channel": "Andrej Karpathy",
+                    "duration_seconds": 2700,
+                    "chapters": watch_meta["chapters"],
+                    "transcript": "[00:00] Welcome to the LLM deep dive.",
+                    "language": "en",
+                    "source": "free",
+                    "coverage": 0.99,
+                    "cached": False,
+                }
+                (cdir / f"{vid}.json").write_text(json.dumps(payload), encoding="utf-8")
+                return payload
+
+            cfg = default_config()
+            cfg["podcast"]["mode"] = "byok"
+
+            with (
+                patch("builder_brief.podcast_funnel.resolve_channel_handle", return_value="UCXUPKJO5MZQN11PqgIvyuvQ") as mock_resolve,
+                patch("builder_brief.podcast_funnel.get_thread_session", return_value=rss_session_1),
+                patch("builder_brief.podcast_funnel.fetch_watch_metadata", return_value=watch_meta) as mock_watch,
+                patch("builder_brief.podcast_funnel.fetch_transcript", side_effect=_fake_fetch_transcript),
+            ):
+                payload_1 = prepare_podcast_week_payload(
+                    cfg,
+                    user_dir=user_dir,
+                    repo_root=repo_root,
+                    youtube_api_key="",
+                    now=now,
+                )
+
+            self.assertEqual(mock_resolve.call_count, 1)
+            self.assertEqual(mock_watch.call_count, 1)
+            self.assertEqual([ep["video_id"] for ep in payload_1["episodes"]], ["vid_karpathy_01"])
+            self.assertEqual(payload_1["episodes"][0]["duration_seconds"], 2700)
+
+            db_path = user_dir / "state" / "podcast_radar.db"
+            self.assertTrue(db_path.is_file())
+            conn = sqlite3.connect(str(db_path))
+            try:
+                vid_row = conn.execute(
+                    "SELECT duration_seconds, likes, description, chapters_json FROM videos WHERE video_id = ?",
+                    ("vid_karpathy_01",),
+                ).fetchone()
+                ch_row = conn.execute(
+                    "SELECT channel_id FROM channels WHERE handle_key = ?",
+                    ("andrejkarpathy",),
+                ).fetchone()
+            finally:
+                conn.close()
+
+            self.assertIsNotNone(vid_row)
+            self.assertEqual(vid_row[0], 2700)
+            self.assertEqual(vid_row[1], 1900)
+            self.assertIn("15:00 Pretraining", vid_row[2])
+            self.assertEqual(len(json.loads(vid_row[3])), 3)
+            self.assertEqual(ch_row, ("UCXUPKJO5MZQN11PqgIvyuvQ",))
+
+            # Run 2 (1 hour later, 0-key BYOK): reuses cached channel_id AND skips watch-page scraping!
+            now_2 = now + timedelta(hours=1)
+            rss_session_2 = MagicMock()
+            rss_session_2.get.return_value = _make_http_resp(
+                200,
+                text=_make_rss_xml(
+                    "UCXUPKJO5MZQN11PqgIvyuvQ",
+                    "Andrej Karpathy",
+                    "vid_karpathy_01",
+                    "Deep Dive into LLM Training",
+                    45_000,
+                ),
+            )
+            with (
+                patch("builder_brief.podcast_funnel.resolve_channel_handle", side_effect=AssertionError("must reuse cached channel_id")) as mock_resolve_2,
+                patch("builder_brief.podcast_funnel.get_thread_session", return_value=rss_session_2),
+                patch("builder_brief.podcast_funnel.fetch_watch_metadata", side_effect=AssertionError("must not re-scrape enriched video")) as mock_watch_2,
+                patch("builder_brief.podcast_funnel.fetch_transcript", side_effect=_fake_fetch_transcript),
+            ):
+                payload_2 = prepare_podcast_week_payload(
+                    cfg,
+                    user_dir=user_dir,
+                    repo_root=repo_root,
+                    youtube_api_key="",
+                    now=now_2,
+                )
+
+            self.assertEqual(mock_resolve_2.call_count, 0)
+            self.assertEqual(mock_watch_2.call_count, 0)
+            self.assertEqual([ep["video_id"] for ep in payload_2["episodes"]], ["vid_karpathy_01"])
+
+            persisted = load_podcast_state(db_path=db_path)
+            self.assertEqual(persisted["channels"]["andrejkarpathy"], "UCXUPKJO5MZQN11PqgIvyuvQ")
+            self.assertEqual(persisted["videos"]["vid_karpathy_01"]["duration_seconds"], 2700)
+            self.assertEqual(len(persisted["videos"]["vid_karpathy_01"]["samples"]), 2)
 
 
 if __name__ == "__main__":
