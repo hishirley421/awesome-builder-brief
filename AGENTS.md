@@ -1,0 +1,36 @@
+# AGENTS.md — Cross-Agent Engineering Invariants (`awesome-builder-brief`)
+
+> Applies to Claude Code, Codex, Antigravity, Cursor, OpenClaw, and Gemini CLI. Keep under 120 lines. Store user credentials, overrides, and runtime state under `~/.awesome-builder-brief/`, never in tracked files.
+
+## 1. Architecture & Dependency Invariants
+
+- **Python >= 3.9 cross-platform**: Every Python module uses `from __future__ import annotations`; avoid Python 3.10+ syntax (no parenthesized `with (...)` blocks or `X | Y` runtime `isinstance` unions). Support macOS, Linux, and Windows (`PYTHONUTF8=1`, UTF-8 subprocess decoding).
+- **Minimal runtime dependencies**: Runtime depends strictly on `requests`, `youtube-transcript-api`, and the Python standard library. Do not add Node.js, `yt-dlp`, or heavy CLI/ORM frameworks.
+- **Zero LLM SDK lock-in**: Never import `openai`, `anthropic`, `google.genai`, `google.generativeai`, or `litellm` in `src/` or `scripts/` (enforced via AST in `scripts/check_repo_hygiene.py`). Editorial rules live solely in `prompts/*.md` and `` `SKILL.md` ``. Headless drafting (`src/builder_brief/drafter.py`) runs only via `AGENT_CMD` subprocess or pure-`requests` REST.
+- **Pure standard Markdown IR & zero delivery bloat**: Prompts, samples, and outputs use pure standard Markdown only (never Feishu `<b>` / `<a href=>` / `<br>` HTML tags). Never hardcode Slack, Discord, Telegram, Feishu, Notion, Email, or TUI adapters into core; headless delivery uses `delivery.local_dir` and/or user-configured `delivery.command` (`shell=False`).
+
+## 2. Pipeline State, Concurrency & Security Gates
+
+- **Read-only `prepare-x` / post-draft `record-x`**: `brief prepare-x` MUST remain strictly read-only on `x_sent_urls.json` (7-day) and `x_recent_headlines.json` (5-day) in both `central_feed` and `byok` modes. Commit dedup state via `brief record-x` (or at the end of `brief auto x`) only after drafting and any `delivery.command` hook succeed.
+- **Atomic locked state writes**: Guard shared JSON state mutations through `atomic_json_write` / `atomic_json_update` (`fcntl.flock` / `msvcrt.locking` + `os.replace`) in `src/builder_brief/io_utils.py`.
+- **Zero creator analytics leak**: `feed_client.py` (`_strip_creator_analytics`) strips `views`, `likes`, `comments`, `score`, `rel_adj`, `eng_bonus`, `channel_weight`, `guest_mult`, `channel_baseline`, `mature_count`, `true_velocity`, and `samples` before Step-1 podcast drafting. Never expose creator vanity metrics in reader digests.
+- **SSRF-safe external blog fetching**: Route public article scraping through `fetch_public_article_text` (`io_utils.py`), validating both the initial host and every redirect hop against loopback, private, link-local, multicast, and reserved IPs with bounded response sizes.
+- **Zero secret or path leaks**: Never pass credentials in CLI flags or log secrets/personal paths to `stdout` or `stderr`; mask errors through `redact_with_secrets` / `redact_secrets`.
+
+## 3. Verification & Transcript Integrity Gates
+
+- **3-layer YouTube verification**:
+  - **Layer 1 (`youtube_transcript.py`)**: Prefer free `youtube-transcript-api` (`--prefer-free`); enforce `>= 90%` duration coverage (`COVERAGE_THRESHOLD = 0.90`) and `>= 60%` Latin-character ratio (`LATIN_RATIO_THRESHOLD = 0.60`) for claimed English tracks before caching.
+  - **Layer 2 (`prompts/podcast-deep-nav.md`)**: Ground claims in transcript segments, audit ASR-prone proper nouns against metadata, separate host questions from guest claims, and apply the AI-cliché blacklist.
+  - **Layer 3 (`verify_digest.py` / `brief verify-yt`)**: Deterministically require exact `video_id`, exact `[MM:SS]`/`[H:MM:SS]` ↔ `?t=<S>` parity, `0 <= S < duration_seconds`, strictly monotonic chapters, `>= 3` jump links, and zero placeholders (`TBD`, `<VID>`, `<S>`, `VIDEO_ID`).
+- **Pre-transcript funnel discipline**: Keep `PODCAST_PER_CHANNEL_CAP = 5` with zero global episode cap; never fetch transcripts before Stage-2 filtering completes.
+
+## 4. Public Repo Hygiene & Pre-Push Verification Gate
+
+- **Starter roster marker sync**: Keep `config/starter-sources.json`, `README.md`, and `README.zh-CN.md` synchronized via `<!-- ROSTER:X:START/END -->` and `<!-- ROSTER:YT:START/END -->` (`brief sync-roster`). Ensure bundled assets under `config/`, `prompts/`, and `samples/` stay included in `setup.py` / `MANIFEST.in`.
+- **Never commit** `.env`, local caches/logs, real tokens, broken relative Markdown links, or absolute personal home directory paths.
+- **Run all offline checks before every push**:
+  1. `PYTHONPATH=src python3 -m unittest discover -s tests -v` (100% offline, all tests passing)
+  2. `python3 scripts/check_repo_hygiene.py`
+  3. `python3 -m compileall -q src scripts tests`
+  4. `ruff check .`
