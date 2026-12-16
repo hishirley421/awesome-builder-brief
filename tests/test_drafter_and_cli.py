@@ -1,0 +1,671 @@
+from __future__ import annotations
+
+import ast
+import contextlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SRC_DIR = REPO_ROOT / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+
+def _make_sample_payload(kind: str) -> dict:
+    if kind == "x":
+        return {
+            "kind": "x",
+            "mode": "central_feed",
+            "window": "daily",
+            "window_hours": 24,
+            "date": "2026-12-16",
+            "language": "en",
+            "items": [
+                {
+                    "id": "1001",
+                    "url": "https://x.com/builder1/status/1001",
+                    "author_handle": "builder1",
+                    "author_name": "Builder One",
+                    "text": "Benchmarking KV cache quantization in production.",
+                    "heat_score": 420,
+                }
+            ],
+            "stats": {"builders": 1, "backend": "central_feed"},
+            "recent_headlines": [],
+            "context_text": "--- 1. @builder1 (Builder One)\n[Tweet URL] https://x.com/builder1/status/1001\n[Text] KV cache quantization.",
+            "prompts": {"x-digest": "# X Digest Rules\nCite tweet URLs.", "translate": "# Translate Rules\nUse English."},
+            "config": {"language": "en", "timezone": "UTC"},
+        }
+    if kind == "podcast-week":
+        return {
+            "kind": "podcast-week",
+            "mode": "central_feed",
+            "days": 7,
+            "date": "2026-12-16",
+            "language": "bilingual",
+            "episodes": [
+                {
+                    "video_id": "abc123def45",
+                    "title": "Scaling Agent Memory",
+                    "channel_name": "Latent Space",
+                    "url": "https://youtu.be/abc123def45",
+                    "published_at": "2026-12-15T10:00:00Z",
+                    "duration_seconds": 3600,
+                    "transcript_for_step1": "[00:00] Welcome to Latent Space.",
+                }
+            ],
+            "stats": {"mode": "central_feed", "days": 7},
+            "prompts": {"podcast-weekly": "# Podcast Weekly Rules", "translate": "# Translate Rules"},
+            "config": {"language": "bilingual", "timezone": "UTC"},
+        }
+    return {
+        "kind": "yt",
+        "video_id": "dQw4w9WgXcQ",
+        "url": "https://youtu.be/dQw4w9WgXcQ",
+        "title": "Deep Dive on Inference Engines",
+        "channel": "AI Engineer",
+        "duration_seconds": 600,
+        "description": "00:00 Intro\n03:00 Scheduler\n06:00 Benchmarks",
+        "chapters": [
+            {"title": "Intro", "start_seconds": 0, "timestamp": "00:00"},
+            {"title": "Scheduler", "start_seconds": 180, "timestamp": "03:00"},
+            {"title": "Benchmarks", "start_seconds": 360, "timestamp": "06:00"},
+        ],
+        "buckets": [
+            {
+                "title": "Intro",
+                "start_seconds": 0,
+                "timestamp": "00:00",
+                "jump_url": "https://youtu.be/dQw4w9WgXcQ?t=0",
+                "text": "[00:00] Welcome to the deep dive.",
+            },
+            {
+                "title": "Scheduler",
+                "start_seconds": 180,
+                "timestamp": "03:00",
+                "jump_url": "https://youtu.be/dQw4w9WgXcQ?t=180",
+                "text": "[03:00] Continuous batching details.",
+            },
+            {
+                "title": "Benchmarks",
+                "start_seconds": 360,
+                "timestamp": "06:00",
+                "jump_url": "https://youtu.be/dQw4w9WgXcQ?t=360",
+                "text": "[06:00] Throughput numbers.",
+            },
+        ],
+        "transcript": "[00:00] Welcome.\n[03:00] Scheduler.\n[06:00] Benchmarks.",
+        "language": "en",
+        "prompts": {"podcast-deep-nav": "# Deep-Nav Spec", "translate": "# Translate Spec"},
+        "config": {"language": "en", "timezone": "UTC"},
+    }
+
+
+def _seed_user_dir(root: Path, *, cfg: dict | None = None) -> Path:
+    u_dir = root / "user_home"
+    (u_dir / "prompts").mkdir(parents=True, exist_ok=True)
+    (u_dir / "state").mkdir(parents=True, exist_ok=True)
+    (u_dir / "prompts" / "x-digest.md").write_text("# X Digest Prompt\n", encoding="utf-8")
+    (u_dir / "prompts" / "podcast-weekly.md").write_text("# Podcast Weekly Prompt\n", encoding="utf-8")
+    (u_dir / "prompts" / "podcast-deep-nav.md").write_text("# Podcast Deep Nav Prompt\n", encoding="utf-8")
+    (u_dir / "prompts" / "translate.md").write_text("# Translate Prompt\n", encoding="utf-8")
+    if cfg is not None:
+        (u_dir / "config.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+    return u_dir
+
+
+class DrafterAndCliTests(unittest.TestCase):
+    def test_draft_with_agent_cmd_stdin_and_prompt_placeholder(self) -> None:
+        from builder_brief import drafter
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            stdin_script = tmp_path / "echo_stdin.py"
+            stdin_script.write_text(
+                "import sys\n"
+                "data = sys.stdin.read()\n"
+                "assert 'KV cache quantization' in data\n"
+                "sys.stdout.write('# Stdin Digest\\n\\nDraft ok.\\n')\n",
+                encoding="utf-8",
+            )
+            arg_script = tmp_path / "echo_arg.py"
+            arg_script.write_text(
+                "import sys\n"
+                "assert sys.argv[1] == '-p'\n"
+                "assert 'KV cache quantization' in sys.argv[2]\n"
+                "assert 'FIX_THIS' in sys.argv[2]\n"
+                "sys.stdout.write('# Arg Digest\\n\\nPrompt arg ok.\\n')\n",
+                encoding="utf-8",
+            )
+
+            payload = _make_sample_payload("x")
+
+            # 1. Stdin mode (like `claude -p`)
+            stdin_cmd = f'"{sys.executable}" "{stdin_script}" -p'
+            with patch("builder_brief.drafter.subprocess.run", wraps=subprocess.run) as run_spy:
+                out_stdin = drafter.draft_from_payload("x", payload, env={"AGENT_CMD": stdin_cmd})
+            self.assertIn("# Stdin Digest", out_stdin)
+            self.assertFalse(run_spy.call_args.kwargs.get("shell", False))
+            self.assertIsNotNone(run_spy.call_args.kwargs.get("input"))
+
+            # 2. {prompt} placeholder mode (like `agy -p {prompt}`)
+            arg_cmd = f'"{sys.executable}" "{arg_script}" -p {{prompt}}'
+            with patch("builder_brief.drafter.subprocess.run", wraps=subprocess.run) as run_spy:
+                out_arg = drafter.draft_from_payload(
+                    "x",
+                    payload,
+                    env={"AGENT_CMD": arg_cmd},
+                    repair_feedback="FIX_THIS: invalid link",
+                )
+            self.assertIn("# Arg Digest", out_arg)
+            self.assertFalse(run_spy.call_args.kwargs.get("shell", False))
+            self.assertIsNone(run_spy.call_args.kwargs.get("input"))
+
+            # 3. Windows-safe command splitting (`posix=False` preserves backslashes & strips outer quotes)
+            win_tokens = drafter._split_command(
+                'C:\\Tools\\agy.exe --mode="fast" -p "{prompt}"',
+                posix=False,
+            )
+            self.assertEqual(win_tokens, ["C:\\Tools\\agy.exe", '--mode="fast"', "-p", "{prompt}"])
+            win_simple = drafter._split_command('"C:\\Program Files\\Claude\\claude.exe" -p', posix=False)
+            self.assertEqual(win_simple, ["C:\\Program Files\\Claude\\claude.exe", "-p"])
+
+    def test_draft_with_pure_requests_rest_openai_gemini_anthropic(self) -> None:
+        from builder_brief import cli, drafter
+
+        # Verify zero LLM SDK imports across drafter.py and cli.py (and not loaded in sys.modules)
+        forbidden = ("openai", "anthropic", "google.genai", "google.generativeai", "litellm")
+        for mod_path in (Path(drafter.__file__), Path(cli.__file__)):
+            tree = ast.parse(mod_path.read_text(encoding="utf-8"), filename=str(mod_path))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        for bad in forbidden:
+                            self.assertFalse(
+                                alias.name == bad or alias.name.startswith(bad + "."),
+                                msg=f"Forbidden import {alias.name} in {mod_path}",
+                            )
+                elif isinstance(node, ast.ImportFrom):
+                    mod = node.module or ""
+                    for bad in forbidden:
+                        self.assertFalse(
+                            mod == bad or mod.startswith(bad + "."),
+                            msg=f"Forbidden import from {mod} in {mod_path}",
+                        )
+                    if mod == "google":
+                        for alias in node.names:
+                            self.assertNotIn(alias.name, {"genai", "generativeai"})
+
+        payload = _make_sample_payload("podcast-week")
+        fake_openai_key = "sk-" + "openai_dummy_1234567890"
+        fake_gemini_key = "AIza" + "DummyGeminiKey1234567890123456789012"
+        fake_anthropic_key = "sk-ant-" + "dummy_anthropic_1234567890"
+
+        captured: list[dict] = []
+
+        def _fake_post(url: str, *, headers=None, json=None, timeout=None, **kwargs):
+            captured.append({"url": url, "headers": dict(headers or {}), "json": json, "timeout": timeout})
+            resp = MagicMock()
+            resp.status_code = 200
+            if "chat/completions" in url:
+                resp.json.return_value = {"choices": [{"message": {"content": "# OpenAI Draft\nOk"}}]}
+            elif ":generateContent" in url:
+                resp.json.return_value = {
+                    "candidates": [{"content": {"parts": [{"text": "# Gemini "}, {"text": "Draft\nOk"}]}}]
+                }
+            elif url.endswith("/messages"):
+                resp.json.return_value = {"content": [{"type": "text", "text": "# Anthropic Draft\nOk"}]}
+            else:
+                resp.status_code = 404
+                resp.text = "Not found"
+            return resp
+
+        with patch("requests.Session.post", side_effect=_fake_post):
+            out_oai = drafter.draft_from_payload(
+                "podcast-week",
+                payload,
+                env={
+                    "LLM_PROVIDER": "openai",
+                    "LLM_API_KEY": fake_openai_key,
+                    "LLM_MODEL": "gpt-4o-mini",
+                    "LLM_BASE_URL": "https://api.example.test/v1",
+                },
+            )
+            out_gem = drafter.draft_from_payload(
+                "podcast-week",
+                payload,
+                env={
+                    "LLM_PROVIDER": "gemini",
+                    "LLM_API_KEY": fake_gemini_key,
+                    "LLM_MODEL": "gemini-2.5-flash",
+                },
+            )
+            out_ant = drafter.draft_from_payload(
+                "podcast-week",
+                payload,
+                env={
+                    "LLM_PROVIDER": "anthropic",
+                    "LLM_API_KEY": fake_anthropic_key,
+                    "LLM_MODEL": "claude-sonnet-4-20250514",
+                },
+            )
+
+        self.assertEqual(out_oai, "# OpenAI Draft\nOk")
+        self.assertEqual(out_gem, "# Gemini Draft\nOk")
+        self.assertEqual(out_ant, "# Anthropic Draft\nOk")
+
+        self.assertEqual(len(captured), 3)
+        # OpenAI assertions
+        self.assertEqual(captured[0]["url"], "https://api.example.test/v1/chat/completions")
+        self.assertEqual(captured[0]["headers"].get("Authorization"), f"Bearer {fake_openai_key}")
+        self.assertIn("messages", captured[0]["json"])
+        # Gemini assertions (header key, not URL query string)
+        self.assertEqual(
+            captured[1]["url"],
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        )
+        self.assertNotIn("key=", captured[1]["url"])
+        self.assertEqual(captured[1]["headers"].get("x-goog-api-key"), fake_gemini_key)
+        self.assertIn("contents", captured[1]["json"])
+        # Anthropic assertions
+        self.assertEqual(captured[2]["url"], "https://api.anthropic.com/v1/messages")
+        self.assertEqual(captured[2]["headers"].get("x-api-key"), fake_anthropic_key)
+        self.assertEqual(captured[2]["headers"].get("anthropic-version"), "2023-06-01")
+        self.assertIn("max_tokens", captured[2]["json"])
+        self.assertIn("messages", captured[2]["json"])
+
+        # Secret redaction when REST endpoint fails and echoes secret back
+        def _failing_post(url: str, *, headers=None, json=None, timeout=None, **kwargs):
+            resp = MagicMock()
+            resp.status_code = 401
+            resp.text = f"Unauthorized: bad key {fake_openai_key} in Authorization: Bearer {fake_openai_key}"
+            return resp
+
+        with patch("requests.Session.post", side_effect=_failing_post):
+            with self.assertRaises(RuntimeError) as ctx:
+                drafter.draft_from_payload(
+                    "podcast-week",
+                    payload,
+                    env={"LLM_PROVIDER": "openai", "LLM_API_KEY": fake_openai_key, "LLM_MODEL": "gpt-4o-mini"},
+                )
+        self.assertNotIn(fake_openai_key, str(ctx.exception))
+
+    def test_run_auto_x_records_state_only_after_draft_succeeds_and_invokes_delivery_hook(self) -> None:
+        from builder_brief import drafter
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            archive_dir = tmp_path / "custom_digests"
+            hook_out = tmp_path / "hook_receipt.json"
+            hook_script = tmp_path / "deliver.py"
+            hook_script.write_text(
+                "import json, os, sys\n"
+                "from pathlib import Path\n"
+                "data = {\n"
+                "  'stdin': sys.stdin.read(),\n"
+                "  'BRIEF_KIND': os.environ.get('BRIEF_KIND'),\n"
+                "  'BRIEF_TARGET_ID': os.environ.get('BRIEF_TARGET_ID'),\n"
+                "  'BRIEF_FILE': os.environ.get('BRIEF_FILE'),\n"
+                "}\n"
+                f"Path({str(hook_out)!r}).write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')\n",
+                encoding="utf-8",
+            )
+            cfg = {
+                "version": 1,
+                "platform": "other",
+                "onboarding_complete": True,
+                "language": "en",
+                "timezone": "UTC",
+                "x": {
+                    "enabled": True,
+                    "mode": "central_feed",
+                    "frequency": "daily",
+                    "schedule_time": "09:00",
+                    "weekly_day": None,
+                    "list_id": "2122626655709729074",
+                    "window_hours": 24,
+                    "per_account_cap": 2,
+                },
+                "podcast": {
+                    "enabled": True,
+                    "mode": "central_feed",
+                    "frequency": "weekly",
+                    "schedule_time": "09:00",
+                    "weekly_day": "sunday",
+                    "per_channel_cap": 5,
+                    "custom_channels": [],
+                    "disabled_starter_handles": [],
+                    "extra_guests": [],
+                },
+                "delivery": {
+                    "mode": "local_file",
+                    "local_dir": str(archive_dir),
+                    "command": f'"{sys.executable}" "{hook_script}"',
+                    "notes": "",
+                },
+            }
+            u_dir = _seed_user_dir(tmp_path, cfg=cfg)
+            payload = _make_sample_payload("x")
+            state_urls_file = u_dir / "state" / "x_sent_urls.json"
+
+            # 1. Failed draft must leave x_sent_urls.json untouched and NOT invoke hook or save archive
+            with patch("builder_brief.drafter.prepare_x_payload", return_value=payload):
+                with patch("builder_brief.drafter.draft_from_payload", side_effect=RuntimeError("drafter down")):
+                    buf_err = io.StringIO()
+                    with contextlib.redirect_stderr(buf_err):
+                        rc_fail = drafter.run_auto("x", user_dir=u_dir)
+
+            self.assertNotEqual(rc_fail, 0)
+            self.assertFalse(state_urls_file.exists())
+            self.assertFalse(hook_out.exists())
+            self.assertFalse(archive_dir.exists())
+
+            # 2. Successful draft records state, writes archive, and pipes Markdown to delivery.command
+            good_md = (
+                "# X Deep Debates\n\n"
+                "### [KV Cache Quantization](https://x.com/builder1/status/1001)\n\n"
+                "- Builders debated 4-bit KV cache tradeoffs.\n"
+            )
+            with patch("builder_brief.drafter.prepare_x_payload", return_value=payload):
+                with patch("builder_brief.drafter.draft_from_payload", return_value=good_md):
+                    buf_out = io.StringIO()
+                    with contextlib.redirect_stdout(buf_out):
+                        rc_ok = drafter.run_auto("x", user_dir=u_dir)
+
+            self.assertEqual(rc_ok, 0)
+            self.assertTrue(state_urls_file.is_file())
+            sent_data = json.loads(state_urls_file.read_text(encoding="utf-8"))
+            self.assertIn("https://x.com/builder1/status/1001", sent_data)
+
+            archived_files = list((archive_dir / "x").glob("*.md"))
+            self.assertEqual(len(archived_files), 1)
+            self.assertEqual(archived_files[0].read_text(encoding="utf-8"), good_md)
+
+            self.assertTrue(hook_out.is_file())
+            hook_data = json.loads(hook_out.read_text(encoding="utf-8"))
+            self.assertEqual(hook_data["stdin"], good_md)
+            self.assertEqual(hook_data["BRIEF_KIND"], "x")
+            self.assertEqual(hook_data["BRIEF_FILE"], str(archived_files[0]))
+
+    def test_run_auto_yt_retries_once_on_verify_failure(self) -> None:
+        from builder_brief import drafter
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            archive_dir = tmp_path / "digests"
+            cfg = {
+                "version": 1,
+                "platform": "other",
+                "onboarding_complete": True,
+                "language": "en",
+                "timezone": "UTC",
+                "x": {
+                    "enabled": True,
+                    "mode": "central_feed",
+                    "frequency": "daily",
+                    "schedule_time": "09:00",
+                    "weekly_day": None,
+                    "list_id": "2122626655709729074",
+                    "window_hours": 24,
+                    "per_account_cap": 2,
+                },
+                "podcast": {
+                    "enabled": True,
+                    "mode": "central_feed",
+                    "frequency": "weekly",
+                    "schedule_time": "09:00",
+                    "weekly_day": "sunday",
+                    "per_channel_cap": 5,
+                    "custom_channels": [],
+                    "disabled_starter_handles": [],
+                    "extra_guests": [],
+                },
+                "delivery": {
+                    "mode": "local_file",
+                    "local_dir": str(archive_dir),
+                    "command": None,
+                    "notes": "",
+                },
+            }
+            u_dir = _seed_user_dir(tmp_path, cfg=cfg)
+            tx_payload = {
+                "video_id": "dQw4w9WgXcQ",
+                "url": "https://youtu.be/dQw4w9WgXcQ",
+                "title": "Deep Dive on Inference Engines",
+                "channel": "AI Engineer",
+                "duration_seconds": 600,
+                "description": "00:00 Intro\n03:00 Scheduler\n06:00 Benchmarks",
+                "chapters": [
+                    {"title": "Intro", "start_seconds": 0, "timestamp": "00:00"},
+                    {"title": "Scheduler", "start_seconds": 180, "timestamp": "03:00"},
+                    {"title": "Benchmarks", "start_seconds": 360, "timestamp": "06:00"},
+                ],
+                "transcript": "[00:00] Welcome.\n[03:00] Scheduler.\n[06:00] Benchmarks.",
+                "language": "en",
+                "source": "free",
+                "coverage": 1.0,
+                "cached": False,
+            }
+
+            bad_draft = (
+                "# [Deep Dive on Inference Engines](https://youtu.be/dQw4w9WgXcQ)\n\n"
+                "## [00:00](https://youtu.be/dQw4w9WgXcQ?t=0) Intro\n\n- Intro\n\n"
+                "## [99:00](https://youtu.be/dQw4w9WgXcQ?t=5940) Bad Chapter\n\n- Out of bounds\n\n"
+                "## [06:00](https://youtu.be/dQw4w9WgXcQ?t=360) Benchmarks\n\n- End\n"
+            )
+            good_draft = (
+                "# [Deep Dive on Inference Engines](https://youtu.be/dQw4w9WgXcQ)\n\n"
+                "## [00:00](https://youtu.be/dQw4w9WgXcQ?t=0) Intro\n\n- Intro\n\n"
+                "## [03:00](https://youtu.be/dQw4w9WgXcQ?t=180) Scheduler\n\n- Scheduler\n\n"
+                "## [06:00](https://youtu.be/dQw4w9WgXcQ?t=360) Benchmarks\n\n- Benchmarks\n"
+            )
+
+            # Case A: first fails verify, second passes verify with repair_feedback
+            with patch("builder_brief.drafter.fetch_transcript", return_value=tx_payload):
+                with patch("builder_brief.drafter.draft_from_payload", side_effect=[bad_draft, good_draft]) as draft_mock:
+                    buf_out = io.StringIO()
+                    with contextlib.redirect_stdout(buf_out):
+                        rc = drafter.run_auto("yt", user_dir=u_dir, url="https://youtu.be/dQw4w9WgXcQ")
+
+            self.assertEqual(rc, 0)
+            self.assertEqual(draft_mock.call_count, 2)
+            self.assertIsNone(draft_mock.call_args_list[0].kwargs.get("repair_feedback"))
+            feedback = draft_mock.call_args_list[1].kwargs.get("repair_feedback") or ""
+            self.assertIn("out of bounds", feedback.lower())
+            saved_yt = list((archive_dir / "podcast-deep-nav").glob("*-dQw4w9WgXcQ.md"))
+            self.assertEqual(len(saved_yt), 1)
+
+            # Case B: both attempts fail -> non-zero return, zero delivery
+            archive_dir2 = tmp_path / "digests_fail"
+            cfg["delivery"]["local_dir"] = str(archive_dir2)
+            (u_dir / "config.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+            with patch("builder_brief.drafter.fetch_transcript", return_value=tx_payload):
+                with patch("builder_brief.drafter.draft_from_payload", side_effect=[bad_draft, bad_draft]):
+                    buf_err = io.StringIO()
+                    with contextlib.redirect_stderr(buf_err):
+                        rc_fail = drafter.run_auto("yt", user_dir=u_dir, url="https://youtu.be/dQw4w9WgXcQ")
+
+            self.assertNotEqual(rc_fail, 0)
+            self.assertIn("out of bounds", buf_err.getvalue().lower())
+            self.assertFalse(archive_dir2.exists())
+
+    def test_cli_subcommands_demo_doctor_verify_and_secret_redaction(self) -> None:
+        from builder_brief import cli
+
+        parser = cli.build_parser()
+        # Ensure all 13 subcommands parse cleanly
+        sample_invocations = [
+            ["prepare-x", "--live", "--window", "weekly", "--out", "x.json"],
+            ["record-x", "draft.md", "--archive"],
+            ["poll-podcasts"],
+            ["prepare-podcast-week", "--live", "--days", "14", "--out", "p.json"],
+            ["fetch-yt", "https://youtu.be/dQw4w9WgXcQ", "--prefer-free", "--out", "yt.json"],
+            ["verify-yt", "draft.md", "--meta", "yt.json"],
+            ["draft", "--kind", "x", "--input", "x.json", "--out", "draft.md"],
+            ["auto", "x", "--live"],
+            ["auto", "yt", "--url", "https://youtu.be/dQw4w9WgXcQ"],
+            ["resolve-channel", "@AndrejKarpathy", "@lexfridman"],
+            ["sync-roster", "--list-id", "2122626655709729074"],
+            ["feed-build", "--out-dir", "_feeds_out", "--prev-feeds-dir", "_prev", "--state-in", "state.json"],
+            ["demo", "podcast-week"],
+            ["doctor", "--online"],
+        ]
+        for argv in sample_invocations:
+            ns = parser.parse_args(argv)
+            self.assertEqual(ns.command, argv[0])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            fake_repo = tmp_path / "repo"
+            (fake_repo / "samples").mkdir(parents=True, exist_ok=True)
+            (fake_repo / "samples" / "sample-x-digest.md").write_text("# Sample X\n测试中文输出\n", encoding="utf-8")
+            (fake_repo / "samples" / "sample-podcast-weekly.md").write_text("# Sample Podcast Weekly\n", encoding="utf-8")
+            (fake_repo / "samples" / "sample-podcast-deep-nav.md").write_text("# Sample Deep Nav\n", encoding="utf-8")
+
+            # demo with temp repo_root
+            out_demo = io.StringIO()
+            with contextlib.redirect_stdout(out_demo):
+                rc_demo = cli.main(["demo", "x", "--repo-root", str(fake_repo)])
+            self.assertEqual(rc_demo, 0)
+            self.assertIn("# Sample X", out_demo.getvalue())
+            self.assertIn("测试中文输出", out_demo.getvalue())
+
+            # verify-yt CLI pass and fail
+            meta_file = tmp_path / "meta.json"
+            meta_file.write_text(json.dumps({"video_id": "dQw4w9WgXcQ", "duration_seconds": 600}), encoding="utf-8")
+            good_file = tmp_path / "good_yt.md"
+            good_file.write_text(
+                "# [Title](https://youtu.be/dQw4w9WgXcQ)\n"
+                "## [00:00](https://youtu.be/dQw4w9WgXcQ?t=0) A\n"
+                "## [02:00](https://youtu.be/dQw4w9WgXcQ?t=120) B\n"
+                "## [05:00](https://youtu.be/dQw4w9WgXcQ?t=300) C\n",
+                encoding="utf-8",
+            )
+            bad_file = tmp_path / "bad_yt.md"
+            bad_file.write_text("# [Title](https://youtu.be/dQw4w9WgXcQ)\nOnly one line.\n", encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(cli.main(["verify-yt", str(good_file), "--meta", str(meta_file)]), 0)
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertNotEqual(cli.main(["verify-yt", str(bad_file), "--meta", str(meta_file)]), 0)
+
+            # doctor never prints raw secrets
+            u_dir = _seed_user_dir(tmp_path)
+            secret_x = "xapi_secret_token_987654"
+            secret_llm = "sk-" + "doctor_secret_key_abcdef12345"
+            secret_yt = "AIza" + "DoctorYouTubeSecretKey123456789012"
+            secret_proxy = "http" + "://puser:ppass_secret@proxy.example:8443"
+            (u_dir / ".env").write_text(
+                f"TWITTERAPI_IO_KEY={secret_x}\n"
+                f"LLM_API_KEY={secret_llm}\n"
+                f"YOUTUBE_DATA_API_KEY={secret_yt}\n"
+                f"HTTPS_PROXY={secret_proxy}\n",
+                encoding="utf-8",
+            )
+
+            clean_env = {
+                k: v
+                for k, v in os.environ.items()
+                if k
+                not in {
+                    "TWITTERAPI_IO_KEY",
+                    "YOUTUBE_DATA_API_KEY",
+                    "YOUTUBE_TRANSCRIPT_API_KEY",
+                    "LLM_API_KEY",
+                    "AGENT_CMD",
+                    "HTTPS_PROXY",
+                    "HTTP_PROXY",
+                }
+            }
+            clean_env["PYTHONPATH"] = str(SRC_DIR)
+            clean_env["PYTHONUTF8"] = "1"
+            clean_env["PYTHONWARNINGS"] = "ignore:urllib3 v2 only supports OpenSSL"
+
+            proc_doc = subprocess.run(
+                [sys.executable, "-m", "builder_brief", "doctor", "--user-dir", str(u_dir)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=clean_env,
+                check=False,
+            )
+            self.assertEqual(proc_doc.returncode, 0, msg=proc_doc.stderr)
+            combined_doc = proc_doc.stdout + "\n" + proc_doc.stderr
+            for leak in (secret_x, secret_llm, secret_yt, "puser", "ppass_secret"):
+                self.assertNotIn(leak, combined_doc)
+            self.assertIn("TWITTERAPI_IO_KEY: set", proc_doc.stdout)
+            self.assertIn("LLM_API_KEY: set", proc_doc.stdout)
+            self.assertIn("YOUTUBE_TRANSCRIPT_API_KEY: not set", proc_doc.stdout)
+
+            # Subprocess UTF-8 check for `python3 -m builder_brief demo`
+            proc_demo = subprocess.run(
+                [sys.executable, "-m", "builder_brief", "demo", "x", "--repo-root", str(fake_repo)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=clean_env,
+                check=False,
+            )
+            self.assertEqual(proc_demo.returncode, 0, msg=proc_demo.stderr)
+            self.assertIn("测试中文输出", proc_demo.stdout)
+
+            # Verify remaining CLI handlers dispatch cleanly end-to-end with mocks
+            ns_paid = parser.parse_args(["fetch-yt", "dQw4w9WgXcQ", "--prefer-paid"])
+            self.assertFalse(ns_paid.prefer_free)
+
+            x_out = tmp_path / "x_payload.json"
+            p_out = tmp_path / "p_payload.json"
+            yt_out = tmp_path / "yt_payload.json"
+            draft_out = tmp_path / "x_draft.md"
+            members_json = tmp_path / "members.json"
+            members_json.write_text(json.dumps([{"handle": "karpathy", "name": "Andrej"}]), encoding="utf-8")
+            readme_dir = tmp_path / "readme_repo"
+            readme_dir.mkdir(exist_ok=True)
+            (readme_dir / "README.md").write_text(
+                "<!-- ROSTER:X:START -->\nold\n<!-- ROSTER:X:END -->\n"
+                "<!-- ROSTER:YT:START -->\nold\n<!-- ROSTER:YT:END -->\n",
+                encoding="utf-8",
+            )
+
+            with contextlib.ExitStack() as stack:
+                stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+                stack.enter_context(patch("builder_brief.cli.prepare_x_payload", return_value=_make_sample_payload("x")))
+                stack.enter_context(
+                    patch("builder_brief.cli.prepare_podcast_week_payload", return_value=_make_sample_payload("podcast-week"))
+                )
+                stack.enter_context(patch("builder_brief.cli.prepare_yt_payload", return_value=_make_sample_payload("yt")))
+                stack.enter_context(patch("builder_brief.cli.draft_from_payload", return_value="# Draft\nhttps://x.com/builder1/status/1001\n"))
+                stack.enter_context(patch("builder_brief.cli.poll_channels_rss", return_value=({"videos": {}}, {"channels_polled": 1, "videos": []})))
+                stack.enter_context(patch("builder_brief.cli.build_central_feeds", return_value={"x_daily_count": 1}))
+                stack.enter_context(patch("builder_brief.cli.run_auto", return_value=0))
+
+                self.assertEqual(cli.main(["prepare-x", "--user-dir", str(u_dir), "--out", str(x_out)]), 0)
+                self.assertEqual(cli.main(["draft", "--kind", "x", "--input", str(x_out), "--out", str(draft_out), "--user-dir", str(u_dir)]), 0)
+                self.assertEqual(cli.main(["record-x", str(draft_out), "--archive", "--user-dir", str(u_dir)]), 0)
+                self.assertEqual(cli.main(["prepare-podcast-week", "--days", "14", "--user-dir", str(u_dir), "--out", str(p_out)]), 0)
+                self.assertEqual(cli.main(["fetch-yt", "dQw4w9WgXcQ", "--prefer-paid", "--user-dir", str(u_dir), "--out", str(yt_out)]), 0)
+                with patch("builder_brief.cli.resolve_channel_handle", return_value="UCresolved00000000000001"):
+                    self.assertEqual(cli.main(["poll-podcasts", "--user-dir", str(u_dir)]), 0)
+                with patch("builder_brief.cli.resolve_channel_handle", side_effect=["UC1234567890", None]):
+                    self.assertEqual(cli.main(["resolve-channel", "@AndrejKarpathy", "@missing"]), 1)
+                self.assertEqual(cli.main(["sync-roster", "--repo-root", str(readme_dir), "--members-json", str(members_json)]), 0)
+                self.assertEqual(cli.main(["feed-build", "--out-dir", str(tmp_path / "feeds_out"), "--user-dir", str(u_dir)]), 0)
+                self.assertEqual(cli.main(["auto", "podcast-week", "--user-dir", str(u_dir)]), 0)
+
+            self.assertTrue(x_out.is_file())
+            self.assertTrue(p_out.is_file())
+            self.assertTrue(yt_out.is_file())
+            self.assertTrue(draft_out.is_file())
+            self.assertIn("https://x.com/karpathy", (readme_dir / "README.md").read_text(encoding="utf-8"))
+
+
+if __name__ == "__main__":
+    unittest.main()

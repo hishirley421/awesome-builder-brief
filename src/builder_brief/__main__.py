@@ -1,3 +1,5 @@
+"""Module entrypoint for `python3 -m builder_brief`."""
+
 from __future__ import annotations
 
 import sys

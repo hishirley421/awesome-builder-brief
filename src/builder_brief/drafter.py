@@ -1,0 +1,708 @@
+"""Optional zero-LLM-SDK headless drafter (AGENT_CMD or pure-requests REST) and delivery hook."""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any, Mapping
+
+import requests
+
+from builder_brief.config import DEFAULT_USER_DIR, apply_user_env, load_config, load_prompts
+from builder_brief.feed_client import prepare_podcast_week_payload, prepare_x_payload
+from builder_brief.io_utils import atomic_write_text, get_thread_session, redact_secrets, tz_now
+from builder_brief.verify_digest import verify_deep_nav_markdown
+from builder_brief.x_fetcher import record_x_digest
+from builder_brief.youtube_transcript import build_chapter_buckets, fetch_transcript
+
+_DEFAULT_LOCAL_DIR = "~/.awesome-builder-brief/digests"
+_SUPPORTED_KINDS = frozenset({"x", "podcast-week", "yt"})
+_SUPPORTED_PROVIDERS = frozenset({"openai", "gemini", "anthropic"})
+
+_DEFAULT_BASE_URLS = {
+    "openai": "https://api.openai.com/v1",
+    "gemini": "https://generativelanguage.googleapis.com/v1beta",
+    "anthropic": "https://api.anthropic.com/v1",
+}
+_DEFAULT_MODELS = {
+    "openai": "gpt-4o-mini",
+    "gemini": "gemini-2.5-flash",
+    "anthropic": "claude-sonnet-4-20250514",
+}
+_SECRET_ENV_KEYS = (
+    "TWITTERAPI_IO_KEY",
+    "YOUTUBE_DATA_API_KEY",
+    "YOUTUBE_TRANSCRIPT_API_KEY",
+    "LLM_API_KEY",
+    "HTTPS_PROXY",
+    "HTTP_PROXY",
+)
+
+
+def _collect_env_secrets(env_map: Mapping[str, str] | None = None) -> list[str]:
+    source = env_map if env_map is not None else os.environ
+    secrets: list[str] = []
+    for key in _SECRET_ENV_KEYS:
+        val = (source.get(key) or "").strip()
+        if val:
+            secrets.append(val)
+    return secrets
+
+
+def redact_with_secrets(text: Any, *extra_secrets: str) -> str:
+    """Mask known token formats plus any explicit secret values in text."""
+    msg = str(text or "")
+    for secret in extra_secrets:
+        clean = (secret or "").strip()
+        if len(clean) >= 4:
+            msg = msg.replace(clean, "***")
+            lower = clean.lower()
+            if lower.startswith(("bearer ", "basic ")):
+                bare = clean[6:].strip()
+                if len(bare) >= 4:
+                    msg = msg.replace(bare, "***")
+    return redact_secrets(msg)
+
+
+def _split_command(raw_cmd: str, *, posix: bool | None = None) -> list[str]:
+    """Tokenize a command string safely across POSIX and Windows without shell=True."""
+    text = (raw_cmd or "").strip()
+    if not text:
+        raise ValueError("Command string is empty")
+    use_posix = (os.name != "nt") if posix is None else posix
+    tokens = shlex.split(text, posix=use_posix)
+    if not use_posix:
+        cleaned: list[str] = []
+        for tok in tokens:
+            if len(tok) >= 2 and ((tok[0] == '"' and tok[-1] == '"') or (tok[0] == "'" and tok[-1] == "'")):
+                tok = tok[1:-1]
+            cleaned.append(tok)
+        tokens = cleaned
+    if not tokens:
+        raise ValueError("Command string produced no tokens")
+    return tokens
+
+
+def prepare_yt_payload(
+    url_or_id: str,
+    *,
+    prefer_free: bool = True,
+    user_dir: Path | None = None,
+    repo_root: Path | None = None,
+    paid_api_key: str | None = None,
+    cfg: dict[str, Any] | None = None,
+    env: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    """Fetch verified YouTube transcript, chapter buckets, and prompts into a uniform payload dict."""
+    u_dir = Path(user_dir) if user_dir is not None else DEFAULT_USER_DIR
+    eff_cfg = copy.deepcopy(cfg) if cfg is not None else load_config(u_dir)
+    language = str(eff_cfg.get("language") or "en")
+
+    env_map = env if env is not None else os.environ
+    resolved_paid = (
+        paid_api_key
+        if paid_api_key is not None
+        else (env_map.get("YOUTUBE_TRANSCRIPT_API_KEY") or os.environ.get("YOUTUBE_TRANSCRIPT_API_KEY") or "")
+    ).strip()
+
+    tx_data = fetch_transcript(
+        url_or_id,
+        prefer_free=prefer_free,
+        cache_dir=u_dir / "cache" / "transcripts",
+        paid_api_key=resolved_paid,
+    )
+    video_id = str(tx_data.get("video_id") or "")
+    duration_seconds = int(tx_data.get("duration_seconds") or 0)
+    transcript_text = str(tx_data.get("transcript") or "")
+    chapters = list(tx_data.get("chapters") or [])
+
+    buckets = build_chapter_buckets(
+        transcript_text,
+        chapters=chapters,
+        duration_seconds=duration_seconds or None,
+        video_id=video_id,
+    )
+    prompts = load_prompts(["podcast-deep-nav", "translate"], user_dir=u_dir, repo_root=repo_root)
+
+    return {
+        "kind": "yt",
+        "video_id": video_id,
+        "url": str(tx_data.get("url") or (f"https://youtu.be/{video_id}" if video_id else "")),
+        "title": str(tx_data.get("title") or ""),
+        "channel": str(tx_data.get("channel") or ""),
+        "duration_seconds": duration_seconds,
+        "description": str(tx_data.get("description") or ""),
+        "chapters": chapters,
+        "buckets": buckets,
+        "transcript": transcript_text,
+        "language": language,
+        "transcript_language": str(tx_data.get("language") or ""),
+        "source": str(tx_data.get("source") or ""),
+        "coverage": float(tx_data.get("coverage") or 0.0),
+        "cached": bool(tx_data.get("cached", False)),
+        "prompts": prompts,
+        "config": eff_cfg,
+    }
+
+
+def _format_podcast_episodes_context(payload: dict[str, Any]) -> str:
+    episodes = payload.get("episodes")
+    if not isinstance(episodes, list) or not episodes:
+        return "No qualifying podcast episodes found for this window."
+
+    lines: list[str] = []
+    stats = payload.get("stats") if isinstance(payload.get("stats"), dict) else {}
+    if stats:
+        lines.append(
+            f"[Podcast Shortlist Context] mode={stats.get('mode', payload.get('mode', ''))} "
+            f"days={payload.get('days', stats.get('days', 7))} "
+            f"date={payload.get('date', '')} "
+            f"episodes={len(episodes)}"
+        )
+        lines.append("")
+
+    for idx, ep in enumerate(episodes, 1):
+        if not isinstance(ep, dict):
+            continue
+        title = str(ep.get("title") or "Untitled Episode")
+        channel = str(ep.get("channel_name") or ep.get("channel") or ep.get("channel_handle") or "")
+        url = str(ep.get("url") or "")
+        pub = str(ep.get("published_at") or "")
+        dur = int(ep.get("duration_seconds") or 0)
+        vid = str(ep.get("video_id") or "")
+        lines.append(f"--- {idx}. {title} ({channel})")
+        lines.append(f"[Video ID] {vid} | [URL] {url} | [Published] {pub} | [Duration] {dur}s")
+        desc = str(ep.get("description") or "").strip()
+        if desc:
+            lines.append(f"[Description] {desc[:1200]}")
+        chapters = ep.get("chapters") or []
+        if isinstance(chapters, list) and chapters:
+            chap_str = ", ".join(
+                f"{ch.get('timestamp', '')} {ch.get('title', '')}".strip()
+                for ch in chapters
+                if isinstance(ch, dict)
+            )
+            if chap_str:
+                lines.append(f"[Chapters] {chap_str}")
+        tx = str(ep.get("transcript_for_step1") or ep.get("transcript") or "").strip()
+        if tx:
+            lines.append("[Grounded Transcript Excerpt]")
+            lines.append(tx)
+        else:
+            err = str(ep.get("transcript_error") or "unavailable")
+            lines.append(f"[Transcript Unavailable: {err}]")
+        lines.append("")
+    return "\n".join(lines).strip()
+
+
+def _format_yt_context(payload: dict[str, Any]) -> str:
+    lines = [
+        "[YouTube Deep-Nav Video Metadata]",
+        f"video_id: {payload.get('video_id', '')}",
+        f"url: {payload.get('url', '')}",
+        f"title: {payload.get('title', '')}",
+        f"channel: {payload.get('channel', '')}",
+        f"duration_seconds: {payload.get('duration_seconds', 0)}",
+    ]
+    desc = str(payload.get("description") or "").strip()
+    if desc:
+        lines.append(f"description:\n{desc[:2000]}")
+
+    chapters = payload.get("chapters") or []
+    if isinstance(chapters, list) and chapters:
+        lines.append("")
+        lines.append("[Official Chapters]")
+        for ch in chapters:
+            if isinstance(ch, dict):
+                lines.append(f"- {ch.get('timestamp', '')} (t={ch.get('start_seconds', 0)}) {ch.get('title', '')}")
+
+    buckets = payload.get("buckets") or []
+    if isinstance(buckets, list) and buckets:
+        lines.append("")
+        lines.append("[Timestamped Chapter / Segment Buckets]")
+        for b in buckets:
+            if not isinstance(b, dict):
+                continue
+            lines.append(
+                f"=== {b.get('title', '')} | timestamp={b.get('timestamp', '')} | "
+                f"start_seconds={b.get('start_seconds', 0)} | jump_url={b.get('jump_url', '')} ==="
+            )
+            lines.append(str(b.get("text") or ""))
+            lines.append("")
+    elif payload.get("transcript"):
+        lines.append("")
+        lines.append("[Grounded Timestamped Transcript]")
+        lines.append(str(payload.get("transcript") or ""))
+
+    return "\n".join(lines).strip()
+
+
+def _build_prompts(
+    kind: str,
+    payload: dict[str, Any],
+    *,
+    repair_feedback: str | None = None,
+) -> tuple[str, str]:
+    eff_kind = (kind or str(payload.get("kind") or "")).strip().lower()
+    if eff_kind not in _SUPPORTED_KINDS:
+        raise ValueError(f"Unsupported draft kind: {kind!r} (expected one of: {', '.join(sorted(_SUPPORTED_KINDS))})")
+
+    cfg = payload.get("config") if isinstance(payload.get("config"), dict) else {}
+    language = str(payload.get("language") or cfg.get("language") or "en")
+    tz_name = str(cfg.get("timezone") or "UTC")
+    date_str = str(payload.get("date") or "")
+
+    sys_parts = [
+        "You are Awesome Builder Brief, a factual technical digest editor.",
+        "Output ONLY clean standard Markdown ready for delivery.",
+        "Ground every claim, link, quote, and timestamp strictly in the input data; never invent missing details.",
+        f"Target language: {language} | Timezone: {tz_name}" + (f" | Date: {date_str}" if date_str else ""),
+    ]
+
+    prompts_map = payload.get("prompts") if isinstance(payload.get("prompts"), dict) else {}
+    for p_name, p_text in prompts_map.items():
+        if isinstance(p_text, str) and p_text.strip():
+            sys_parts.append(f"\n### Editorial Specification ({p_name})\n{p_text.strip()}")
+
+    system_prompt = "\n".join(sys_parts).strip()
+
+    if eff_kind == "x":
+        ctx = str(payload.get("context_text") or "").strip()
+        if not ctx:
+            fallback_obj = {"items": payload.get("items") or [], "stats": payload.get("stats") or {}}
+            ctx = json.dumps(fallback_obj, ensure_ascii=False, indent=2)
+        user_prompt = f"[Mode: x]\n\n{ctx}"
+    elif eff_kind == "podcast-week":
+        user_prompt = f"[Mode: podcast-week]\n\n{_format_podcast_episodes_context(payload)}"
+    else:
+        user_prompt = f"[Mode: yt]\n\n{_format_yt_context(payload)}"
+
+    if repair_feedback and repair_feedback.strip():
+        user_prompt += (
+            "\n\n[VERIFICATION REPAIR FEEDBACK]\n"
+            "Your previous draft failed deterministic timestamp/link verification. "
+            "Fix every issue listed below strictly using verified video_id and transcript timestamps:\n"
+            f"{repair_feedback.strip()}"
+        )
+
+    return system_prompt, user_prompt
+
+
+def _draft_via_agent_cmd(
+    agent_cmd: str,
+    prompt_text: str,
+    *,
+    env: Mapping[str, str] | None = None,
+    timeout: int = 300,
+) -> str:
+    tokens = _split_command(agent_cmd)
+    has_placeholder = any("{prompt}" in tok for tok in tokens)
+    if has_placeholder:
+        final_cmd = [tok.replace("{prompt}", prompt_text) for tok in tokens]
+        stdin_text = None
+    else:
+        final_cmd = tokens
+        stdin_text = prompt_text
+
+    child_env = dict(os.environ)
+    if env is not None:
+        child_env.update({str(k): str(v) for k, v in env.items()})
+    secrets = _collect_env_secrets(child_env)
+
+    try:
+        proc = subprocess.run(
+            final_cmd,
+            input=stdin_text,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            capture_output=True,
+            timeout=timeout,
+            shell=False,
+            env=child_env,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"AGENT_CMD timed out after {timeout}s: {redact_with_secrets(exc, *secrets)}") from exc
+    except OSError as exc:
+        raise RuntimeError(f"AGENT_CMD execution failed: {redact_with_secrets(exc, *secrets)}") from exc
+
+    if proc.returncode != 0:
+        err_detail = redact_with_secrets((proc.stderr or proc.stdout or "").strip()[:500], *secrets)
+        raise RuntimeError(f"AGENT_CMD exited with code {proc.returncode}: {err_detail}")
+
+    output = (proc.stdout or "").strip()
+    if not output:
+        err_detail = redact_with_secrets((proc.stderr or "").strip()[:300], *secrets)
+        raise RuntimeError(f"AGENT_CMD returned empty output{': ' + err_detail if err_detail else ''}")
+    return output
+
+
+def _infer_provider(provider_raw: str, base_url: str, model: str) -> str:
+    clean = (provider_raw or "").strip().lower()
+    if clean:
+        if clean not in _SUPPORTED_PROVIDERS:
+            raise ValueError(
+                f"Unsupported LLM_PROVIDER: {provider_raw!r} (expected one of: {', '.join(sorted(_SUPPORTED_PROVIDERS))})"
+            )
+        return clean
+    base_low = (base_url or "").lower()
+    model_low = (model or "").lower()
+    if "anthropic" in base_low or model_low.startswith("claude"):
+        return "anthropic"
+    if "generativelanguage.googleapis.com" in base_low or model_low.startswith("gemini"):
+        return "gemini"
+    return "openai"
+
+
+def _join_endpoint(base: str, suffix: str) -> str:
+    b = base.rstrip("/")
+    if b.endswith(suffix):
+        return b
+    return f"{b}{suffix}"
+
+
+def _extract_rest_text(provider: str, data: Any) -> str:
+    if not isinstance(data, dict):
+        return ""
+    if provider == "openai":
+        choices = data.get("choices")
+        if not isinstance(choices, list) or not choices:
+            return ""
+        msg = choices[0].get("message") if isinstance(choices[0], dict) else None
+        if not isinstance(msg, dict):
+            return ""
+        content = msg.get("content")
+        if isinstance(content, str):
+            return content.strip()
+        if isinstance(content, list):
+            parts = [
+                str(part.get("text") or "")
+                for part in content
+                if isinstance(part, dict) and part.get("text")
+            ]
+            return "".join(parts).strip()
+        return ""
+    if provider == "gemini":
+        candidates = data.get("candidates")
+        if not isinstance(candidates, list) or not candidates:
+            return ""
+        content = candidates[0].get("content") if isinstance(candidates[0], dict) else None
+        parts = content.get("parts") if isinstance(content, dict) else None
+        if not isinstance(parts, list):
+            return ""
+        texts = [str(p.get("text") or "") for p in parts if isinstance(p, dict) and p.get("text")]
+        return "".join(texts).strip()
+    if provider == "anthropic":
+        blocks = data.get("content")
+        if not isinstance(blocks, list):
+            return ""
+        texts: list[str] = []
+        for blk in blocks:
+            if not isinstance(blk, dict):
+                continue
+            b_type = blk.get("type")
+            if b_type in (None, "text") and blk.get("text"):
+                texts.append(str(blk.get("text")))
+        return "".join(texts).strip()
+    return ""
+
+
+def _draft_via_rest(
+    cfg_env: Mapping[str, str],
+    system_prompt: str,
+    user_prompt: str,
+    *,
+    timeout: int = 300,
+) -> str:
+    api_key = (cfg_env.get("LLM_API_KEY") or "").strip()
+    if not api_key:
+        raise RuntimeError("LLM_API_KEY is required for REST drafting")
+
+    base_raw = (cfg_env.get("LLM_BASE_URL") or "").strip()
+    model_raw = (cfg_env.get("LLM_MODEL") or "").strip()
+    provider = _infer_provider(cfg_env.get("LLM_PROVIDER") or "", base_raw, model_raw)
+    base_url = base_raw.rstrip("/") or _DEFAULT_BASE_URLS[provider]
+    model = model_raw or _DEFAULT_MODELS[provider]
+
+    if provider == "openai":
+        endpoint = _join_endpoint(base_url, "/chat/completions")
+        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+        messages = []
+        if system_prompt:
+            messages.append({"role": "system", "content": system_prompt})
+        messages.append({"role": "user", "content": user_prompt})
+        body: dict[str, Any] = {"model": model, "messages": messages}
+    elif provider == "gemini":
+        clean_model = model[len("models/") :] if model.startswith("models/") else model
+        suffix = f"/models/{clean_model}:generateContent"
+        endpoint = _join_endpoint(base_url, suffix)
+        headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
+        combined = f"{system_prompt}\n\n---\n\n{user_prompt}" if system_prompt else user_prompt
+        body = {"contents": [{"role": "user", "parts": [{"text": combined}]}]}
+    else:
+        endpoint = _join_endpoint(base_url, "/messages")
+        headers = {
+            "x-api-key": api_key,
+            "anthropic-version": "2023-06-01",
+            "Content-Type": "application/json",
+        }
+        try:
+            max_tokens = max(1, int(cfg_env.get("LLM_MAX_TOKENS") or 4096))
+        except ValueError:
+            max_tokens = 4096
+        body = {
+            "model": model,
+            "max_tokens": max_tokens,
+            "messages": [{"role": "user", "content": user_prompt}],
+        }
+        if system_prompt:
+            body["system"] = system_prompt
+
+    secrets = [api_key, *_collect_env_secrets(cfg_env)]
+    session = get_thread_session()
+    try:
+        resp = session.post(endpoint, headers=headers, json=body, timeout=timeout)
+    except requests.RequestException as exc:
+        raise RuntimeError(f"LLM REST request error ({provider}): {redact_with_secrets(exc, *secrets)}") from exc
+
+    status = int(getattr(resp, "status_code", 0) or 0)
+    if status >= 400:
+        detail = redact_with_secrets(str(getattr(resp, "text", "") or "")[:400], *secrets)
+        raise RuntimeError(f"LLM REST HTTP {status} ({provider}): {detail}")
+
+    try:
+        data = resp.json()
+    except ValueError as exc:
+        raise RuntimeError(f"LLM REST invalid JSON ({provider}): {redact_with_secrets(exc, *secrets)}") from exc
+
+    text = _extract_rest_text(provider, data)
+    if not text:
+        raise RuntimeError(f"LLM REST response contained no text content ({provider})")
+    return text
+
+
+def draft_from_payload(
+    kind: str,
+    payload: dict[str, Any],
+    *,
+    env: dict[str, str] | None = None,
+    timeout: int = 300,
+    repair_feedback: str | None = None,
+) -> str:
+    """Draft a Markdown brief via AGENT_CMD or pure-requests REST without LLM SDKs."""
+    cfg_env: Mapping[str, str] = env if env is not None else os.environ
+    system_prompt, user_prompt = _build_prompts(kind, payload, repair_feedback=repair_feedback)
+
+    agent_cmd = (cfg_env.get("AGENT_CMD") or "").strip()
+    if agent_cmd:
+        full_prompt = f"{system_prompt}\n\n---\n\n{user_prompt}" if system_prompt else user_prompt
+        return _draft_via_agent_cmd(agent_cmd, full_prompt, env=env, timeout=timeout)
+
+    if (cfg_env.get("LLM_API_KEY") or "").strip():
+        return _draft_via_rest(cfg_env, system_prompt, user_prompt, timeout=timeout)
+
+    raise RuntimeError("No headless drafter configured: set AGENT_CMD or LLM_API_KEY")
+
+
+def _resolve_digest_subpath(kind: str, target_id: str, tz_name: str) -> tuple[str, str]:
+    now_dt = tz_now(tz_name)
+    date_str = now_dt.strftime("%Y-%m-%d")
+    if kind == "x":
+        return "x", f"{date_str}.md"
+    if kind == "podcast-week":
+        iso_year, iso_week, _ = now_dt.isocalendar()
+        return "podcast-weekly", f"{iso_year}-W{iso_week:02d}.md"
+    safe_id = re.sub(r"[^A-Za-z0-9_-]", "", (target_id or "").strip())
+    fname = f"{date_str}-{safe_id}.md" if safe_id else f"{date_str}.md"
+    return "podcast-deep-nav", fname
+
+
+def _resolve_local_archive_root(
+    delivery_cfg: dict[str, Any],
+    *,
+    user_dir: Path | None = None,
+) -> Path | None:
+    mode = str(delivery_cfg.get("mode") or "in_chat").strip().lower()
+    local_dir_raw = delivery_cfg.get("local_dir")
+    local_dir_str = str(local_dir_raw).strip() if isinstance(local_dir_raw, str) else ""
+    explicit_save = bool(delivery_cfg.get("save_local") or delivery_cfg.get("archive"))
+    has_custom_dir = bool(local_dir_str and local_dir_str != _DEFAULT_LOCAL_DIR)
+
+    if mode != "local_file" and not explicit_save and not has_custom_dir:
+        return None
+
+    if not local_dir_str or (local_dir_str == _DEFAULT_LOCAL_DIR and user_dir is not None):
+        base = Path(user_dir) if user_dir is not None else DEFAULT_USER_DIR
+        return base / "digests"
+    return Path(local_dir_str).expanduser()
+
+
+def dispatch_delivery_hook(
+    markdown_text: str,
+    *,
+    cfg: dict[str, Any],
+    kind: str,
+    target_id: str = "",
+    user_dir: Path | None = None,
+    timeout: int = 120,
+) -> dict[str, Any]:
+    """Optionally archive Markdown locally and/or pipe it to user-configured delivery.command."""
+    eff_cfg = cfg if isinstance(cfg, dict) else {}
+    delivery_cfg = eff_cfg.get("delivery") if isinstance(eff_cfg.get("delivery"), dict) else {}
+    tz_name = str(eff_cfg.get("timezone") or "UTC")
+
+    saved_path: Path | None = None
+    archive_root = _resolve_local_archive_root(delivery_cfg, user_dir=user_dir)
+    if archive_root is not None:
+        subdir, filename = _resolve_digest_subpath(kind, target_id, tz_name)
+        saved_path = atomic_write_text(archive_root / subdir / filename, markdown_text)
+
+    raw_cmd = delivery_cfg.get("command")
+    cmd_tokens: list[str] = []
+    if isinstance(raw_cmd, str) and raw_cmd.strip():
+        cmd_tokens = _split_command(raw_cmd)
+    elif isinstance(raw_cmd, (list, tuple)):
+        cmd_tokens = [str(item) for item in raw_cmd if str(item).strip()]
+
+    hook_ran = False
+    hook_returncode: int | None = None
+    if cmd_tokens:
+        child_env = dict(os.environ)
+        child_env["BRIEF_KIND"] = kind
+        child_env["BRIEF_TARGET_ID"] = target_id
+        if saved_path is not None:
+            child_env["BRIEF_FILE"] = str(saved_path)
+        secrets = _collect_env_secrets(child_env)
+        try:
+            proc = subprocess.run(
+                cmd_tokens,
+                input=markdown_text,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                capture_output=True,
+                timeout=timeout,
+                shell=False,
+                env=child_env,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(f"delivery.command timed out after {timeout}s: {redact_with_secrets(exc, *secrets)}") from exc
+        except OSError as exc:
+            raise RuntimeError(f"delivery.command failed: {redact_with_secrets(exc, *secrets)}") from exc
+        hook_ran = True
+        hook_returncode = int(proc.returncode)
+
+    return {
+        "saved_path": str(saved_path) if saved_path is not None else None,
+        "hook_ran": hook_ran,
+        "hook_returncode": hook_returncode,
+    }
+
+
+def _emit_error(msg: str, env_map: Mapping[str, str] | None = None) -> None:
+    secrets = _collect_env_secrets(env_map)
+    print(f"[ERROR] {redact_with_secrets(msg, *secrets)}", file=sys.stderr)
+
+
+def run_auto(
+    target: str,
+    *,
+    user_dir: Path | None = None,
+    live: bool = False,
+    url: str | None = None,
+    repo_root: Path | None = None,
+    env: dict[str, str] | None = None,
+) -> int:
+    """Headless end-to-end runner for x, podcast-week, or yt."""
+    target_norm = (target or "").strip().lower()
+    if target_norm not in _SUPPORTED_KINDS:
+        raise ValueError(f"Unsupported auto target: {target!r} (expected one of: {', '.join(sorted(_SUPPORTED_KINDS))})")
+
+    u_dir = Path(user_dir) if user_dir is not None else DEFAULT_USER_DIR
+    if env is None:
+        apply_user_env(u_dir)
+
+    cfg = load_config(u_dir)
+    tz_name = str(cfg.get("timezone") or "UTC")
+    eff_env: Mapping[str, str] = env if env is not None else os.environ
+
+    if target_norm == "x":
+        try:
+            payload = prepare_x_payload(cfg, user_dir=u_dir, live=live, repo_root=repo_root)
+            draft_md = draft_from_payload("x", payload, env=env)
+        except Exception as exc:
+            _emit_error(str(exc), eff_env)
+            return 1
+        if not draft_md.strip():
+            _emit_error("Draft returned empty output for target 'x'", eff_env)
+            return 1
+        record_x_digest(draft_md, u_dir / "state", tz_name=tz_name)
+        target_id = ""
+    elif target_norm == "podcast-week":
+        try:
+            payload = prepare_podcast_week_payload(cfg, user_dir=u_dir, live=live, repo_root=repo_root)
+            draft_md = draft_from_payload("podcast-week", payload, env=env)
+        except Exception as exc:
+            _emit_error(str(exc), eff_env)
+            return 1
+        if not draft_md.strip():
+            _emit_error("Draft returned empty output for target 'podcast-week'", eff_env)
+            return 1
+        target_id = ""
+    else:
+        if not url or not str(url).strip():
+            _emit_error("--url is required when running auto yt", eff_env)
+            return 2
+        try:
+            payload = prepare_yt_payload(
+                str(url).strip(),
+                prefer_free=True,
+                user_dir=u_dir,
+                repo_root=repo_root,
+                cfg=cfg,
+                env=eff_env,
+            )
+            video_id = str(payload.get("video_id") or "")
+            duration_seconds = int(payload.get("duration_seconds") or 0)
+            draft_md = draft_from_payload("yt", payload, env=env)
+            ok, errors = verify_deep_nav_markdown(
+                draft_md,
+                video_id=video_id,
+                duration_seconds=duration_seconds,
+            )
+            if not ok:
+                diagnostics = "\n".join(errors)
+                draft_md = draft_from_payload("yt", payload, env=env, repair_feedback=diagnostics)
+                ok, errors = verify_deep_nav_markdown(
+                    draft_md,
+                    video_id=video_id,
+                    duration_seconds=duration_seconds,
+                )
+            if not ok:
+                _emit_error("Deep-Nav verification failed after retry:\n" + "\n".join(errors), eff_env)
+                return 1
+        except Exception as exc:
+            _emit_error(str(exc), eff_env)
+            return 1
+        target_id = video_id
+
+    try:
+        receipt = dispatch_delivery_hook(draft_md, cfg=cfg, kind=target_norm, target_id=target_id, user_dir=u_dir)
+    except Exception as exc:
+        _emit_error(str(exc), eff_env)
+        return 1
+
+    print(draft_md)
+    hook_rc = receipt.get("hook_returncode")
+    if hook_rc not in (None, 0):
+        _emit_error(f"delivery.command exited with code {hook_rc}", eff_env)
+        return int(hook_rc) or 1
+    return 0
