@@ -354,8 +354,9 @@ class DrafterAndCliTests(unittest.TestCase):
             u_dir = _seed_user_dir(tmp_path, cfg=cfg)
             payload = _make_sample_payload("x")
             state_urls_file = u_dir / "state" / "x_sent_urls.json"
+            state_heads_file = u_dir / "state" / "x_recent_headlines.json"
 
-            # 1. Failed draft must leave x_sent_urls.json untouched and NOT invoke hook or save archive
+            # 1. Failed draft must leave x_sent_urls.json & x_recent_headlines.json untouched and NOT invoke hook or save archive
             with patch("builder_brief.drafter.prepare_x_payload", return_value=payload):
                 with patch("builder_brief.drafter.draft_from_payload", side_effect=RuntimeError("drafter down")):
                     buf_err = io.StringIO()
@@ -364,15 +365,64 @@ class DrafterAndCliTests(unittest.TestCase):
 
             self.assertNotEqual(rc_fail, 0)
             self.assertFalse(state_urls_file.exists())
+            self.assertFalse(state_heads_file.exists())
             self.assertFalse(hook_out.exists())
             self.assertFalse(archive_dir.exists())
 
-            # 2. Successful draft records state, writes archive, and pipes Markdown to delivery.command
             good_md = (
                 "# X Deep Debates\n\n"
                 "### [KV Cache Quantization](https://x.com/builder1/status/1001)\n\n"
                 "- Builders debated 4-bit KV cache tradeoffs.\n"
             )
+
+            # 2. Failed delivery.command (non-zero exit) must leave x_sent_urls.json & x_recent_headlines.json untouched
+            fail_hook_script = tmp_path / "deliver_fail.py"
+            fail_hook_script.write_text("import sys\nsys.exit(1)\n", encoding="utf-8")
+            fail_cfg = json.loads(json.dumps(cfg))
+            fail_cfg["delivery"]["command"] = f'"{sys.executable}" "{fail_hook_script}"'
+            (u_dir / "config.json").write_text(json.dumps(fail_cfg, indent=2), encoding="utf-8")
+
+            with patch("builder_brief.drafter.prepare_x_payload", return_value=payload):
+                with patch("builder_brief.drafter.draft_from_payload", return_value=good_md):
+                    buf_out_deliv = io.StringIO()
+                    buf_err_deliv = io.StringIO()
+                    with contextlib.redirect_stdout(buf_out_deliv), contextlib.redirect_stderr(buf_err_deliv):
+                        rc_hook_fail = drafter.run_auto("x", user_dir=u_dir)
+
+            self.assertNotEqual(rc_hook_fail, 0)
+            self.assertIn("exited with code 1", buf_err_deliv.getvalue())
+            self.assertEqual(buf_out_deliv.getvalue(), "")
+            self.assertFalse(state_urls_file.exists())
+            self.assertFalse(state_heads_file.exists())
+
+            # Restore working delivery config
+            (u_dir / "config.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+
+            # 3. OSError inside record_x_digest is caught cleanly, emits redacted diagnostics to stderr, and returns non-zero
+            secret_tok = "sk-" + "record_x_oserror_1234567890"
+            with patch("builder_brief.drafter.prepare_x_payload", return_value=payload):
+                with patch("builder_brief.drafter.draft_from_payload", return_value=good_md):
+                    with patch(
+                        "builder_brief.drafter.record_x_digest",
+                        side_effect=OSError(f"disk full while saving Bearer {secret_tok}"),
+                    ):
+                        buf_out_os = io.StringIO()
+                        buf_err_os = io.StringIO()
+                        with contextlib.redirect_stdout(buf_out_os), contextlib.redirect_stderr(buf_err_os):
+                            rc_os_err = drafter.run_auto(
+                                "x",
+                                user_dir=u_dir,
+                                env={"LLM_API_KEY": secret_tok},
+                            )
+
+            self.assertNotEqual(rc_os_err, 0)
+            self.assertIn("disk full", buf_err_os.getvalue())
+            self.assertNotIn(secret_tok, buf_err_os.getvalue())
+            self.assertEqual(buf_out_os.getvalue(), "")
+            self.assertFalse(state_urls_file.exists())
+            self.assertFalse(state_heads_file.exists())
+
+            # 4. Successful draft AND delivery commits x_sent_urls.json & x_recent_headlines.json, archives, and pipes Markdown
             with patch("builder_brief.drafter.prepare_x_payload", return_value=payload):
                 with patch("builder_brief.drafter.draft_from_payload", return_value=good_md):
                     buf_out = io.StringIO()
@@ -380,9 +430,13 @@ class DrafterAndCliTests(unittest.TestCase):
                         rc_ok = drafter.run_auto("x", user_dir=u_dir)
 
             self.assertEqual(rc_ok, 0)
+            self.assertIn("KV Cache Quantization", buf_out.getvalue())
             self.assertTrue(state_urls_file.is_file())
             sent_data = json.loads(state_urls_file.read_text(encoding="utf-8"))
             self.assertIn("https://x.com/builder1/status/1001", sent_data)
+            self.assertTrue(state_heads_file.is_file())
+            heads_data = json.loads(state_heads_file.read_text(encoding="utf-8"))
+            self.assertTrue(any("KV Cache Quantization" in v for v in heads_data.values()))
 
             archived_files = list((archive_dir / "x").glob("*.md"))
             self.assertEqual(len(archived_files), 1)

@@ -639,19 +639,18 @@ def run_auto(
             payload = prepare_x_payload(cfg, user_dir=u_dir, live=live, repo_root=repo_root)
             draft_md = draft_from_payload("x", payload, env=env)
         except Exception as exc:
-            _emit_error(str(exc), eff_env)
+            _emit_error(str(exc).strip() or repr(exc), eff_env)
             return 1
         if not draft_md.strip():
             _emit_error("Draft returned empty output for target 'x'", eff_env)
             return 1
-        record_x_digest(draft_md, u_dir / "state", tz_name=tz_name)
         target_id = ""
     elif target_norm == "podcast-week":
         try:
             payload = prepare_podcast_week_payload(cfg, user_dir=u_dir, live=live, repo_root=repo_root)
             draft_md = draft_from_payload("podcast-week", payload, env=env)
         except Exception as exc:
-            _emit_error(str(exc), eff_env)
+            _emit_error(str(exc).strip() or repr(exc), eff_env)
             return 1
         if not draft_md.strip():
             _emit_error("Draft returned empty output for target 'podcast-week'", eff_env)
@@ -690,19 +689,27 @@ def run_auto(
                 _emit_error("Deep-Nav verification failed after retry:\n" + "\n".join(errors), eff_env)
                 return 1
         except Exception as exc:
-            _emit_error(str(exc), eff_env)
+            _emit_error(str(exc).strip() or repr(exc), eff_env)
             return 1
         target_id = video_id
 
     try:
         receipt = dispatch_delivery_hook(draft_md, cfg=cfg, kind=target_norm, target_id=target_id, user_dir=u_dir)
     except Exception as exc:
-        _emit_error(str(exc), eff_env)
+        _emit_error(str(exc).strip() or repr(exc), eff_env)
         return 1
 
-    print(draft_md)
     hook_rc = receipt.get("hook_returncode")
     if hook_rc not in (None, 0):
         _emit_error(f"delivery.command exited with code {hook_rc}", eff_env)
         return int(hook_rc) or 1
+
+    if target_norm == "x":
+        try:
+            record_x_digest(draft_md, u_dir / "state", tz_name=tz_name)
+        except Exception as exc:
+            _emit_error(str(exc).strip() or repr(exc), eff_env)
+            return 1
+
+    print(draft_md)
     return 0
