@@ -738,6 +738,18 @@ class FeedClientAndRosterTests(unittest.TestCase):
             prev_dir.mkdir()
             out_dir = root / "out"
 
+            # Build an isolated starter-sources fixture with 6 blank channel IDs to exercise resolution + caching
+            real_starter = json.loads(
+                (Path(__file__).resolve().parents[1] / "config" / "starter-sources.json").read_text(encoding="utf-8")
+            )
+            blank_handles = {"AndrejKarpathy", "pragmaticengineer", "SemiAnalysis", "lexfridman", "RyanLPeterman", "LangChain"}
+            for ch in real_starter.get("youtube_channels") or []:
+                if ch.get("handle") in blank_handles:
+                    ch["channel_id"] = ""
+            repo_fixture = root / "repo_fixture"
+            (repo_fixture / "config").mkdir(parents=True, exist_ok=True)
+            (repo_fixture / "config" / "starter-sources.json").write_text(json.dumps(real_starter), encoding="utf-8")
+
             # Seed previous weekly X feed with 1 expired (>7d) and 1 fresh (<7d) item
             prev_weekly = {
                 "generated_at": (now - timedelta(days=1)).isoformat(),
@@ -826,6 +838,7 @@ class FeedClientAndRosterTests(unittest.TestCase):
                     prev_feeds_dir=prev_dir,
                     state_in=state_in_file,
                     now=now,
+                    repo_root=repo_fixture,
                 )
 
             # 6 blank starter channels -> 5 resolved via resolve_channel_handle, 1 unresolvable (LangChain) surfaced
@@ -861,6 +874,7 @@ class FeedClientAndRosterTests(unittest.TestCase):
                     youtube_api_key="yt_key",
                     prev_feeds_dir=out_dir,
                     now=now,
+                    repo_root=repo_fixture,
                 )
             # Only the still-missing LangChain handle was attempted on run 2; all 5 cached IDs were reused
             self.assertEqual(mock_resolve_2.call_count, 1)
@@ -902,6 +916,7 @@ class FeedClientAndRosterTests(unittest.TestCase):
                     youtube_api_key="yt_key",
                     prev_feeds_base_url="https://feeds.example.test/feeds",
                     now=now,
+                    repo_root=repo_fixture,
                 )
             self.assertEqual(summary_404["x_weekly_count"], 1)
             self.assertEqual(session_404.get.call_count, 2)
