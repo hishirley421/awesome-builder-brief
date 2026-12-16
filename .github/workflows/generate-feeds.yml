@@ -35,15 +35,22 @@ jobs:
       - name: Fetch existing feeds branch snapshots (if present)
         run: |
           mkdir -p _prev_feeds
-          if git ls-remote --exit-code --heads origin feeds >/dev/null 2>&1; then
+          set +e
+          git ls-remote --exit-code --heads origin feeds >/dev/null
+          rc=$?
+          set -e
+          if [ "$rc" -eq 0 ]; then
             git fetch --depth=1 origin feeds:refs/remotes/origin/feeds
             for f in feed-x.json feed-x-weekly.json feed-podcast-state.json feed-podcasts-pool.json; do
               if git cat-file -e "refs/remotes/origin/feeds:${f}" 2>/dev/null; then
                 git show "refs/remotes/origin/feeds:${f}" > "_prev_feeds/${f}"
               fi
             done
-          else
+          elif [ "$rc" -eq 2 ]; then
             echo "No existing feeds branch found; initializing from clean state."
+          else
+            echo "git ls-remote failed with exit code $rc" >&2
+            exit "$rc"
           fi
 
       - name: Build rolling central feeds
