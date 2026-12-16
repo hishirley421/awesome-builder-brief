@@ -1,0 +1,6 @@
+include LICENSE
+include requirements.txt
+include .env.example
+recursive-include config *.json
+recursive-include prompts *.md
+recursive-include samples *.md

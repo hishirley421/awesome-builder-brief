@@ -1,15 +1,22 @@
 from __future__ import annotations
 
+import contextlib
+import io
 import json
+import os
+import shutil
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS_DIR = REPO_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 
 class RepoHygieneTests(unittest.TestCase):
@@ -105,6 +112,69 @@ class RepoHygieneTests(unittest.TestCase):
             self.assertTrue(any("secret" in e.lower() or "sk-" in e.lower() for e in errors), msg=joined)
             self.assertTrue(any(("/Users/" + "alice") in e or "home path" in e.lower() for e in errors), msg=joined)
             self.assertTrue(any("openai" in e for e in errors), msg=joined)
+
+    def test_packaging_bundles_root_assets_into_wheel_package_tree(self) -> None:
+        from setuptools import Distribution, build_meta
+        from setup import BuildPyWithAssets
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            build_lib = tmp_path / "build_lib"
+            dist = Distribution(
+                {
+                    "name": "awesome-builder-brief",
+                    "script_name": str(REPO_ROOT / "setup.py"),
+                    "packages": ["builder_brief"],
+                    "package_dir": {"": "src"},
+                }
+            )
+            cmd = BuildPyWithAssets(dist)
+            cmd.build_lib = str(build_lib)
+            old_cwd = os.getcwd()
+            try:
+                os.chdir(REPO_ROOT)
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    cmd.ensure_finalized()
+                    cmd.run()
+                outputs = cmd.get_outputs()
+            finally:
+                os.chdir(old_cwd)
+
+            bundled_starter = build_lib / "builder_brief" / "config" / "starter-sources.json"
+            bundled_schema = build_lib / "builder_brief" / "config" / "config-schema.json"
+            self.assertTrue(bundled_starter.is_file())
+            self.assertTrue(bundled_schema.is_file())
+            self.assertIn(str(bundled_starter), outputs)
+            self.assertFalse((REPO_ROOT / "src" / "builder_brief" / "config").exists())
+
+            # Verify full wheel build bundles config/, prompts/, and samples/ when present
+            pkg_copy = tmp_path / "repo_copy"
+            shutil.copytree(
+                REPO_ROOT,
+                pkg_copy,
+                ignore=shutil.ignore_patterns(".git", ".superpowers", "__pycache__", ".venv", "*.egg-info", "build", "dist"),
+            )
+            (pkg_copy / "prompts").mkdir(exist_ok=True)
+            (pkg_copy / "prompts" / "x-digest.md").write_text("# X Digest\n", encoding="utf-8")
+            (pkg_copy / "samples").mkdir(exist_ok=True)
+            (pkg_copy / "samples" / "sample-x-digest.md").write_text("# Sample X Digest\n", encoding="utf-8")
+
+            wheel_dir = tmp_path / "dist"
+            wheel_dir.mkdir()
+            old_cwd = os.getcwd()
+            try:
+                os.chdir(pkg_copy)
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    wheel_name = build_meta.build_wheel(str(wheel_dir))
+            finally:
+                os.chdir(old_cwd)
+
+            with zipfile.ZipFile(wheel_dir / wheel_name) as zf:
+                names = set(zf.namelist())
+            self.assertIn("builder_brief/config/starter-sources.json", names)
+            self.assertIn("builder_brief/config/config-schema.json", names)
+            self.assertIn("builder_brief/prompts/x-digest.md", names)
+            self.assertIn("builder_brief/samples/sample-x-digest.md", names)
 
 
 if __name__ == "__main__":
