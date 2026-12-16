@@ -1,0 +1,857 @@
+"""Dual-source feed client (central orphan `feeds` branch vs BYOK) and rolling feed builder."""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+import re
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
+from pathlib import Path
+from typing import Any
+
+import requests
+
+from builder_brief.config import (
+    CENTRAL_FEED_BASE,
+    DEFAULT_USER_DIR,
+    DEFAULT_X_LIST_ID,
+    default_config,
+    load_config,
+    load_env_file,
+    load_prompts,
+    load_starter_sources,
+)
+from builder_brief.io_utils import (
+    DEFAULT_BROWSER_UA,
+    atomic_json_write,
+    get_thread_session,
+    redact_secrets,
+    resolve_tz,
+    tz_now,
+    tz_today,
+    url_key,
+)
+from builder_brief.podcast_funnel import (
+    PODCAST_PER_CHANNEL_CAP,
+    attach_step1_transcripts,
+    compute_channel_baseline,
+    enrich_videos_metadata,
+    poll_channels_rss,
+    run_stage2_funnel,
+)
+from builder_brief.x_fetcher import (
+    DEFAULT_ARTICLE_MAX_CHARS,
+    DEFAULT_EXT_BLOG_MAX_CHARS,
+    DEFAULT_PER_ACCOUNT_CAP,
+    calc_discussion_heat,
+    fetch_x_list,
+    format_x_context,
+    load_x_state,
+)
+
+WEEKLY_X_WINDOW_DAYS = 7
+WEEKLY_X_MAX_ITEMS = 30
+PODCAST_POOL_WINDOW_DAYS = 14
+
+_X_STATUS_ID_RE = re.compile(r"/status/(\d+)")
+_LIST_ID_RE = re.compile(r"/lists/(\d+)")
+
+_CREATOR_ANALYTICS_KEYS = frozenset(
+    {
+        "views",
+        "likes",
+        "comments",
+        "score",
+        "rel_adj",
+        "eng_bonus",
+        "channel_weight",
+        "guest_mult",
+        "channel_baseline",
+        "mature_count",
+        "true_velocity",
+        "samples",
+    }
+)
+
+
+def _normalize_utc_now(now: datetime | None) -> datetime:
+    if now is None:
+        return tz_now("UTC").astimezone(timezone.utc)
+    return now.astimezone(timezone.utc) if now.tzinfo else now.replace(tzinfo=timezone.utc)
+
+
+def _parse_datetime(raw: Any) -> datetime | None:
+    if isinstance(raw, datetime):
+        return raw.astimezone(timezone.utc) if raw.tzinfo else raw.replace(tzinfo=timezone.utc)
+    if not isinstance(raw, str):
+        return None
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    iso_candidate = cleaned[:-1] + "+00:00" if cleaned.endswith(("Z", "z")) else cleaned
+    try:
+        dt = datetime.fromisoformat(iso_candidate)
+        return dt.astimezone(timezone.utc) if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    except ValueError:
+        pass
+    try:
+        dt = parsedate_to_datetime(cleaned)
+        return dt.astimezone(timezone.utc) if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
+def _resolve_x_item_datetime(row: dict[str, Any]) -> datetime | None:
+    raw_ts = row.get("created_ts")
+    if raw_ts is not None and raw_ts != "":
+        try:
+            ts_val = float(raw_ts)
+            if ts_val > 0:
+                return datetime.fromtimestamp(ts_val, tz=timezone.utc)
+        except (TypeError, ValueError, OverflowError, OSError):
+            pass
+    for key in ("created_at", "createdAt"):
+        dt = _parse_datetime(row.get(key))
+        if dt is not None:
+            return dt
+    return None
+
+
+def _x_item_dedup_key(row: dict[str, Any]) -> str:
+    tid = str(row.get("id") or "").strip()
+    if tid:
+        return f"id:{tid}"
+    uk = url_key(str(row.get("url") or ""))
+    if uk:
+        match = _X_STATUS_ID_RE.search(uk)
+        if match:
+            return f"id:{match.group(1)}"
+        return f"url:{uk}"
+    return ""
+
+
+def _extract_list_id_digits(raw_list_id: Any) -> str:
+    val = str(raw_list_id or "").strip()
+    if val.isdigit():
+        return val
+    match = _LIST_ID_RE.search(val)
+    return match.group(1) if match else val
+
+
+def _deep_merge_dicts(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+    merged: dict[str, Any] = copy.deepcopy(base)
+    for key, val in override.items():
+        if isinstance(val, dict) and isinstance(merged.get(key), dict):
+            merged[key] = _deep_merge_dicts(merged[key], val)
+        else:
+            merged[key] = copy.deepcopy(val)
+    return merged
+
+
+def _resolve_env_value(key: str, *, user_dir: Path, explicit: str | None = None, default: str = "") -> str:
+    if explicit is not None and str(explicit).strip():
+        return str(explicit).strip()
+    env_val = os.environ.get(key, "").strip()
+    if env_val:
+        return env_val
+    file_val = load_env_file(user_dir / ".env").get(key, "").strip()
+    return file_val or default
+
+
+def _resolve_int_env(key: str, *, user_dir: Path, default: int) -> int:
+    raw = _resolve_env_value(key, user_dir=user_dir, default="")
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        return default
+
+
+def _load_starter_sources_with_fallback(repo_root: Path | None = None) -> dict[str, Any]:
+    if repo_root is not None:
+        candidate = Path(repo_root) / "config" / "starter-sources.json"
+        if candidate.is_file():
+            return load_starter_sources(repo_root=Path(repo_root))
+    return load_starter_sources()
+
+
+def _http_get_json(url: str, *, allow_404: bool = False, timeout: float = 25.0) -> dict[str, Any] | None:
+    session = get_thread_session()
+    headers = {"User-Agent": DEFAULT_BROWSER_UA}
+    try:
+        resp = session.get(url, headers=headers, timeout=timeout)
+    except requests.RequestException as exc:
+        raise RuntimeError(f"Network error fetching {redact_secrets(url)}: {redact_secrets(str(exc))}") from exc
+    status = getattr(resp, "status_code", 0)
+    if allow_404 and status == 404:
+        return None
+    if status >= 400:
+        raise RuntimeError(f"HTTP {status} fetching {redact_secrets(url)}")
+    try:
+        data = resp.json()
+    except ValueError as exc:
+        raise RuntimeError(f"Invalid JSON from {redact_secrets(url)}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise RuntimeError(f"Expected JSON object from {redact_secrets(url)}")
+    return data
+
+
+def merge_weekly_x_feed(
+    previous_weekly: dict[str, Any] | list[dict[str, Any]] | None,
+    daily_rows: list[dict[str, Any]],
+    *,
+    now: datetime | None = None,
+    max_items: int = WEEKLY_X_MAX_ITEMS,
+) -> dict[str, Any]:
+    """Merge previous rolling weekly X items with daily rows, pruning >7d, deduping, and keeping Top N."""
+    now_utc = _normalize_utc_now(now)
+    cutoff = now_utc - timedelta(days=WEEKLY_X_WINDOW_DAYS)
+    eff_max = max(0, int(max_items))
+
+    if isinstance(previous_weekly, dict):
+        raw_prev = previous_weekly.get("items") or previous_weekly.get("rows") or []
+    elif isinstance(previous_weekly, list):
+        raw_prev = previous_weekly
+    else:
+        raw_prev = []
+
+    prev_items = [r for r in raw_prev if isinstance(r, dict)]
+    new_items = [r for r in (daily_rows or []) if isinstance(r, dict)]
+
+    by_key: dict[str, dict[str, Any]] = {}
+    pruned_expired = 0
+    dedup_replaced = 0
+
+    def _ingest(rows: list[dict[str, Any]], *, is_daily: bool) -> None:
+        nonlocal pruned_expired, dedup_replaced
+        for row in rows:
+            dt = _resolve_x_item_datetime(row)
+            if dt is None or dt < cutoff:
+                pruned_expired += 1
+                continue
+
+            item = copy.deepcopy(row)
+            for transient_key in ("_conv_id", "_needs_hydrate", "_article_complete"):
+                item.pop(transient_key, None)
+            item["created_ts"] = int(dt.timestamp())
+            if not item.get("created_at"):
+                item["created_at"] = dt.isoformat()
+            if item.get("heat_score") is None:
+                item["heat_score"] = calc_discussion_heat(item)
+            else:
+                item["heat_score"] = int(item["heat_score"])
+
+            dedup_key = _x_item_dedup_key(item)
+            if not dedup_key:
+                dedup_key = f"anon:{len(by_key)}:{item['created_ts']}"
+
+            if dedup_key in by_key:
+                if is_daily:
+                    dedup_replaced += 1
+                    by_key[dedup_key] = item
+                else:
+                    # Prefer higher heat_score if duplicates already existed inside previous_weekly
+                    prev_score = int(by_key[dedup_key].get("heat_score") or 0)
+                    if item["heat_score"] > prev_score:
+                        by_key[dedup_key] = item
+            else:
+                by_key[dedup_key] = item
+
+    _ingest(prev_items, is_daily=False)
+    _ingest(new_items, is_daily=True)
+
+    ranked = sorted(
+        by_key.values(),
+        key=lambda r: (int(r.get("heat_score") or 0), int(r.get("created_ts") or 0), str(r.get("id") or "")),
+        reverse=True,
+    )
+    final_items = ranked[:eff_max] if eff_max > 0 else []
+
+    return {
+        "generated_at": now_utc.isoformat(),
+        "window_days": WEEKLY_X_WINDOW_DAYS,
+        "max_items": eff_max,
+        "items": final_items,
+        "stats": {
+            "previous_count": len(prev_items),
+            "daily_count": len(new_items),
+            "pruned_expired": pruned_expired,
+            "dedup_replaced": dedup_replaced,
+            "capped_dropped": max(0, len(ranked) - len(final_items)),
+            "total_items": len(final_items),
+            "window_days": WEEKLY_X_WINDOW_DAYS,
+            "max_items": eff_max,
+        },
+    }
+
+
+def _load_previous_feed_json(
+    filename: str,
+    *,
+    prev_feeds_dir: Path | None,
+    prev_feeds_base_url: str | None,
+) -> dict[str, Any] | None:
+    if prev_feeds_dir is not None:
+        local_path = Path(prev_feeds_dir) / filename
+        if local_path.is_file():
+            try:
+                loaded = json.loads(local_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    return loaded
+            except (OSError, ValueError) as exc:
+                raise RuntimeError(f"Invalid previous feed JSON {local_path}: {exc}") from exc
+    if prev_feeds_base_url:
+        url = f"{str(prev_feeds_base_url).rstrip('/')}/{filename}"
+        return _http_get_json(url, allow_404=True)
+    return None
+
+
+def _resolve_state_in(
+    state_in: Path | dict[str, Any] | None,
+    *,
+    prev_feeds_dir: Path | None,
+    prev_feeds_base_url: str | None,
+) -> dict[str, Any] | None:
+    if isinstance(state_in, dict):
+        return state_in
+    if state_in is not None:
+        p = Path(state_in)
+        if p.is_dir():
+            p = p / "feed-podcast-state.json"
+        if p.is_file():
+            try:
+                loaded = json.loads(p.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    return loaded
+            except (OSError, ValueError) as exc:
+                raise RuntimeError(f"Invalid podcast state JSON {p}: {exc}") from exc
+    return _load_previous_feed_json(
+        "feed-podcast-state.json",
+        prev_feeds_dir=prev_feeds_dir,
+        prev_feeds_base_url=prev_feeds_base_url,
+    )
+
+
+def _compute_pool_channel_baselines(
+    channels: list[dict[str, Any]],
+    videos: list[dict[str, Any]],
+    *,
+    now_utc: datetime,
+) -> dict[str, dict[str, Any]]:
+    by_channel: dict[str, list[dict[str, Any]]] = {}
+    for rec in videos:
+        if not isinstance(rec, dict):
+            continue
+        handle_key = str(rec.get("channel_handle") or "").lstrip("@").strip().lower()
+        cid = str(rec.get("channel_id") or "").strip()
+        key = handle_key or cid
+        if key:
+            by_channel.setdefault(key, []).append(rec)
+
+    baselines: dict[str, dict[str, Any]] = {}
+    for ch in channels:
+        if not isinstance(ch, dict):
+            continue
+        handle = str(ch.get("handle") or "").lstrip("@").strip()
+        cid = str(ch.get("channel_id") or "").strip()
+        key = handle.lower() or cid
+        if not key:
+            continue
+        hist = list(by_channel.get(handle.lower(), []))
+        if cid and cid != handle.lower():
+            seen_vids = {str(v.get("video_id") or "") for v in hist}
+            for item in by_channel.get(cid, []):
+                if str(item.get("video_id") or "") not in seen_vids:
+                    hist.append(item)
+        baseline, mature_count = compute_channel_baseline(hist, now=now_utc)
+        baselines[handle or cid] = {
+            "baseline": round(baseline, 2) if baseline is not None else None,
+            "mature_count": mature_count,
+        }
+    return baselines
+
+
+def build_central_feeds(
+    out_dir: Path,
+    *,
+    x_api_key: str,
+    x_list_id: str,
+    youtube_api_key: str = "",
+    prev_feeds_dir: Path | None = None,
+    prev_feeds_base_url: str | None = None,
+    state_in: Path | dict[str, Any] | None = None,
+    now: datetime | None = None,
+    repo_root: Path | None = None,
+) -> dict[str, Any]:
+    """Build central orphan-branch snapshots (feed-x, feed-x-weekly, feed-podcast-state, feed-podcasts-pool)."""
+    out_path = Path(out_dir)
+    out_path.mkdir(parents=True, exist_ok=True)
+    now_utc = _normalize_utc_now(now)
+    now_iso = now_utc.isoformat()
+
+    starter = _load_starter_sources_with_fallback(repo_root=repo_root)
+    channels = copy.deepcopy(starter.get("youtube_channels") or [])
+    effective_x_list_id = (
+        _extract_list_id_digits(x_list_id)
+        or _extract_list_id_digits((starter.get("x") or {}).get("list_id"))
+        or DEFAULT_X_LIST_ID
+    )
+
+    prev_weekly = _load_previous_feed_json(
+        "feed-x-weekly.json",
+        prev_feeds_dir=prev_feeds_dir,
+        prev_feeds_base_url=prev_feeds_base_url,
+    )
+    prev_podcast_state = _resolve_state_in(
+        state_in,
+        prev_feeds_dir=prev_feeds_dir,
+        prev_feeds_base_url=prev_feeds_base_url,
+    )
+
+    # 1. X daily 24h snapshot + rolling 7d Top-30 snapshot
+    x_rows, x_stats = fetch_x_list(effective_x_list_id, x_api_key, window_hours=24, now=now_utc)
+    feed_x_doc = {
+        "generated_at": now_iso,
+        "list_id": effective_x_list_id,
+        "window_hours": 24,
+        "items": x_rows,
+        "stats": x_stats,
+    }
+    feed_x_path = out_path / "feed-x.json"
+    atomic_json_write(feed_x_path, feed_x_doc)
+
+    weekly_doc = merge_weekly_x_feed(prev_weekly, x_rows, now=now_utc, max_items=WEEKLY_X_MAX_ITEMS)
+    weekly_doc["list_id"] = effective_x_list_id
+    feed_x_weekly_path = out_path / "feed-x-weekly.json"
+    atomic_json_write(feed_x_weekly_path, weekly_doc)
+
+    # 2. Podcast daily RSS sample + 14-day pre-Stage-2 enriched metadata pool (NO transcripts)
+    new_podcast_state, poll_stats = poll_channels_rss(channels, state=prev_podcast_state, now=now_utc)
+    state_videos = new_podcast_state.get("videos") if isinstance(new_podcast_state.get("videos"), dict) else {}
+
+    cutoff_14d = now_utc - timedelta(days=PODCAST_POOL_WINDOW_DAYS)
+    recent_14d: list[dict[str, Any]] = []
+    older_history: list[dict[str, Any]] = []
+    for vid_rec in state_videos.values():
+        if not isinstance(vid_rec, dict):
+            continue
+        pub_dt = _parse_datetime(vid_rec.get("published_at"))
+        if pub_dt is not None and pub_dt >= cutoff_14d:
+            recent_14d.append(copy.deepcopy(vid_rec))
+        else:
+            older_history.append(copy.deepcopy(vid_rec))
+
+    clean_yt_key = (youtube_api_key or "").strip()
+    enriched_14d = enrich_videos_metadata(
+        recent_14d,
+        api_key=clean_yt_key,
+        allow_watch_fallback=not bool(clean_yt_key),
+    )
+
+    for rec in enriched_14d:
+        vid = str(rec.get("video_id") or "").strip()
+        if vid and vid in state_videos:
+            merged_rec = copy.deepcopy(rec)
+            if not merged_rec.get("samples") and state_videos[vid].get("samples"):
+                merged_rec["samples"] = copy.deepcopy(state_videos[vid]["samples"])
+            state_videos[vid] = merged_rec
+
+    feed_podcast_state_path = out_path / "feed-podcast-state.json"
+    atomic_json_write(feed_podcast_state_path, new_podcast_state)
+
+    pool_videos: list[dict[str, Any]] = []
+    for rec in enriched_14d + older_history:
+        clean_rec = copy.deepcopy(rec)
+        clean_rec.pop("transcript", None)
+        pool_videos.append(clean_rec)
+    pool_videos.sort(
+        key=lambda v: (str(v.get("published_at") or ""), str(v.get("video_id") or "")),
+        reverse=True,
+    )
+
+    channel_baselines = _compute_pool_channel_baselines(channels, pool_videos, now_utc=now_utc)
+    clean_poll_stats = {k: v for k, v in (poll_stats or {}).items() if k != "videos"}
+    clean_poll_stats["enriched_14d_count"] = len(enriched_14d)
+    clean_poll_stats["history_retained_count"] = len(older_history)
+    clean_poll_stats["pool_videos_count"] = len(pool_videos)
+
+    pool_doc = {
+        "generated_at": now_iso,
+        "window_days": PODCAST_POOL_WINDOW_DAYS,
+        "channels": channels,
+        "channel_baselines": channel_baselines,
+        "videos": pool_videos,
+        "stats": clean_poll_stats,
+    }
+    feed_podcasts_pool_path = out_path / "feed-podcasts-pool.json"
+    atomic_json_write(feed_podcasts_pool_path, pool_doc)
+
+    return {
+        "generated_at": now_iso,
+        "out_dir": str(out_path),
+        "files": {
+            "feed_x": str(feed_x_path),
+            "feed_x_weekly": str(feed_x_weekly_path),
+            "feed_podcast_state": str(feed_podcast_state_path),
+            "feed_podcasts_pool": str(feed_podcasts_pool_path),
+        },
+        "x_daily_count": len(x_rows),
+        "x_weekly_count": len(weekly_doc["items"]),
+        "podcast_state_count": len(state_videos),
+        "podcast_pool_count": len(pool_videos),
+        "podcast_enriched_14d_count": len(enriched_14d),
+    }
+
+
+def _apply_local_sent_filter(items: list[dict[str, Any]], sent_urls: set[str]) -> tuple[list[dict[str, Any]], int]:
+    sent_set = {url_key(u) for u in sent_urls if url_key(u)}
+    filtered: list[dict[str, Any]] = []
+    dropped_sent = 0
+    for raw in items:
+        if not isinstance(raw, dict):
+            continue
+        item = copy.deepcopy(raw)
+        uk = url_key(str(item.get("url") or ""))
+        if uk and uk in sent_set:
+            dropped_sent += 1
+            continue
+
+        ext_urls = item.get("ext_urls") or []
+        qt = item.get("quoted_tweet")
+        qt_url = str(qt.get("url") or "") if isinstance(qt, dict) else str(item.get("qt_url") or "")
+        newly_repeat = any(url_key(str(u)) in sent_set for u in ext_urls) or bool(qt_url and url_key(qt_url) in sent_set)
+        if newly_repeat and not item.get("is_repeat_ext"):
+            item["is_repeat_ext"] = True
+            item["heat_score"] = calc_discussion_heat(item)
+        elif item.get("heat_score") is None:
+            item["heat_score"] = calc_discussion_heat(item)
+        filtered.append(item)
+
+    filtered.sort(
+        key=lambda r: (int(r.get("heat_score") or 0), int(r.get("likes") or 0)),
+        reverse=True,
+    )
+    return filtered, dropped_sent
+
+
+def prepare_x_payload(
+    cfg: dict[str, Any] | None = None,
+    *,
+    user_dir: Path | None = None,
+    live: bool = False,
+    window_override: str | None = None,
+    repo_root: Path | None = None,
+    feed_base_url: str | None = None,
+    api_key: str | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Prepare X Deep Debates payload via central_feed or live BYOK (strictly read-only on sent state)."""
+    u_dir = Path(user_dir) if user_dir is not None else DEFAULT_USER_DIR
+    base_cfg = cfg if cfg is not None else load_config(u_dir)
+    eff_cfg = _deep_merge_dicts(default_config(), base_cfg)
+    x_cfg = eff_cfg["x"]
+
+    tz_name = str(eff_cfg.get("timezone") or "UTC")
+    language = str(eff_cfg.get("language") or "en")
+    raw_list_id = str(x_cfg.get("list_id") or DEFAULT_X_LIST_ID).strip() or DEFAULT_X_LIST_ID
+    list_id = _extract_list_id_digits(raw_list_id) or DEFAULT_X_LIST_ID
+    per_account_cap = max(1, int(x_cfg.get("per_account_cap") or DEFAULT_PER_ACCOUNT_CAP))
+
+    article_max_chars = _resolve_int_env("BUILDER_ARTICLE_MAX_CHARS", user_dir=u_dir, default=DEFAULT_ARTICLE_MAX_CHARS)
+    ext_blog_max_chars = _resolve_int_env("BUILDER_EXT_BLOG_MAX_CHARS", user_dir=u_dir, default=DEFAULT_EXT_BLOG_MAX_CHARS)
+
+    win_raw = (window_override or "").strip().lower()
+    if not win_raw:
+        win_raw = "weekly" if str(x_cfg.get("frequency") or "").lower() == "weekly" else "daily"
+    if win_raw in ("weekly", "7d", "168h"):
+        window = "weekly"
+        window_hours = 168
+    else:
+        window = "daily"
+        window_hours = max(1, int(x_cfg.get("window_hours") or 24))
+
+    is_custom_list = list_id != DEFAULT_X_LIST_ID
+    use_byok = bool(live or str(x_cfg.get("mode") or "") == "byok" or is_custom_list)
+    mode = "byok" if use_byok else "central_feed"
+
+    sent_urls, recent_headlines = load_x_state(u_dir / "state", tz_name=tz_name)
+
+    if use_byok:
+        resolved_key = _resolve_env_value("TWITTERAPI_IO_KEY", user_dir=u_dir, explicit=api_key)
+        if not resolved_key:
+            raise ValueError("TWITTERAPI_IO_KEY is required when X mode is 'byok' or --live is enabled")
+        fetch_kwargs: dict[str, Any] = {
+            "sent_before": sent_urls,
+            "window_hours": window_hours,
+            "per_account_cap": per_account_cap,
+            "article_max_chars": article_max_chars,
+            "ext_blog_max_chars": ext_blog_max_chars,
+        }
+        if now is not None:
+            fetch_kwargs["now"] = _normalize_utc_now(now)
+        items, stats = fetch_x_list(list_id, resolved_key, **fetch_kwargs)
+    else:
+        base_url = (feed_base_url or CENTRAL_FEED_BASE).rstrip("/")
+        feed_file = "feed-x-weekly.json" if window == "weekly" else "feed-x.json"
+        feed_doc = _http_get_json(f"{base_url}/{feed_file}", allow_404=False)
+        assert feed_doc is not None
+        raw_items = feed_doc.get("items") or []
+        feed_stats = dict(feed_doc.get("stats") or {})
+        items, dropped_local_sent = _apply_local_sent_filter(raw_items, sent_urls)
+        now_iso = _normalize_utc_now(now).isoformat()
+        stats = {
+            **feed_stats,
+            "backend": "central_feed",
+            "feed_file": feed_file,
+            "list_id": list_id,
+            "window_hours": window_hours,
+            "builders": len(
+                {
+                    str(r.get("author_handle") or r.get("handle") or "").lstrip("@").strip().lower()
+                    for r in items
+                    if r.get("author_handle") or r.get("handle")
+                }
+            ),
+            "dropped_dup": int(feed_stats.get("dropped_dup") or 0) + dropped_local_sent,
+            "dropped_local_sent": dropped_local_sent,
+            "fetched_at": feed_doc.get("generated_at") or now_iso,
+        }
+
+    context_text = format_x_context(
+        items,
+        stats,
+        recent_headlines=recent_headlines,
+        article_max_chars=article_max_chars,
+        ext_blog_max_chars=ext_blog_max_chars,
+    )
+    prompts = load_prompts(["x-digest", "translate"], user_dir=u_dir, repo_root=repo_root)
+    date_str = (
+        _normalize_utc_now(now).astimezone(resolve_tz(tz_name)).strftime("%Y-%m-%d")
+        if now is not None
+        else tz_today(tz_name)
+    )
+
+    return {
+        "kind": "x",
+        "mode": mode,
+        "window": window,
+        "window_hours": window_hours,
+        "date": date_str,
+        "language": language,
+        "items": items,
+        "stats": stats,
+        "recent_headlines": recent_headlines,
+        "context_text": context_text,
+        "prompts": prompts,
+        "config": eff_cfg,
+    }
+
+
+def _merge_channel_lists(
+    base_channels: list[dict[str, Any]],
+    extra_channels: list[dict[str, Any]],
+    *,
+    prefer_override: bool = False,
+) -> list[dict[str, Any]]:
+    merged: list[dict[str, Any]] = []
+    by_handle: dict[str, int] = {}
+
+    for raw in base_channels:
+        if not isinstance(raw, dict):
+            continue
+        ch = copy.deepcopy(raw)
+        hkey = str(ch.get("handle") or "").lstrip("@").strip().lower()
+        if hkey:
+            by_handle[hkey] = len(merged)
+        merged.append(ch)
+
+    for raw in extra_channels:
+        if not isinstance(raw, dict):
+            continue
+        ch = copy.deepcopy(raw)
+        hkey = str(ch.get("handle") or "").lstrip("@").strip().lower()
+        if hkey and hkey in by_handle:
+            existing = merged[by_handle[hkey]]
+            for k, v in ch.items():
+                if v not in (None, "", []):
+                    if prefer_override or not existing.get(k):
+                        existing[k] = v
+        else:
+            if hkey:
+                by_handle[hkey] = len(merged)
+            merged.append(ch)
+    return merged
+
+
+def _strip_creator_analytics(
+    episodes: list[dict[str, Any]],
+    *,
+    cache_dir: Path,
+) -> list[dict[str, Any]]:
+    cleaned: list[dict[str, Any]] = []
+    for ep in episodes:
+        item = copy.deepcopy(ep)
+        for key in _CREATOR_ANALYTICS_KEYS:
+            item.pop(key, None)
+        transcript_text = item.pop("transcript", None)
+        if "transcript_for_step1" not in item:
+            item["transcript_for_step1"] = str(transcript_text or "")
+        vid = str(item.get("video_id") or "").strip()
+        unavailable = bool(item.get("transcript_unavailable"))
+        disk_cached = bool(vid and (cache_dir / f"{vid}.json").is_file())
+        item["transcript_cached"] = bool(item.get("transcript_cached") or (not unavailable and disk_cached))
+        item.setdefault("chapters", [])
+        item.setdefault("transcript_budgeted", False)
+        item.setdefault("transcript_unavailable", unavailable)
+        item.setdefault("transcript_error", "")
+        cleaned.append(item)
+    return cleaned
+
+
+def prepare_podcast_week_payload(
+    cfg: dict[str, Any] | None = None,
+    *,
+    user_dir: Path | None = None,
+    live: bool = False,
+    days_override: int | None = None,
+    repo_root: Path | None = None,
+    feed_base_url: str | None = None,
+    youtube_api_key: str | None = None,
+    paid_transcript_api_key: str | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Prepare weekly/biweekly Podcast shortlist payload via central pool or local BYOK, stripping creator analytics."""
+    u_dir = Path(user_dir) if user_dir is not None else DEFAULT_USER_DIR
+    base_cfg = cfg if cfg is not None else load_config(u_dir)
+    eff_cfg = _deep_merge_dicts(default_config(), base_cfg)
+    p_cfg = eff_cfg["podcast"]
+
+    tz_name = str(eff_cfg.get("timezone") or "UTC")
+    language = str(eff_cfg.get("language") or "en")
+
+    if days_override is not None:
+        days = max(1, int(days_override))
+    elif str(p_cfg.get("frequency") or "").lower() == "biweekly":
+        days = 14
+    else:
+        days = 7
+
+    per_channel_cap = max(1, int(p_cfg.get("per_channel_cap") or PODCAST_PER_CHANNEL_CAP))
+    custom_channels = [copy.deepcopy(ch) for ch in (p_cfg.get("custom_channels") or []) if isinstance(ch, dict)]
+    disabled_handles = {
+        str(h).lstrip("@").strip().lower()
+        for h in (p_cfg.get("disabled_starter_handles") or [])
+        if str(h).strip()
+    }
+    extra_guests = [str(g).strip() for g in (p_cfg.get("extra_guests") or []) if str(g).strip()]
+
+    starter = _load_starter_sources_with_fallback(repo_root=repo_root)
+    starter_channels = list(starter.get("youtube_channels") or [])
+    starter_guests = [str(g).strip() for g in (starter.get("guest_watchlist") or []) if str(g).strip()]
+
+    guest_watchlist: list[str] = []
+    seen_guests: set[str] = set()
+    for g in starter_guests + extra_guests:
+        gk = g.lower()
+        if gk not in seen_guests:
+            seen_guests.add(gk)
+            guest_watchlist.append(g)
+
+    use_byok = bool(live or str(p_cfg.get("mode") or "") == "byok" or custom_channels)
+    mode = "byok" if use_byok else "central_feed"
+    now_utc = _normalize_utc_now(now)
+
+    extra_stats: dict[str, Any] = {}
+    if use_byok:
+        all_channels = _merge_channel_lists(starter_channels, custom_channels, prefer_override=True)
+        active_channels = [
+            ch
+            for ch in all_channels
+            if str(ch.get("handle") or "").lstrip("@").strip().lower() not in disabled_handles
+        ]
+        state, poll_stats = poll_channels_rss(
+            active_channels,
+            db_path=u_dir / "state" / "podcast_radar.db",
+            now=now_utc,
+        )
+        state_videos = state.get("videos") if isinstance(state.get("videos"), dict) else {}
+        cutoff = now_utc - timedelta(days=days)
+        recent_videos: list[dict[str, Any]] = []
+        older_videos: list[dict[str, Any]] = []
+        for rec in state_videos.values():
+            if not isinstance(rec, dict):
+                continue
+            pub_dt = _parse_datetime(rec.get("published_at"))
+            if pub_dt is not None and pub_dt >= cutoff:
+                recent_videos.append(copy.deepcopy(rec))
+            else:
+                older_videos.append(copy.deepcopy(rec))
+
+        resolved_yt_key = _resolve_env_value("YOUTUBE_DATA_API_KEY", user_dir=u_dir, explicit=youtube_api_key)
+        enriched_recent = enrich_videos_metadata(recent_videos, api_key=resolved_yt_key)
+        pool_videos = enriched_recent + older_videos
+        effective_channels = all_channels
+        extra_stats["poll"] = {k: v for k, v in (poll_stats or {}).items() if k != "videos"}
+    else:
+        base_url = (feed_base_url or CENTRAL_FEED_BASE).rstrip("/")
+        pool_doc = _http_get_json(f"{base_url}/feed-podcasts-pool.json", allow_404=False)
+        assert pool_doc is not None
+        pool_channels = list(pool_doc.get("channels") or [])
+        effective_channels = _merge_channel_lists(starter_channels, pool_channels)
+        pool_videos = list(pool_doc.get("videos") or [])
+        extra_stats["pool_generated_at"] = pool_doc.get("generated_at")
+
+    survivors, stage2_stats = run_stage2_funnel(
+        pool_videos,
+        channels=effective_channels,
+        guest_watchlist=guest_watchlist,
+        days=days,
+        per_channel_cap=per_channel_cap,
+        disabled_handles=disabled_handles,
+        now=now_utc,
+    )
+
+    cache_dir = u_dir / "cache" / "transcripts"
+    resolved_paid_tx_key = _resolve_env_value(
+        "YOUTUBE_TRANSCRIPT_API_KEY",
+        user_dir=u_dir,
+        explicit=paid_transcript_api_key,
+    )
+    grounded = attach_step1_transcripts(
+        survivors,
+        cache_dir=cache_dir,
+        paid_api_key=resolved_paid_tx_key,
+        prefer_free=True,
+    )
+    episodes = _strip_creator_analytics(grounded, cache_dir=cache_dir)
+
+    prompts = load_prompts(["podcast-weekly", "translate"], user_dir=u_dir, repo_root=repo_root)
+    date_str = (
+        _normalize_utc_now(now).astimezone(resolve_tz(tz_name)).strftime("%Y-%m-%d")
+        if now is not None
+        else tz_today(tz_name)
+    )
+
+    stats = {
+        **stage2_stats,
+        **extra_stats,
+        "mode": mode,
+        "days": days,
+        "transcripts_available": sum(1 for ep in episodes if not ep.get("transcript_unavailable")),
+        "transcripts_unavailable": sum(1 for ep in episodes if ep.get("transcript_unavailable")),
+    }
+
+    return {
+        "kind": "podcast-week",
+        "mode": mode,
+        "days": days,
+        "date": date_str,
+        "language": language,
+        "episodes": episodes,
+        "stats": stats,
+        "prompts": prompts,
+        "config": eff_cfg,
+    }
