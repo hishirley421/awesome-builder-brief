@@ -1,0 +1,72 @@
+name: Generate Central Feeds
+
+on:
+  schedule:
+    - cron: '15 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: generate-feeds
+  cancel-in-progress: false
+
+jobs:
+  build-feeds:
+    name: Build & Publish Central Orphan Feeds
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install package
+        run: |
+          python -m pip install --upgrade pip
+          pip install .
+
+      - name: Fetch existing feeds branch snapshots (if present)
+        run: |
+          mkdir -p _prev_feeds
+          if git ls-remote --exit-code --heads origin feeds >/dev/null 2>&1; then
+            git fetch --depth=1 origin feeds:refs/remotes/origin/feeds
+            for f in feed-x.json feed-x-weekly.json feed-podcast-state.json feed-podcasts-pool.json; do
+              if git cat-file -e "refs/remotes/origin/feeds:${f}" 2>/dev/null; then
+                git show "refs/remotes/origin/feeds:${f}" > "_prev_feeds/${f}"
+              fi
+            done
+          else
+            echo "No existing feeds branch found; initializing from clean state."
+          fi
+
+      - name: Build rolling central feeds
+        env:
+          PYTHONUTF8: "1"
+          TWITTERAPI_IO_KEY: ${{ secrets.TWITTERAPI_IO_KEY }}
+          YOUTUBE_DATA_API_KEY: ${{ secrets.YOUTUBE_DATA_API_KEY }}
+        run: |
+          mkdir -p _feeds_out
+          brief feed-build --out-dir _feeds_out --prev-feeds-dir _prev_feeds
+
+      - name: Publish single-commit orphan feeds branch
+        run: |
+          PARENT_DIR="$PWD"
+          ORIGIN_URL="$(git remote get-url origin)"
+          cd _feeds_out
+          git init -b feeds
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add origin "$ORIGIN_URL"
+          while IFS=' ' read -r key val; do
+            [ -n "$key" ] && git config --add "$key" "$val"
+          done < <(git -C "$PARENT_DIR" config --local --get-regexp '^http\..*\.extraheader$' || true)
+          git add feed-x.json feed-x-weekly.json feed-podcast-state.json feed-podcasts-pool.json
+          git commit -m "chore(feeds): update central feeds"
+          git push --force origin HEAD:refs/heads/feeds
