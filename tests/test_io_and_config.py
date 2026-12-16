@@ -1,13 +1,17 @@
 from __future__ import annotations
 
+import io
 import json
 import os
 import socket
 import tempfile
 import unittest
+import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
+
+import requests
 
 
 class IoAndConfigTests(unittest.TestCase):
@@ -308,7 +312,21 @@ class IoAndConfigTests(unittest.TestCase):
             self.assertEqual(starter["x"]["list_id"], "2122626655709729074")
             self.assertEqual(len(starter["youtube_channels"]), 16)
 
-            # importlib.resources fallback when repo checkout root is absent (wheel install)
+            # importlib.resources fallback when repo checkout root is absent (wheel / zip archive)
+            # Enforce Python 3.9/3.10 single-argument Traversable.joinpath(child) semantics.
+            class _StrictSingleArgTraversable:
+                def __init__(self, target: Path) -> None:
+                    self._target = target
+
+                def joinpath(self, child: str) -> "_StrictSingleArgTraversable":
+                    return _StrictSingleArgTraversable(self._target / child)
+
+                def is_file(self) -> bool:
+                    return self._target.is_file()
+
+                def read_text(self, encoding: str = "utf-8") -> str:
+                    return self._target.read_text(encoding=encoding)
+
             wheel_pkg = root / "site_packages" / "builder_brief"
             (wheel_pkg / "config").mkdir(parents=True)
             (wheel_pkg / "prompts").mkdir(parents=True)
@@ -319,10 +337,72 @@ class IoAndConfigTests(unittest.TestCase):
             (wheel_pkg / "prompts" / "podcast-weekly.md").write_text("# Wheel Prompt\n", encoding="utf-8")
 
             with patch.object(config, "_default_repo_root", return_value=root / "missing_repo"), patch.object(
-                config.resources, "files", return_value=wheel_pkg
+                config.resources, "files", return_value=_StrictSingleArgTraversable(wheel_pkg)
             ):
                 self.assertEqual(config.load_starter_sources()["x"]["list_id"], "wheel_list")
                 self.assertEqual(config.resolve_prompt("podcast-weekly", user_dir=user_dir), "# Wheel Prompt\n")
+
+            zip_buf = io.BytesIO()
+            with zipfile.ZipFile(zip_buf, "w") as zf:
+                zf.writestr(
+                    "builder_brief/config/starter-sources.json",
+                    json.dumps({"version": 1, "x": {"list_id": "zip_list"}, "youtube_channels": []}),
+                )
+                zf.writestr("builder_brief/prompts/podcast-weekly.md", "# Zip Prompt\n")
+            zip_buf.seek(0)
+            with zipfile.ZipFile(zip_buf, "r") as zf:
+                zip_root = zipfile.Path(zf, "builder_brief/")
+                with patch.object(config, "_default_repo_root", return_value=root / "missing_repo"), patch.object(
+                    config.resources, "files", return_value=zip_root
+                ):
+                    self.assertEqual(config.load_starter_sources()["x"]["list_id"], "zip_list")
+                    self.assertEqual(config.resolve_prompt("podcast-weekly", user_dir=user_dir), "# Zip Prompt\n")
+                    with self.assertRaises(FileNotFoundError):
+                        config.resolve_bundled_text("prompts", "missing.md")
+
+    def test_get_thread_session_isolates_custom_headers_from_shared_session(self) -> None:
+        from builder_brief import io_utils
+
+        # Reset thread-local sessions cleanly for deterministic verification
+        if hasattr(io_utils._THREAD_LOCAL, "sessions"):
+            del io_utils._THREAD_LOCAL.sessions
+
+        api_sess = io_utils.get_thread_session(
+            headers={"X-API-Key": "secret_x_key", "Authorization": "Bearer secret_tok"}
+        )
+        self.assertEqual(api_sess.headers.get("X-API-Key"), "secret_x_key")
+        self.assertEqual(api_sess.headers.get("Authorization"), "Bearer secret_tok")
+
+        shared_a = io_utils.get_thread_session()
+        shared_b = io_utils.get_thread_session()
+        self.assertIs(shared_a, shared_b)
+        self.assertIsNot(shared_a, api_sess)
+        self.assertNotIn("X-API-Key", shared_a.headers)
+        self.assertNotIn("Authorization", shared_a.headers)
+
+        seen_headers: list[dict[str, str]] = []
+        long_text = b"Public engineering blog body text for header isolation verification. " * 4
+        fake_resp = requests.Response()
+        fake_resp.status_code = 200
+        fake_resp.headers["Content-Type"] = "text/plain; charset=utf-8"
+        fake_resp._content = long_text
+        fake_resp._content_consumed = True
+
+        def _capture_send(_adapter, request, **_kwargs):
+            seen_headers.append({k.lower(): v for k, v in request.headers.items()})
+            return fake_resp
+
+        with patch.object(
+            io_utils.socket,
+            "getaddrinfo",
+            return_value=[(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("93.184.216.34", 443))],
+        ), patch.object(io_utils._DeadlineAdapter, "send", _capture_send):
+            text = io_utils.fetch_public_article_text("https://public.example/article", min_chars=50)
+
+        self.assertIn("header isolation verification", text)
+        self.assertEqual(len(seen_headers), 1)
+        self.assertNotIn("x-api-key", seen_headers[0])
+        self.assertNotIn("authorization", seen_headers[0])
 
     def test_tz_helpers_and_parallel_map_preserve_order_and_budget(self) -> None:
         from builder_brief.io_utils import parallel_map, resolve_tz, tz_now, tz_today

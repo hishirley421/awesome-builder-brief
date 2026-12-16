@@ -359,6 +359,40 @@ class _DeadlineAdapter(HTTPAdapter):
         return super().send(request, **kwargs)
 
 
+def _build_session(
+    *,
+    proxy_url: str | None = None,
+    direct: bool = False,
+    headers: dict[str, str] | None = None,
+    pool_size: int = 16,
+) -> requests.Session:
+    sess = requests.Session()
+    retry = Retry(
+        total=2,
+        connect=2,
+        read=0,
+        backoff_factor=0.2,
+        status_forcelist=(502, 503, 504),
+        allowed_methods=frozenset(["GET", "HEAD"]),
+        raise_on_status=False,
+    )
+    adapter = _DeadlineAdapter(pool_connections=pool_size, pool_maxsize=pool_size, max_retries=retry)
+    sess.mount("http://", adapter)
+    sess.mount("https://", adapter)
+    sess.headers.setdefault("User-Agent", DEFAULT_BROWSER_UA)
+    if direct:
+        sess.trust_env = False
+        sess.proxies = {}
+    elif proxy_url:
+        sess.trust_env = False
+        sess.proxies = {"http": proxy_url, "https": proxy_url}
+    else:
+        sess.trust_env = True
+    if headers:
+        sess.headers.update(dict(headers))
+    return sess
+
+
 def get_thread_session(
     *,
     proxy_url: str | None = None,
@@ -366,7 +400,19 @@ def get_thread_session(
     headers: dict[str, str] | None = None,
     pool_size: int = 16,
 ) -> requests.Session:
-    """Return a thread-local pooled requests.Session with bounded transient GET retries."""
+    """Return a thread-local pooled requests.Session with bounded transient GET retries.
+
+    Callers passing custom ``headers`` receive an isolated session so credentials like
+    ``X-API-Key`` or ``Authorization`` never persist on the shared thread-local session.
+    """
+    if headers:
+        return _build_session(
+            proxy_url=proxy_url,
+            direct=direct,
+            headers=headers,
+            pool_size=pool_size,
+        )
+
     store = getattr(_THREAD_LOCAL, "sessions", None)
     if store is None:
         store = {}
@@ -375,32 +421,13 @@ def get_thread_session(
     key = (bool(direct), proxy_url or "")
     sess = store.get(key)
     if sess is None:
-        sess = requests.Session()
-        retry = Retry(
-            total=2,
-            connect=2,
-            read=0,
-            backoff_factor=0.2,
-            status_forcelist=(502, 503, 504),
-            allowed_methods=frozenset(["GET", "HEAD"]),
-            raise_on_status=False,
+        sess = _build_session(
+            proxy_url=proxy_url,
+            direct=direct,
+            headers=None,
+            pool_size=pool_size,
         )
-        adapter = _DeadlineAdapter(pool_connections=pool_size, pool_maxsize=pool_size, max_retries=retry)
-        sess.mount("http://", adapter)
-        sess.mount("https://", adapter)
-        sess.headers.setdefault("User-Agent", DEFAULT_BROWSER_UA)
-        if direct:
-            sess.trust_env = False
-            sess.proxies = {}
-        elif proxy_url:
-            sess.trust_env = False
-            sess.proxies = {"http": proxy_url, "https": proxy_url}
-        else:
-            sess.trust_env = True
         store[key] = sess
-
-    if headers:
-        sess.headers.update(dict(headers))
     return sess
 
 

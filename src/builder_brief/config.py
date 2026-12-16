@@ -151,10 +151,10 @@ def resolve_bundled_text(subdir: str, filename: str, *, repo_root: Path | None =
         return default_candidate.read_text(encoding="utf-8")
 
     try:
-        pkg_res = resources.files("builder_brief").joinpath(safe_sub, safe_file)
+        pkg_res = resources.files("builder_brief").joinpath(safe_sub).joinpath(safe_file)
         if pkg_res.is_file():
             return pkg_res.read_text(encoding="utf-8")
-    except Exception:
+    except (ModuleNotFoundError, FileNotFoundError, NotADirectoryError, KeyError, OSError):
         pass
 
     raise FileNotFoundError(f"Bundled resource not found: {safe_sub}/{safe_file}")
