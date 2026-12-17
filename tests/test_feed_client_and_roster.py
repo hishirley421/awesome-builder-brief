@@ -660,6 +660,8 @@ class FeedClientAndRosterTests(unittest.TestCase):
         self.assertEqual([m["handle"] for m in members], ["karpathy", "swyx", "simonw"])
         self.assertEqual(session.get.call_count, 2)
         self.assertEqual(session.get.call_args_list[0].kwargs["headers"], {"X-API-Key": "test_x_api_key"})
+        self.assertEqual(session.get.call_args_list[0].kwargs["params"]["list_id"], DEFAULT_X_LIST_ID)
+        self.assertNotIn("listId", session.get.call_args_list[0].kwargs["params"])
         self.assertEqual(session.get.call_args_list[1].kwargs["params"]["cursor"], "cursor_page_2")
 
         starter = load_starter_sources()

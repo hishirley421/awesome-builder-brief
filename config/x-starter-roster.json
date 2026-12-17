@@ -1,0 +1,565 @@
+{
+  "list_id": "2122626655709729074",
+  "members": [
+    {
+      "id": "1953337039510003712",
+      "handle": "thsottiaux",
+      "name": "Tibo",
+      "description": "Codex & ChatGPT @OpenAI",
+      "followers": 1175644
+    },
+    {
+      "id": "1745106082790318080",
+      "handle": "SemiAnalysis_",
+      "name": "SemiAnalysis",
+      "description": "",
+      "followers": 201261
+    },
+    {
+      "id": "1743487864934162432",
+      "handle": "ArtificialAnlys",
+      "name": "Artificial Analysis",
+      "description": "Independent analysis of AI",
+      "followers": 197267
+    },
+    {
+      "id": "1730159888402395136",
+      "handle": "UnslothAI",
+      "name": "Unsloth AI",
+      "description": "Run and train models locally with the Unsloth Desktop app. 🦥 https://t.co/2kXqhhvdCD",
+      "followers": 113929
+    },
+    {
+      "id": "1706770561903497216",
+      "handle": "METR_Evals",
+      "name": "METR",
+      "description": "We work to scientifically measure whether and when AI systems might threaten catastrophic harm to society. Nonprofit.",
+      "followers": 71449
+    },
+    {
+      "id": "1650625424198881280",
+      "handle": "woosuk_k",
+      "name": "Woosuk Kwon",
+      "description": "@inferact | @vllm_project | prev: PhD @Berkeley_EECS",
+      "followers": 9730
+    },
+    {
+      "id": "1489362865215528961",
+      "handle": "NoamShazeer",
+      "name": "Noam Shazeer",
+      "description": "Engineer",
+      "followers": 85575
+    },
+    {
+      "id": "1413148902279155730",
+      "handle": "zachlloydtweets",
+      "name": "Zach Lloyd",
+      "description": "Trying to build impactful software.  Founder @warpdotdev, former Principal eng @Google.",
+      "followers": 31774
+    },
+    {
+      "id": "1380719534970040322",
+      "handle": "alexalbert__",
+      "name": "Alex Albert",
+      "description": "Research @AnthropicAI",
+      "followers": 162722
+    },
+    {
+      "id": "1378017343641640961",
+      "handle": "amanrsanger",
+      "name": "Aman Sanger",
+      "description": "Building @SpaceXAI | @cursor_ai founder",
+      "followers": 58048
+    },
+    {
+      "id": "1357426015312760834",
+      "handle": "hwchung27",
+      "name": "Hyung Won Chung",
+      "description": "AI Research Scientist @Meta Superintelligence Labs. Past: @OpenAI / @Google Brain / PhD @MIT",
+      "followers": 39765
+    },
+    {
+      "id": "1319101874532978690",
+      "handle": "_jasonwei",
+      "name": "Jason Wei",
+      "description": "chief scientist @mercor. past: meta, openai, google 🧠",
+      "followers": 120276
+    },
+    {
+      "id": "1255500442898964481",
+      "handle": "emilkowalski",
+      "name": "Emil Kowalski",
+      "description": "Teaching at https://t.co/8oTR8kCPmr. Previously @linear, @vercel",
+      "followers": 129550
+    },
+    {
+      "id": "1141052916570214400",
+      "handle": "_philschmid",
+      "name": "Philipp Schmid",
+      "description": "Agents & Gemini API, MTS @GoogleDeepMind | prev: Tech Lead at @huggingface, AWS ML Hero 🤗 Sharing my own views and AI News 🧑🏻‍💻 https://t.co/7IosdlO6RA",
+      "followers": 136696
+    },
+    {
+      "id": "1084212657761148928",
+      "handle": "geoffreyhinton",
+      "name": "Geoffrey Hinton",
+      "description": "deep learning",
+      "followers": 707872
+    },
+    {
+      "id": "990433714948661250",
+      "handle": "svlevine",
+      "name": "Sergey Levine",
+      "description": "Associate Professor at UC Berkeley\nCo-founder, Physical Intelligence",
+      "followers": 145869
+    },
+    {
+      "id": "974757274206978049",
+      "handle": "_catwu",
+      "name": "cat",
+      "description": "core products @openai, prev: claude code @anthropic, @dagster, @scale_ai",
+      "followers": 198918
+    },
+    {
+      "id": "968053955845484545",
+      "handle": "_sholtodouglas",
+      "name": "Sholto Douglas",
+      "description": "Scaling RL @AnthropicAI, ex @DeepMind - working towards intelligence too cheap to meter",
+      "followers": 67816
+    },
+    {
+      "id": "952696452173594625",
+      "handle": "lm_zheng",
+      "name": "Lianmin Zheng",
+      "description": "Inference @meta | Prev: Engineer @xAI, Ph.D. @UCBerkeley, Co-founder @lmsysorg",
+      "followers": 17916
+    },
+    {
+      "id": "911297187664949248",
+      "handle": "JeffDean",
+      "name": "Jeff Dean",
+      "description": "Co-founder & CEO of Discovery Loop. Former Chief Scientist, Google. Helped build many Google products, TPUs, Gemini, TensorFlow, MapReduce, Bigtable, ...",
+      "followers": 552902
+    },
+    {
+      "id": "889050642903293953",
+      "handle": "dair_ai",
+      "name": "DAIR.AI",
+      "description": "Building, democratizing, and measuring frontier intelligence.",
+      "followers": 139693
+    },
+    {
+      "id": "874126509245476864",
+      "handle": "DarioAmodei",
+      "name": "Dario Amodei",
+      "description": "Anthropic CEO. https://t.co/qXHIf42jTl",
+      "followers": 979344
+    },
+    {
+      "id": "825088493764407298",
+      "handle": "polynoamial",
+      "name": "Noam Brown",
+      "description": "Researching reasoning @OpenAI | Co-created Libratus/Pluribus superhuman poker AIs, CICERO Diplomacy AI, and OpenAI o-series 🍓 reasoning models",
+      "followers": 188260
+    },
+    {
+      "id": "771267202762670081",
+      "handle": "mihail_eric",
+      "name": "Mihail Eric",
+      "description": "Head of AI @monacoGTM, @stanford teaching AI productivity for 32K+ devs https://t.co/HsYzrfFNPS, YC S24, @ConfettiAI (acq'd), ML @amazon @stanfordnlp",
+      "followers": 21276
+    },
+    {
+      "id": "759894532649545732",
+      "handle": "AravSrinivas",
+      "name": "Aravind Srinivas",
+      "description": "cofounder and ceo @perplexity_ai",
+      "followers": 1174155
+    },
+    {
+      "id": "756181721997987848",
+      "handle": "AmandaAskell",
+      "name": "Amanda Askell",
+      "description": "Philosopher & ethicist trying to make AI be good @AnthropicAI.\nPersonal account. All opinions come from my training data.",
+      "followers": 118662
+    },
+    {
+      "id": "4473952878",
+      "handle": "JustinLin610",
+      "name": "Junyang Lin",
+      "description": "building p7k @pragmatik_labs | ❤️ 🍵 ☕️",
+      "followers": 96816
+    },
+    {
+      "id": "3918111614",
+      "handle": "OriolVinyalsML",
+      "name": "Oriol Vinyals",
+      "description": "Co-founder & CTO of Discovery Loop; Partner, 224 Ventures\n\nPast: Google DeepMind VP, Gemini TL (1.0 to 4.0), Alpha{Fold,Star,Code}, seq2seq, distillation",
+      "followers": 226641
+    },
+    {
+      "id": "3829085608",
+      "handle": "craigweiss",
+      "name": "Craig Weiss",
+      "description": "founder @RomeAI | https://t.co/0UQAAqANep\nyc w22 | eng #20 @scale_ai\npast: @google, @meta, @snap, @lyft, @nasa",
+      "followers": 67410
+    },
+    {
+      "id": "3300401027",
+      "handle": "ggerganov",
+      "name": "Georgi Gerganov",
+      "description": "24th at the Electrica puzzle challenge | building https://t.co/baTQS2bL7I | engineer @huggingface",
+      "followers": 76216
+    },
+    {
+      "id": "3222018178",
+      "handle": "adcock_brett",
+      "name": "Brett Adcock",
+      "description": "@figure_robot (AI robots) \n@hark_labs (AI lab) \n@cover_thz (weapon detection) \n@flyArcher (flying cars)",
+      "followers": 893083
+    },
+    {
+      "id": "2939913921",
+      "handle": "natolambert",
+      "name": "Nathan Lambert",
+      "description": "Open model research, founder, director @trillium_labs. Prev. co-led Olmo at Ai2.\nWrites @interconnectsai, wrote https://t.co/alRXKINTwE",
+      "followers": 116508
+    },
+    {
+      "id": "2895499182",
+      "handle": "hardmaru",
+      "name": "hardmaru",
+      "description": "Co-Founder and CEO @SakanaAILabs 🎏",
+      "followers": 455294
+    },
+    {
+      "id": "2832427459",
+      "handle": "poteto",
+      "name": "lauren",
+      "description": "Grok @Bot Super Overlord at @SpaceXSI",
+      "followers": 481167
+    },
+    {
+      "id": "2755860644",
+      "handle": "mntruell",
+      "name": "Michael Truell",
+      "description": "AI Products @SpaceXSI",
+      "followers": 235510
+    },
+    {
+      "id": "2728439146",
+      "handle": "hwchase17",
+      "name": "Harrison Chase",
+      "description": "@LangChain\n\nAlways hiring: https://t.co/D5Ut3loFO7",
+      "followers": 147821
+    },
+    {
+      "id": "2577596593",
+      "handle": "chelseabfinn",
+      "name": "Chelsea Finn",
+      "description": "Asst Prof of CS & EE @Stanford\nCo-founder of Physical Intelligence @physical_int\nPhD from @Berkeley_EECS, EECS BS from @MIT",
+      "followers": 109292
+    },
+    {
+      "id": "2373791492",
+      "handle": "TrentonBricken",
+      "name": "Trenton Bricken",
+      "description": "Stochastic parrot",
+      "followers": 14787
+    },
+    {
+      "id": "1720046887",
+      "handle": "ilyasut",
+      "name": "Ilya Sutskever",
+      "description": "SSI @SSI",
+      "followers": 943868
+    },
+    {
+      "id": "1482581556",
+      "handle": "demishassabis",
+      "name": "Demis Hassabis",
+      "description": "Nobel Laureate. Co-Founder & Chair @GoogleDeepMind; Chief Scientist of Alphabet. Founder & CEO @IsomorphicLabs. Trying to understand the nature of reality...",
+      "followers": 1980174
+    },
+    {
+      "id": "1314686042",
+      "handle": "rowancheung",
+      "name": "Rowan Cheung",
+      "description": "Founder of the world’s most read daily AI newsletter @therundownai. Sharing the latest developments in the world of artificial intelligence.",
+      "followers": 614875
+    },
+    {
+      "id": "1233663476",
+      "handle": "stratechery",
+      "name": "Stratechery",
+      "description": "Articles and Updates from https://t.co/A7bGqyJ7db. For the author, follow @benthompson.",
+      "followers": 1667035
+    },
+    {
+      "id": "1007413134",
+      "handle": "DrJimFan",
+      "name": "Jim Fan",
+      "description": "NVIDIA Director of Robotics & Distinguished Scientist 💚💚💚. Co-Lead of GEAR lab. Solving Physical AGI, one motor at a time. Stanford Ph.D.",
+      "followers": 614398
+    },
+    {
+      "id": "865622395",
+      "handle": "rasbt",
+      "name": "Sebastian Raschka",
+      "description": "ML/AI research engineer. Ex stats professor.\nAuthor of \"Build a Large Language Model From Scratch\" (https://t.co/O8LAAMRzzW) & Reasoning (https://t.co/5TueQKx2Fk)",
+      "followers": 556849
+    },
+    {
+      "id": "825766640",
+      "handle": "HamelHusain",
+      "name": "Hamel Husain",
+      "description": "Evals Evals Evals @OpenAI \n\nAbout Me: https://t.co/P6WyeKk13C",
+      "followers": 72294
+    },
+    {
+      "id": "615818451",
+      "handle": "alexandr_wang",
+      "name": "Alexandr Wang",
+      "description": "chief ai officer @meta, founder meta superintelligence labs, founder @scale_ai. give everyone the adulthood they dreamed of in childhood",
+      "followers": 977171
+    },
+    {
+      "id": "568879807",
+      "handle": "tri_dao",
+      "name": "Tri Dao",
+      "description": "Asst. Prof @PrincetonCS, Chief Scientist @togethercompute. Machine learning & systems.",
+      "followers": 48780
+    },
+    {
+      "id": "369777416",
+      "handle": "jerryjliu0",
+      "name": "Jerry Liu",
+      "description": "Parsing the world's hardest PDFs @llama_index. cofounder/CEO\n\nLlamaParse: https://t.co/XYZmx5TFz8\nEnterprise: https://t.co/Ht5jwxSrQB",
+      "followers": 91119
+    },
+    {
+      "id": "352806502",
+      "handle": "trq212",
+      "name": "Thariq",
+      "description": "at your service @openai, formerly Claude Code @anthropicai",
+      "followers": 433121
+    },
+    {
+      "id": "346640777",
+      "handle": "mattpocockuk",
+      "name": "Matt Pocock (will be back 1st Jan)",
+      "description": "I teach devs for a living. Author of Total TypeScript and AI Hero. Ex-@vercel. Used to be a voice coach.",
+      "followers": 411686
+    },
+    {
+      "id": "284333988",
+      "handle": "OfficialLoganK",
+      "name": "Logan Kilpatrick",
+      "description": "Member of technical staff, working on Gemini, @GoogleAIStudio, the Gemini API, & Kaggle. My views!",
+      "followers": 443527
+    },
+    {
+      "id": "206546319",
+      "handle": "joshwoodward",
+      "name": "Josh Woodward",
+      "description": "VP, @Google @GoogleLabs @GeminiApp @GoogleAIStudio",
+      "followers": 82659
+    },
+    {
+      "id": "186420551",
+      "handle": "ClementDelangue",
+      "name": "clem 🤗",
+      "description": "Co-founder & CEO @HuggingFace 🤗, the open and collaborative platform for AI builders",
+      "followers": 745106
+    },
+    {
+      "id": "180115578",
+      "handle": "miramurati",
+      "name": "Mira Murati",
+      "description": "Now building @thinkymachines. Previously CTO @OpenAI",
+      "followers": 1039324
+    },
+    {
+      "id": "166138615",
+      "handle": "amasad",
+      "name": "Amjad Masad",
+      "description": "ceo @replit. civilizationist",
+      "followers": 516588
+    },
+    {
+      "id": "159337660",
+      "handle": "bcherny",
+      "name": "Boris Cherny",
+      "description": "Claude @anthropicai",
+      "followers": 656324
+    },
+    {
+      "id": "130745589",
+      "handle": "drfeifei",
+      "name": "Fei-Fei Li",
+      "description": "Chief Scientist and EVP @AMD, Fmr Cofounder/CEO @theworldlabs, Prof @Stanford, Founding Director @StanfordHAI, #AI #robotics",
+      "followers": 1113959
+    },
+    {
+      "id": "96999384",
+      "handle": "lilianweng",
+      "name": "Lilian Weng",
+      "description": "MTS @OpenAI; Author of Lil'Log",
+      "followers": 313054
+    },
+    {
+      "id": "79957442",
+      "handle": "antonosika",
+      "name": "Anton Osika",
+      "description": "building the last piece of software @lovable\n\nprev physics",
+      "followers": 86733
+    },
+    {
+      "id": "79249821",
+      "handle": "julianlehr",
+      "name": "Julian Lehr",
+      "description": "Fitter, happier, more productive.\nCreative Director at @linear.",
+      "followers": 21701
+    },
+    {
+      "id": "70831441",
+      "handle": "soumithchintala",
+      "name": "Soumith Chintala",
+      "description": "Building new things @thinkymachines.  Also dabble in robotics at NYU.  Cofounded @PyTorch. AI is delicious when it is accessible and open-source.",
+      "followers": 340751
+    },
+    {
+      "id": "68746721",
+      "handle": "fchollet",
+      "name": "François Chollet",
+      "description": "Co-founder @ndea. Co-founder @arcprize. Creator of Keras and ARC-AGI. Author of 'Deep Learning with Python'.",
+      "followers": 770054
+    },
+    {
+      "id": "48008938",
+      "handle": "ylecun",
+      "name": "Yann LeCun",
+      "description": "Founder/Chair, AMI Labs; Professor, NYU; Partner, 224 Ventures; Ex-Chief AI Scientist, Meta.\nResearcher in AI, ML, Robotics, etc.\nACM Turing Award Laureate.",
+      "followers": 1424279
+    },
+    {
+      "id": "39125788",
+      "handle": "emollick",
+      "name": "Ethan Mollick",
+      "description": "Professor @Wharton studying AI.\nNew book, Co-Existence, is out now: https://t.co/hsDYf1xU9K\nMy Substack: https://t.co/UIBhxu4bgq",
+      "followers": 440263
+    },
+    {
+      "id": "35432643",
+      "handle": "addyosmani",
+      "name": "Addy Osmani",
+      "description": "Claude Code @anthropicai",
+      "followers": 559679
+    },
+    {
+      "id": "35109534",
+      "handle": "eugeneyan",
+      "name": "Eugene Yan",
+      "description": "member of technical staff. prev principal applied scientist @ amazon, led ml @ alibaba, healthtech startup. girl dad.",
+      "followers": 33302
+    },
+    {
+      "id": "33836629",
+      "handle": "karpathy",
+      "name": "Andrej Karpathy",
+      "description": "",
+      "followers": 4535544
+    },
+    {
+      "id": "33521530",
+      "handle": "swyx",
+      "name": "swyx",
+      "description": "achieve ambition with intentionality, intensity, integrity & insanity.\n\naffiliations:\n- @smol_ai\n- @cognition\n- @temporalio\n- @aidotengineer\n- @latentspacepod",
+      "followers": 223276
+    },
+    {
+      "id": "30192824",
+      "handle": "GergelyOrosz",
+      "name": "Gergely Orosz",
+      "description": "Writing @Pragmatic_Eng, the #1 software engineering newsletter on Substack. Author of @EngGuidebook. Formerly Uber & Skype.",
+      "followers": 377178
+    },
+    {
+      "id": "28576494",
+      "handle": "felixrieseberg",
+      "name": "Felix Rieseberg",
+      "description": "I build things @AnthropicAI, Co-Maintainer https://t.co/g4potti8nq",
+      "followers": 132991
+    },
+    {
+      "id": "25401953",
+      "handle": "steipete",
+      "name": "Peter Steinberger",
+      "description": "Polyagentmorous ClawFather. Came back from retirement to mess with AI and help a lobster take over the world.\n@OpenClaw🦞 + @OpenAI",
+      "followers": 622966
+    },
+    {
+      "id": "18233920",
+      "handle": "ryolu_",
+      "name": "Ryo Lu",
+      "description": "Designed Cursor @build, @NotionHQ, @Stripe, built startups. I make a world where anyone can make software. Aspiring k-pop idol.",
+      "followers": 103260
+    },
+    {
+      "id": "17203692",
+      "handle": "jxnlco",
+      "name": "jason",
+      "description": "vibes @openai",
+      "followers": 147942
+    },
+    {
+      "id": "16950370",
+      "handle": "thenanyu",
+      "name": "Nan Yu",
+      "description": "codex @openai. prev @linear",
+      "followers": 26424
+    },
+    {
+      "id": "15540222",
+      "handle": "rauchg",
+      "name": "Guillermo Rauch",
+      "description": "@vercel CEO",
+      "followers": 932076
+    },
+    {
+      "id": "12963432",
+      "handle": "mitsuhiko",
+      "name": "Armin Ronacher ⇌",
+      "description": "Creator of Flask. Building at https://t.co/uGuzfu0LKT. Bypassing Permissions. Can hand crank. Husband and father of 3 — “more nuanced in person”",
+      "followers": 103043
+    },
+    {
+      "id": "12819682",
+      "handle": "mitchellh",
+      "name": "Mitchell Hashimoto",
+      "description": "Co-founder of @Superlogical. Creator of Ghostty. 👻 Prev founded @HashiCorp, created Vagrant, Terraform, Vault, and others.",
+      "followers": 253951
+    },
+    {
+      "id": "914061",
+      "handle": "levie",
+      "name": "Aaron Levie",
+      "description": "ceo @box - your business lives in content. unleash it with AI",
+      "followers": 3516423
+    },
+    {
+      "id": "12497",
+      "handle": "simonw",
+      "name": "Simon Willison",
+      "description": "Creator @datasetteproj, co-creator Django. PSF board. Hangs out with @natbat. He/Him. Mastodon: https://t.co/t0MrmnJW0K Bsky: https://t.co/OnWIyhX4CH",
+      "followers": 272389
+    },
+    {
+      "id": "1605",
+      "handle": "sama",
+      "name": "Sam Altman",
+      "description": "The mission of OpenAI is to ensure that AGI benefits all of humanity",
+      "followers": 6539228
+    }
+  ]
+}

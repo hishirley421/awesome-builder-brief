@@ -72,7 +72,7 @@ def fetch_x_list_members(list_id: str, api_key: str, *, max_pages: int = 50) -> 
     cursor = ""
 
     for _ in range(max(1, int(max_pages))):
-        params: dict[str, str] = {"listId": parsed_list_id}
+        params: dict[str, str] = {"list_id": parsed_list_id}
         if cursor:
             params["cursor"] = cursor
 

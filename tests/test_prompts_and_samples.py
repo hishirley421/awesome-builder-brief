@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 import sys
 import tempfile
@@ -124,7 +125,13 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
         channels = list(starter["youtube_channels"])
         self.assertEqual(len(channels), 16)
 
-        expected_x_block = render_x_roster_markdown([], list_id).strip()
+        roster_file = REPO_ROOT / "config" / "x-starter-roster.json"
+        x_members = []
+        if roster_file.is_file():
+            loaded_roster = json.loads(roster_file.read_text(encoding="utf-8"))
+            if isinstance(loaded_roster, dict) and isinstance(loaded_roster.get("members"), list):
+                x_members = loaded_roster["members"]
+        expected_x_block = render_x_roster_markdown(x_members, list_id).strip()
         expected_yt_block = render_youtube_roster_markdown(channels).strip()
 
         en_readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
