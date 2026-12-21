@@ -57,20 +57,22 @@ _TWITTERAPI_RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 _X_ARTICLE_ID_RE = re.compile(r"/i/article/(\d+)", re.IGNORECASE)
 __all__ = ["TWITTERAPI_IO_BASE"]
 
-DEFAULT_LIST_SCAN_LIMIT = 300
+DEFAULT_LIST_SCAN_LIMIT = 500
 WEEKLY_LIST_SCAN_LIMIT = 1500
 WEEKLY_WINDOW_THRESHOLD_H = 72
 DEFAULT_PER_ACCOUNT_CAP = 2
 DEFAULT_CROSS_AUTHOR_TARGET_CAP = 2
 DEFAULT_MAX_CONTEXT_TWEETS = 40
-DEFAULT_ARTICLE_MAX_CHARS = 30000
+DEFAULT_ARTICLE_MAX_CHARS = 50000
 DEFAULT_ARTICLE_FETCH_LIMIT = 12
-DEFAULT_EXT_BLOG_MAX_CHARS = 4000
-DEFAULT_EXT_BLOG_FETCH_LIMIT = 8
-DEFAULT_SELF_THREAD_MAX_TWEETS = 10
-DEFAULT_THREAD_FETCH_LIMIT = 6
-DEFAULT_REPLY_FETCH_LIMIT = 12
+DEFAULT_EXT_BLOG_MAX_CHARS = 6000
+DEFAULT_EXT_BLOG_FETCH_LIMIT = 10
+DEFAULT_SELF_THREAD_MAX_TWEETS = 15
+DEFAULT_THREAD_FETCH_LIMIT = 12
+DEFAULT_REPLY_FETCH_LIMIT = 16
 DEFAULT_REPLY_MIN_REPLIES = 5
+DEFAULT_MAX_REPLIES_PER_POST = 5
+DEFAULT_REPLY_TEXT_MAX_CHARS = 800
 MAX_AUTHOR_SELF_REPLIES = 1
 
 SENT_URLS_KEEP_DAYS = 7
@@ -632,7 +634,7 @@ def _fetch_author_self_thread(
 def _select_top_replies(
     candidates: list[dict[str, Any]],
     *,
-    max_replies: int = 4,
+    max_replies: int = DEFAULT_MAX_REPLIES_PER_POST,
     max_author_replies: int = MAX_AUTHOR_SELF_REPLIES,
 ) -> list[dict[str, Any]]:
     """Select top replies while strictly capping author self-replies at `max_author_replies`."""
@@ -649,7 +651,7 @@ def _filter_and_score_replies(
     tweet_id: str,
     root_handle: str,
     *,
-    max_replies: int = 4,
+    max_replies: int = DEFAULT_MAX_REPLIES_PER_POST,
     conversation_id: str | None = None,
     exclude_ids: set[str] | None = None,
     apply_cap: bool = True,
@@ -699,7 +701,7 @@ def _filter_and_score_replies(
                 "likes": likes,
                 "replies": reps,
                 "is_author": is_author_self,
-                "text": body_no_mentions.replace("\n", " ")[:400],
+                "text": body_no_mentions.replace("\n", " ")[:DEFAULT_REPLY_TEXT_MAX_CHARS],
                 "url": f"https://x.com/{handle}/status/{rid}",
                 "_score": r_score,
             }
@@ -716,7 +718,7 @@ def _fetch_tweet_top_replies(
     api_key: str,
     *,
     provider: str = "twitterapi_io",
-    max_replies: int = 4,
+    max_replies: int = DEFAULT_MAX_REPLIES_PER_POST,
     conversation_id: str | None = None,
     exclude_ids: set[str] | None = None,
     apply_cap: bool = True,
@@ -726,6 +728,7 @@ def _fetch_tweet_top_replies(
         raw_replies = fetch_socialdata_comments(
             str(tweet_id),
             api_key,
+            conversation_id=str(conversation_id or tweet_id),
             session_getter=lambda: get_thread_session(),
         )
     elif provider == "x_api_v2":
@@ -980,7 +983,7 @@ def _hydrate_note_tweets(
     """Hydrate truncated Note Tweets for twitterapi.io (batch) or socialdata (per-ID); skipped on x_api_v2."""
     if provider == "x_api_v2":
         return 0
-    hydrate_rows = [r for r in rows if r.get("_needs_hydrate")][:20]
+    hydrate_rows = [r for r in rows if r.get("_needs_hydrate")][:30]
     if not hydrate_rows:
         return 0
     if provider == "socialdata":
@@ -1093,6 +1096,8 @@ def _enrich_rows_concurrently(
         return 0, 0
 
     twitter_sem = threading.Semaphore(4 if provider == "socialdata" else 5)
+    reply_pace_lock = threading.Lock()
+    reply_last_ts = [0.0]
     core_tasks: list[tuple[str, dict[str, Any], str]] = (
         [("article", r, "") for r in article_rows]
         + [("thread", r, "") for r in thread_candidates]
@@ -1136,6 +1141,13 @@ def _enrich_rows_concurrently(
                     seed_chain_ids=seed_ids,
                 )
         if kind == "replies":
+            if provider == "socialdata":
+                with reply_pace_lock:
+                    now_m = time.monotonic()
+                    wait_s = 0.35 - (now_m - reply_last_ts[0])
+                    if wait_s > 0:
+                        time.sleep(wait_s)
+                    reply_last_ts[0] = time.monotonic()
             with twitter_sem:
                 return _fetch_tweet_top_replies(
                     str(row_obj["id"]),
@@ -1163,7 +1175,7 @@ def _enrich_rows_concurrently(
             _run_task,
             core_tasks,
             max_workers=8,
-            total_timeout=35.0,
+            total_timeout=45.0,
             default=None,
             on_error=_on_err,
         )
@@ -1199,14 +1211,15 @@ def _enrich_rows_concurrently(
                     row_obj["ext_articles"].append({"url": ext_u, "text": txt})
                     enriched_blogs += 1
 
-    # Stage 2: best-effort community replies, filtered against stitched self-thread IDs.
+    # Stage 2: best-effort community replies, gently paced on SocialData and filtered
+    # against stitched self-thread IDs.
     enriched_replies = 0
     if reply_tasks:
         reply_results = parallel_map(
             _run_task,
             reply_tasks,
-            max_workers=4,
-            total_timeout=35.0,
+            max_workers=2 if provider == "socialdata" else 4,
+            total_timeout=75.0,
             default=None,
             on_error=_on_err,
         )
@@ -1221,7 +1234,11 @@ def _enrich_rows_concurrently(
                 if str(rep.get("id") or "") not in thread_ids
                 and url_key(str(rep.get("url") or "")) not in thread_urls
             ]
-            selected = _select_top_replies(filtered, max_replies=4, max_author_replies=MAX_AUTHOR_SELF_REPLIES)
+            selected = _select_top_replies(
+                filtered,
+                max_replies=DEFAULT_MAX_REPLIES_PER_POST,
+                max_author_replies=MAX_AUTHOR_SELF_REPLIES,
+            )
             if selected:
                 row_obj["top_replies"] = selected
                 enriched_replies += 1

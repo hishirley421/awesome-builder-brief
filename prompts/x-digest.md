@@ -18,8 +18,9 @@ Upstream `prepare-x` already scores candidates by HN-style discussion heat, hydr
    - Frontier AI architecture, eval, benchmark, inference, or policy debates with substantive technical disagreement.
    - Firsthand builder launches, agent engineering patterns, postmortems, or production benchmarks.
    - Complete X Articles and independent engineering blog posts.
-4. **Filter out low-signal noise**: skip one-line slogans, memes, personal lifestyle posts, cheerleading quote-tweets, and `[ICYMI / Repeat External URL]` items unless they add a materially new release, benchmark, or technical counterargument.
-5. **Avoid repeating recent digests**: check `RECENT_SELF_HEADLINES` (past 5 days) in the input context. Skip repeats; if a story evolved materially, lead directly with what changed instead of re-explaining old background.
+4. **Single-event coherence (no Franken-stitching)**: never glue multiple independent posts, launches, or fundraises from different authors into one main item just because they share a broad theme (e.g., "evals" or "agents"). Merge multiple authors into a single slot **only** when they explicitly quote, reply to, or debate the exact same concrete release, policy, or incident; give independent launches/benchmarks their own main slot or a separate `## Quick Radar` bullet.
+5. **Filter out low-signal noise**: skip one-line slogans, memes, personal lifestyle posts, cheerleading quote-tweets, and `[ICYMI / Repeat External URL]` items unless they add a materially new release, benchmark, or technical counterargument.
+6. **Avoid repeating recent digests**: check `RECENT_SELF_HEADLINES` (past 5 days) in the input context. Skip repeats; if a story evolved materially, lead directly with what changed instead of re-explaining old background.
 
 ## 3. Output Template & Item Rules
 

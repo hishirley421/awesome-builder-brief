@@ -404,7 +404,7 @@ class WorkflowsAndSkillTests(unittest.TestCase):
             merged_env.update(s.get("env") or {})
         self.assertEqual(merged_env.get("SOCIALDATA_API_KEY"), "${{ secrets.SOCIALDATA_API_KEY }}")
         self.assertEqual(merged_env.get("X_BEARER_TOKEN"), "${{ secrets.X_BEARER_TOKEN }}")
-        self.assertEqual(merged_env.get("TWITTERAPI_IO_KEY"), "${{ secrets.TWITTERAPI_IO_KEY }}")
+        self.assertNotIn("TWITTERAPI_IO_KEY", merged_env)
         self.assertEqual(merged_env.get("X_API_PROVIDER"), "${{ vars.X_API_PROVIDER }}")
         self.assertEqual(merged_env.get("YOUTUBE_DATA_API_KEY"), "${{ secrets.YOUTUBE_DATA_API_KEY }}")
 

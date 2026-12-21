@@ -617,7 +617,7 @@ class XPipelineTests(unittest.TestCase):
                 str(10000 + i),
                 f"builder_{i % 50}",
                 f"Detailed technical benchmark #{i} measuring compiler scheduling throughput on GPUs.",
-                created_at=(now_dt - timedelta(hours=i // 20 + 1)).isoformat(),
+                created_at=(now_dt - timedelta(minutes=i * 2 + 1)).isoformat(),
                 likes=50 + (i % 100),
                 replies=5,
             )
@@ -649,8 +649,8 @@ class XPipelineTests(unittest.TestCase):
                 enrich_details=False,
                 now=now_dt,
             )
-        self.assertEqual(stats_24["list_scan_limit"], 300)
-        self.assertEqual(stats_24["scanned"], 300)
+        self.assertEqual(stats_24["list_scan_limit"], 500)
+        self.assertEqual(stats_24["scanned"], 500)
 
         fake_sess_168 = MagicMock()
         fake_sess_168.get.side_effect = _make_fake_get()
@@ -1326,13 +1326,18 @@ Community benchmarks showed mixed gains at batch size 64.
             if url.endswith("/comments"):
                 call_order.append("comments")
                 return _make_response(500, {"status": "error", "message": "temporary upstream failure"})
+            if url.endswith("/twitter/search"):
+                call_order.append("search_fallback")
+                return _make_response(500, {"status": "error", "message": "temporary upstream failure"})
             raise AssertionError(f"Unexpected URL: {url}")
 
         fake_sess = MagicMock()
         fake_sess.get.side_effect = _fake_get
         with patch("builder_brief.x_fetcher.get_thread_session", return_value=fake_sess), patch(
             "builder_brief.x_providers.time.sleep", return_value=None
-        ), patch("builder_brief.x_fetcher.fetch_public_article_text", return_value=""):
+        ), patch("builder_brief.x_fetcher.time.sleep", return_value=None), patch(
+            "builder_brief.x_fetcher.fetch_public_article_text", return_value=""
+        ):
             rows, stats = fetch_x_list(
                 "2122626655709729074",
                 sd_key,
@@ -1346,10 +1351,96 @@ Community benchmarks showed mixed gains at batch size 64.
         by_id = {r["id"]: r for r in rows}
         self.assertIn("Concrete ablations", by_id["7001"]["article_text"])
         self.assertEqual([p["id"] for p in by_id["7002"]["thread_parts"]], ["7003"])
-        # Stage 1 (article + thread) must complete strictly before Stage 2 (comments)
+        # Stage 1 (article + thread) must complete strictly before Stage 2 (comments + search fallback)
         first_comment_idx = call_order.index("comments")
         self.assertLess(call_order.index("article"), first_comment_idx)
         self.assertLess(call_order.index("thread"), first_comment_idx)
+        self.assertIn("search_fallback", call_order)
+
+    def test_socialdata_comments_fallback_to_conversation_search_and_long_quote_and_reply(self) -> None:
+        from builder_brief.x_content import extract_quoted_tweet_info
+        from builder_brief.x_fetcher import fetch_x_list
+
+        now_dt = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
+        sd_key = "sd_search_fallback_key_888"
+        long_quote = "Detailed policy statement " * 45  # > 1000 chars (would be clipped at old 600 cap)
+        long_reply = "Empirical benchmark breakdown with latency traces " * 14  # > 600 chars (would be clipped at old 400 cap)
+        self.assertGreater(len(long_quote), 1000)
+        self.assertGreater(len(long_reply), 600)
+
+        q_info = extract_quoted_tweet_info(
+            {
+                "quoted_status": {
+                    "id_str": "555",
+                    "full_text": long_quote,
+                    "user": {"screen_name": "author_q", "name": "Author Q"},
+                }
+            }
+        )
+        assert q_info is not None
+        self.assertGreater(len(q_info["text"]), 900)
+
+        sd_page = {
+            "tweets": [
+                {
+                    "id_str": "7101",
+                    "tweet_created_at": "2026-12-21T10:00:00.000000Z",
+                    "full_text": "Sharing our disaggregated serving measurements from production.",
+                    "user": {"id_str": "11", "screen_name": "infra_eng", "name": "Infra Eng"},
+                    "favorite_count": 400,
+                    "reply_count": 15,
+                    "retweet_count": 30,
+                    "conversation_id_str": "7101",
+                }
+            ],
+            "next_cursor": "",
+        }
+        seen_search_params: list[dict] = []
+
+        def _fake_get(url: str, *, params=None, headers=None, timeout=None, **_kwargs):
+            if url.endswith("/twitter/list/2122626655709729074/tweets"):
+                return _make_response(200, sd_page)
+            if url.endswith("/twitter/tweets/7101/comments"):
+                return _make_response(500, {"status": "error", "message": "temporary upstream failure"})
+            if url.endswith("/twitter/search"):
+                seen_search_params.append(dict(params or {}))
+                return _make_response(
+                    200,
+                    {
+                        "tweets": [
+                            {
+                                "id_str": "7199",
+                                "tweet_created_at": "2026-12-21T10:05:00.000000Z",
+                                "full_text": f"@infra_eng {long_reply}",
+                                "user": {"id_str": "12", "screen_name": "reviewer", "name": "Reviewer"},
+                                "favorite_count": 88,
+                                "reply_count": 4,
+                                "conversation_id_str": "7101",
+                                "in_reply_to_status_id_str": "7101",
+                                "in_reply_to_screen_name": "infra_eng",
+                            }
+                        ]
+                    },
+                )
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        fake_sess = MagicMock()
+        fake_sess.get.side_effect = _fake_get
+        with patch("builder_brief.x_fetcher.get_thread_session", return_value=fake_sess), patch(
+            "builder_brief.x_providers.time.sleep", return_value=None
+        ), patch("builder_brief.x_fetcher.time.sleep", return_value=None):
+            rows, stats = fetch_x_list(
+                "2122626655709729074",
+                sd_key,
+                provider="socialdata",
+                now=now_dt,
+            )
+
+        self.assertEqual(stats["enriched_replies"], 1)
+        self.assertEqual(seen_search_params[0]["query"], "conversation_id:7101")
+        self.assertEqual(seen_search_params[0]["type"], "Top")
+        rep_text = rows[0]["top_replies"][0]["text"]
+        self.assertGreater(len(rep_text), 500)
 
 
 if __name__ == "__main__":

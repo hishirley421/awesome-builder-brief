@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import random
 import sys
 import time
 from typing import Any, Callable, Mapping
@@ -145,6 +146,19 @@ def _get_session(session_getter: Callable[[], requests.Session] | None) -> reque
     return get_thread_session()
 
 
+def _compute_retry_delay(attempt: int, retry_after: str | None = None) -> float:
+    """Compute jittered exponential backoff delay, honoring numeric Retry-After headers."""
+    if retry_after:
+        try:
+            ra = float(retry_after.strip())
+            if ra > 0:
+                return min(ra, 15.0)
+        except (TypeError, ValueError):
+            pass
+    base = float(min(2 * (2 ** (attempt - 1)), 12))
+    return round(base * (0.75 + random.uniform(0.0, 0.5)), 2)
+
+
 def _provider_get(
     url: str,
     *,
@@ -156,7 +170,7 @@ def _provider_get(
     max_attempts: int = 4,
     session_getter: Callable[[], requests.Session] | None = None,
 ) -> requests.Response:
-    """Execute bounded retry GET using per-request auth headers (never mutating shared session)."""
+    """Execute bounded jittered-retry GET using per-request auth headers (never mutating shared session)."""
     label = provider_backend_label(provider)
     last_exc: Exception | None = None
     for attempt in range(1, max_attempts + 1):
@@ -168,9 +182,10 @@ def _provider_get(
                 timeout=timeout,
             )
             if resp.status_code in _RETRY_STATUSES and attempt < max_attempts:
-                delay = 2 * (2 ** (attempt - 1))
+                ra_hdr = resp.headers.get("Retry-After") if hasattr(resp, "headers") and isinstance(resp.headers, Mapping) else None
+                delay = _compute_retry_delay(attempt, ra_hdr)
                 print(
-                    f"[WARN] {label} HTTP {resp.status_code} (attempt {attempt}/{max_attempts}); retrying in {delay}s",
+                    f"[WARN] {label} HTTP {resp.status_code} (attempt {attempt}/{max_attempts}); retrying in {delay:.2f}s",
                     file=sys.stderr,
                 )
                 time.sleep(delay)
@@ -179,10 +194,10 @@ def _provider_get(
         except requests.RequestException as exc:
             last_exc = exc
             if attempt < max_attempts:
-                delay = 2 * (2 ** (attempt - 1))
+                delay = _compute_retry_delay(attempt)
                 print(
                     f"[WARN] {label} network error (attempt {attempt}/{max_attempts}): "
-                    f"{redact_secret_values(str(exc), api_key)}; retrying in {delay}s",
+                    f"{redact_secret_values(str(exc), api_key)}; retrying in {delay:.2f}s",
                     file=sys.stderr,
                 )
                 time.sleep(delay)
@@ -480,9 +495,12 @@ def fetch_socialdata_article(
         data_v2 = resp_v2.json()
         if isinstance(data_v2, dict):
             inner = data_v2.get("article") if isinstance(data_v2.get("article"), dict) else data_v2.get("data")
-            cand = inner if isinstance(inner, dict) else data_v2
+            cand = dict(inner) if isinstance(inner, dict) else dict(data_v2)
+            for top_key in ("title", "markdown", "plain_text", "plainText", "body"):
+                if data_v2.get(top_key) and not cand.get(top_key):
+                    cand[top_key] = data_v2[top_key]
             norm = _normalize_article_dict(cand)
-            if norm.get("markdown") or norm.get("content_state") or norm.get("contents") or norm.get("body"):
+            if norm.get("markdown") or norm.get("plain_text") or norm.get("content_state") or norm.get("contents") or norm.get("body"):
                 return norm
 
     resp_v1 = _provider_get(
@@ -532,22 +550,42 @@ def fetch_socialdata_comments(
     tweet_id: str,
     api_key: str,
     *,
+    conversation_id: str | None = None,
     session_getter: Callable[[], requests.Session] | None = None,
 ) -> list[dict[str, Any]]:
-    """Fetch reply comments via SocialData."""
+    """Fetch reply comments via SocialData, falling back to conversation_id search on upstream 5xx."""
+    headers = _socialdata_headers(api_key)
     resp = _provider_get(
         f"{SOCIALDATA_BASE}/twitter/tweets/{tweet_id}/comments",
         provider="socialdata",
-        headers=_socialdata_headers(api_key),
+        headers=headers,
         api_key=api_key,
         timeout=18,
-        max_attempts=2,
+        max_attempts=3,
         session_getter=session_getter,
     )
-    if resp.status_code >= 400:
-        return []
-    raw_items = _extract_tweet_list(resp.json(), "tweets", "comments", "replies", "data")
-    return [normalize_socialdata_tweet(item) for item in raw_items]
+    if resp.status_code == 200:
+        raw_items = _extract_tweet_list(resp.json(), "tweets", "comments", "replies", "data")
+        return [normalize_socialdata_tweet(item) for item in raw_items]
+
+    # Secondary route: X SearchTimeline backend often stays healthy when TweetDetail /comments hits 500.
+    if resp.status_code >= 500 or resp.status_code == 404:
+        conv_target = str(conversation_id or tweet_id).strip()
+        if conv_target:
+            search_resp = _provider_get(
+                f"{SOCIALDATA_BASE}/twitter/search",
+                provider="socialdata",
+                headers=headers,
+                api_key=api_key,
+                params={"query": f"conversation_id:{conv_target}", "type": "Top"},
+                timeout=18,
+                max_attempts=2,
+                session_getter=session_getter,
+            )
+            if search_resp.status_code == 200:
+                raw_items = _extract_tweet_list(search_resp.json(), "tweets", "data")
+                return [normalize_socialdata_tweet(item) for item in raw_items]
+    return []
 
 
 def normalize_x_v2_tweets(payload: dict[str, Any]) -> list[dict[str, Any]]:

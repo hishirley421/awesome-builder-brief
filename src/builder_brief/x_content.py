@@ -297,7 +297,7 @@ def extract_quoted_tweet_info(tweet_obj: dict[str, Any]) -> dict[str, str] | Non
             strip_x_article=has_x_article(qt),
         )
         .replace("\n", " ")
-        .strip()[:600]
+        .strip()[:1600]
     )
     if not q_text and not q_url:
         return None
