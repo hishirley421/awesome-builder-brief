@@ -1263,6 +1263,94 @@ Community benchmarks showed mixed gains at batch size 64.
         self.assertIn("SOCIALDATA_API_KEY", msg)
         self.assertIn("X_BEARER_TOKEN", msg)
 
+    def test_socialdata_reply_failures_never_starve_articles_or_threads(self) -> None:
+        from builder_brief.x_fetcher import fetch_x_list
+
+        now_dt = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
+        sd_key = "sd_stage_isolation_key_999"
+        art_md = "# Top AI Papers\n\n" + ("Concrete ablations and kernel throughput metrics. " * 25)
+        call_order: list[str] = []
+
+        sd_page = {
+            "tweets": [
+                {
+                    "id_str": "7001",
+                    "tweet_created_at": "2026-12-21T10:00:00.000000Z",
+                    "full_text": "Weekly X Article roundup https://t.co/art7001",
+                    "user": {"id_str": "1", "screen_name": "dair_ai", "name": "DAIR.AI"},
+                    "favorite_count": 600,
+                    "reply_count": 20,
+                    "retweet_count": 100,
+                    "conversation_id_str": "7001",
+                    "entities": {"urls": [{"url": "https://t.co/art7001", "expanded_url": "https://x.com/i/article/700100"}]},
+                    "article": {"id": "700100", "title": "Top AI Papers", "preview_text": "Preview only."},
+                },
+                {
+                    "id_str": "7002",
+                    "tweet_created_at": "2026-12-21T09:00:00.000000Z",
+                    "full_text": "1/ Production thread on inference scheduling 🧵",
+                    "user": {"id_str": "2", "screen_name": "semianalysis", "name": "SemiAnalysis"},
+                    "favorite_count": 500,
+                    "reply_count": 15,
+                    "retweet_count": 60,
+                    "conversation_id_str": "7002",
+                },
+            ],
+            "next_cursor": "",
+        }
+
+        def _fake_get(url: str, *, params=None, headers=None, timeout=None, **_kwargs):
+            if url.endswith("/twitter/list/2122626655709729074/tweets"):
+                return _make_response(200, sd_page)
+            if url.endswith("/v2/twitter/article/7001"):
+                call_order.append("article")
+                return _make_response(200, {"title": "Top AI Papers", "markdown": art_md})
+            if url.endswith("/twitter/thread/7002"):
+                call_order.append("thread")
+                return _make_response(
+                    200,
+                    {
+                        "tweets": [
+                            {
+                                "id_str": "7003",
+                                "tweet_created_at": "2026-12-21T09:02:00.000000Z",
+                                "full_text": "2/ Second part with disaggregated prefill numbers.",
+                                "user": {"id_str": "2", "screen_name": "semianalysis", "name": "SemiAnalysis"},
+                                "conversation_id_str": "7002",
+                                "in_reply_to_status_id_str": "7002",
+                                "in_reply_to_screen_name": "semianalysis",
+                            }
+                        ]
+                    },
+                )
+            if url.endswith("/comments"):
+                call_order.append("comments")
+                return _make_response(500, {"status": "error", "message": "temporary upstream failure"})
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        fake_sess = MagicMock()
+        fake_sess.get.side_effect = _fake_get
+        with patch("builder_brief.x_fetcher.get_thread_session", return_value=fake_sess), patch(
+            "builder_brief.x_providers.time.sleep", return_value=None
+        ), patch("builder_brief.x_fetcher.fetch_public_article_text", return_value=""):
+            rows, stats = fetch_x_list(
+                "2122626655709729074",
+                sd_key,
+                provider="socialdata",
+                now=now_dt,
+            )
+
+        self.assertEqual(stats["enriched_articles"], 1)
+        self.assertEqual(stats["enriched_threads"], 1)
+        self.assertEqual(stats["enriched_replies"], 0)
+        by_id = {r["id"]: r for r in rows}
+        self.assertIn("Concrete ablations", by_id["7001"]["article_text"])
+        self.assertEqual([p["id"] for p in by_id["7002"]["thread_parts"]], ["7003"])
+        # Stage 1 (article + thread) must complete strictly before Stage 2 (comments)
+        first_comment_idx = call_order.index("comments")
+        self.assertLess(call_order.index("article"), first_comment_idx)
+        self.assertLess(call_order.index("thread"), first_comment_idx)
+
 
 if __name__ == "__main__":
     unittest.main()

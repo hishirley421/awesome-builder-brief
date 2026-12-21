@@ -1092,13 +1092,15 @@ def _enrich_rows_concurrently(
     if not (article_rows or thread_candidates or reply_candidates or ext_tasks):
         return 0, 0
 
-    twitter_sem = threading.Semaphore(2 if provider == "socialdata" else 5)
-    tasks: list[tuple[str, dict[str, Any], str]] = (
+    twitter_sem = threading.Semaphore(4 if provider == "socialdata" else 5)
+    core_tasks: list[tuple[str, dict[str, Any], str]] = (
         [("article", r, "") for r in article_rows]
         + [("thread", r, "") for r in thread_candidates]
-        + [("replies", r, "") for r in reply_candidates]
         + [("ext", r, u) for r, u in ext_tasks]
     )
+    reply_tasks: list[tuple[str, dict[str, Any], str]] = [
+        ("replies", r, "") for r in reply_candidates
+    ]
 
     def _run_task(task: tuple[str, dict[str, Any], str]) -> Any:
         kind, row_obj, ext_u = task
@@ -1153,66 +1155,76 @@ def _enrich_rows_concurrently(
                 file=sys.stderr,
             )
 
-    results = parallel_map(
-        _run_task,
-        tasks,
-        max_workers=8,
-        total_timeout=50.0,
-        default=None,
-        on_error=_on_err,
-    )
-
+    # Stage 1: prioritize X Articles, author self-threads, and external blogs so
+    # slow/failing upstream reply endpoints can never starve core content.
     enriched_blogs = 0
-    pending_replies: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
-    for (kind, row_obj, ext_u), res in zip(tasks, results):
-        if not res:
-            continue
-        if kind == "article":
-            a_title, full_art = res
-            if full_art:
-                best_art = (
-                    full_art
-                    if len(full_art) >= len(str(row_obj.get("article_text") or ""))
-                    else str(row_obj["article_text"])
+    if core_tasks:
+        core_results = parallel_map(
+            _run_task,
+            core_tasks,
+            max_workers=8,
+            total_timeout=35.0,
+            default=None,
+            on_error=_on_err,
+        )
+        for (kind, row_obj, ext_u), res in zip(core_tasks, core_results):
+            if not res:
+                continue
+            if kind == "article":
+                a_title, full_art = res
+                if full_art:
+                    best_art = (
+                        full_art
+                        if len(full_art) >= len(str(row_obj.get("article_text") or ""))
+                        else str(row_obj["article_text"])
+                    )
+                    clipped, total_c, is_trunc = _clip_article_text(best_art, limit=article_max_chars)
+                    row_obj["article_text"] = clipped
+                    row_obj["article_total_chars"] = total_c
+                    row_obj["article_truncated"] = is_trunc
+                    if a_title and not row_obj.get("article_title"):
+                        row_obj["article_title"] = a_title
+            elif kind == "thread":
+                row_obj["thread_parts"] = _merge_thread_parts(
+                    row_obj.get("thread_parts") or [],
+                    res,
+                    root_id=str(row_obj["id"]),
+                    max_parts=self_thread_max_tweets,
                 )
-                clipped, total_c, is_trunc = _clip_article_text(best_art, limit=article_max_chars)
-                row_obj["article_text"] = clipped
-                row_obj["article_total_chars"] = total_c
-                row_obj["article_truncated"] = is_trunc
-                if a_title and not row_obj.get("article_title"):
-                    row_obj["article_title"] = a_title
-        elif kind == "thread":
-            row_obj["thread_parts"] = _merge_thread_parts(
-                row_obj.get("thread_parts") or [],
-                res,
-                root_id=str(row_obj["id"]),
-                max_parts=self_thread_max_tweets,
-            )
-            for part in row_obj["thread_parts"]:
-                _merge_row_ext_urls(row_obj, part.get("ext_urls") or [])
-        elif kind == "replies":
-            pending_replies.append((row_obj, res))
-        else:
-            txt = str(res).strip()
-            if txt:
-                row_obj["ext_articles"].append({"url": ext_u, "text": txt})
-                enriched_blogs += 1
+                for part in row_obj["thread_parts"]:
+                    _merge_row_ext_urls(row_obj, part.get("ext_urls") or [])
+            else:
+                txt = str(res).strip()
+                if txt:
+                    row_obj["ext_articles"].append({"url": ext_u, "text": txt})
+                    enriched_blogs += 1
 
-    # Filter replies after self-threads merge so stitched thread tweet IDs never leak into top_replies.
+    # Stage 2: best-effort community replies, filtered against stitched self-thread IDs.
     enriched_replies = 0
-    for row_obj, reps in pending_replies:
-        thread_ids = {str(p.get("id") or "") for p in (row_obj.get("thread_parts") or []) if p.get("id")}
-        thread_urls = {url_key(str(p.get("url") or "")) for p in (row_obj.get("thread_parts") or []) if p.get("url")}
-        filtered = [
-            rep
-            for rep in reps
-            if str(rep.get("id") or "") not in thread_ids
-            and url_key(str(rep.get("url") or "")) not in thread_urls
-        ]
-        selected = _select_top_replies(filtered, max_replies=4, max_author_replies=MAX_AUTHOR_SELF_REPLIES)
-        if selected:
-            row_obj["top_replies"] = selected
-            enriched_replies += 1
+    if reply_tasks:
+        reply_results = parallel_map(
+            _run_task,
+            reply_tasks,
+            max_workers=4,
+            total_timeout=35.0,
+            default=None,
+            on_error=_on_err,
+        )
+        for (_kind, row_obj, _ext_u), reps in zip(reply_tasks, reply_results):
+            if not reps:
+                continue
+            thread_ids = {str(p.get("id") or "") for p in (row_obj.get("thread_parts") or []) if p.get("id")}
+            thread_urls = {url_key(str(p.get("url") or "")) for p in (row_obj.get("thread_parts") or []) if p.get("url")}
+            filtered = [
+                rep
+                for rep in reps
+                if str(rep.get("id") or "") not in thread_ids
+                and url_key(str(rep.get("url") or "")) not in thread_urls
+            ]
+            selected = _select_top_replies(filtered, max_replies=4, max_author_replies=MAX_AUTHOR_SELF_REPLIES)
+            if selected:
+                row_obj["top_replies"] = selected
+                enriched_replies += 1
 
     return enriched_blogs, enriched_replies
 

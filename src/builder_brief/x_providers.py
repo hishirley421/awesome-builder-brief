@@ -540,8 +540,8 @@ def fetch_socialdata_comments(
         provider="socialdata",
         headers=_socialdata_headers(api_key),
         api_key=api_key,
-        timeout=20,
-        max_attempts=3,
+        timeout=18,
+        max_attempts=2,
         session_getter=session_getter,
     )
     if resp.status_code >= 400:
