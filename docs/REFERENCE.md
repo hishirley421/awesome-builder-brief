@@ -1,0 +1,94 @@
+# Awesome Builder Brief — Technical Reference
+
+> [← Back to README](../README.md) · [简体中文主页](../README.zh-CN.md)
+
+This reference documents the full `brief` CLI surface, signal-scoring and coverage limits, 3-layer podcast verification gates, BYOK backends, and headless cron automation.
+
+---
+
+## 1. X Signal Funnel & Coverage Limits
+
+`brief prepare-x` (and maintainer `brief feed-build`) runs a 4-stage HN-style discussion funnel before drafting:
+
+- **Heat Formula**: `likes + 12*replies + 3*retweets + 8*quotes + 180*has_article` (`0.25x` penalty on `ICYMI` / repeat external URLs).
+- **Anti-Noise & Diversity**: drops short cheerleading/reaction quote-tweets, collapses duplicate self-quotes, caps cross-author quotes of the same URL at `2`, caps per-builder slots at `2`, and selects breadth-first (`<= 40` context candidates) so every active builder gets a first slot before anyone takes a second.
+- **Two-Stage Enrichment Isolation**:
+  - **Stage 1 (Priority Core Content)**: X Articles, author self-threads, and SSRF-validated external engineering blogs finish first so upstream reply endpoint hiccups never starve core long-form content.
+  - **Stage 2 (Best-Effort Community Replies)**: gently paced (`max_workers=2` + `0.35s` stagger on SocialData) with jittered exponential backoff, `Retry-After` support, and automatic `/twitter/search?query=conversation_id:{id}&type=Top` fallback on SocialData HTTP 5xx.
+- **Default Coverage Caps**:
+  - 24h list scan: `500` tweets (weekly `>=72h` automatically scales to `1,500`)
+  - Note Tweets: unclipped full text (hydration batch cap `30`)
+  - Quoted Tweets: up to `1,600` chars
+  - X Articles: `50,000` chars (`BUILDER_ARTICLE_MAX_CHARS=0` for unlimited; up to `12` articles/run, explicit truncation warning if exceeded)
+  - Author self-threads: up to `12` threads × `15` continuation tweets
+  - External engineering blogs: up to `10` articles × `6,000` chars (`BUILDER_EXT_BLOG_MAX_CHARS`)
+  - Community replies: top `16` discussion threads × `5` ad-filtered replies (`<= 800` chars each; author self-replies capped at `1`)
+
+---
+
+## 2. Two-Step Podcast Workflow & 3-Layer Verification
+
+### Step 1 — Weekly Curated Shortlist (`brief prepare-podcast-week`)
+
+1. **Silent RSS Polling (`brief poll-podcasts`)**: zero-key daily RSS sampling into local SQLite (`podcast_radar.db`) or maintainer cloud pool (`feed-podcasts-pool.json`).
+2. **Pre-Transcript 3-Stage Funnel**:
+   - Duration floors (`>= 15 min` for podcasts; `>= 3 min` Shorts floor for talk channels like `AI Engineer`, `Welch Labs`, `Andrej Karpathy`).
+   - Topic / vendor gates for `mixed` and `vendor_filtered` channels.
+   - Multi-factor scoring (relative channel breakout + engagement density + `guest_watchlist` boost) with `PODCAST_PER_CHANNEL_CAP = 5` and **no global episode cap**.
+3. **Clean Reader Output**: fetches free transcripts locally only for Stage-2 survivors and strips every creator-analytics metric (`views`, `likes`, `comments`, `score`, `channel_baseline`, `true_velocity`) before drafting (`<= 5` grounded summary sentences; `3–5` bullets for `< 60 min`, `6–8+` bullets for `>= 60 min`).
+
+### Step 2 — On-Demand Verified Deep-Nav (`brief fetch-yt` + `brief verify-yt`)
+
+Pick any numbered episode from Step 1 (reusing the local transcript cache with zero extra network call) or paste **any** YouTube URL. Output (**Direct Linked Title → Guest & Context → Core Takeaways → Chapter-by-Chapter `[MM:SS](https://youtu.be/<VID>?t=<S>)` Breakdown**) is protected by three verification gates:
+
+- **Layer 1 (Deterministic Input Integrity)**: `>= 90%` transcript duration coverage and `>= 60%` Latin-character ratio check for English tracks (`youtube-transcript-api` first, optional paid `youtube-transcript.io` fallback).
+- **Layer 2 (Editorial Self-Audit)**: strict transcript grounding, ASR proper-noun check against title/description, host-vs-guest attribution, and AI-cliché blacklist in [`prompts/podcast-deep-nav.md`](../prompts/podcast-deep-nav.md).
+- **Layer 3 (`brief verify-yt`)**: zero-token Python validator verifying exact `video_id`, exact `[MM:SS]` ↔ `?t=<S>` match, `0 <= S < duration_seconds`, strictly monotonic chapter timestamps, `>= 3` valid jump links, and zero placeholder URLs.
+
+---
+
+## 3. Zero-Key vs. BYOK & Headless Cron
+
+| Mode | Required Keys | Data Source | Best For |
+| :--- | :--- | :--- | :--- |
+| **Zero-Key Day-1 (`central_feed`)** | None (`$0`) | Maintainer-hosted rolling orphan `feeds` branch (`feed-x.json`, `feed-x-weekly.json`, `feed-podcasts-pool.json`) + local free YouTube transcripts | Instant onboarding, starter X List + customizable subset of the 16 starter YouTube channels |
+| **Private BYOK (`byok` / `--live`)** | `SOCIALDATA_API_KEY` (~`$3–4/mo`) or `X_BEARER_TOKEN` (Official X API v2) for custom X List / live X (optional `X_API_PROVIDER`; legacy `TWITTERAPI_IO_KEY` discontinued Dec 2026, kept only for custom compatible mirrors); optional `YOUTUBE_DATA_API_KEY` (1-unit batch metadata; falls back to polite watch HTML); optional `YOUTUBE_TRANSCRIPT_API_KEY` | Direct SocialData / Official X API v2, local YouTube RSS + SQLite (`podcast_radar.db`) | Custom X Lists, custom YouTube channels, full private control |
+
+### Headless Automation (`brief draft` & `brief auto`)
+
+When running on `crontab`, `launchd`, or CI without an interactive agent session, `brief auto` drafts pure standard Markdown with zero LLM SDK imports (`subprocess` or pure `requests` only):
+
+- **Backend A (`AGENT_CMD`)**: pipe the prompt to any local CLI agent (e.g. `AGENT_CMD="claude -p"` or `AGENT_CMD="my-agent --prompt {prompt}"`).
+- **Backend B (Pure-`requests` REST)**: set `LLM_API_KEY` plus optional `LLM_PROVIDER` (`openai` | `gemini` | `anthropic`), `LLM_BASE_URL`, and `LLM_MODEL`.
+- **Delivery Hook (`delivery.command`)**: in `~/.awesome-builder-brief/config.json`, set `delivery.mode = "local_file"` and/or `delivery.command` (receives drafted Markdown on `stdin`, plus `BRIEF_KIND`, `BRIEF_TARGET_ID`, and optional `BRIEF_FILE`). For `x`, `brief auto` commits deduplication state (`record-x`) only after the delivery hook succeeds.
+
+---
+
+## 4. Complete `brief` CLI Reference
+
+| Command | Purpose |
+| :--- | :--- |
+| `brief prepare-x [--live] [--window daily\|weekly] [--out FILE]` | Fetch X context (central feed or BYOK, strictly read-only on sent state) + resolve prompts |
+| `brief record-x <draft.md> [--archive]` | Post-draft commit: record published URLs (7d) & topic headings (5d), optionally archive Markdown |
+| `brief poll-podcasts` | Lightweight local RSS sampler (`0` API key, `0` LLM tokens) updating `podcast_radar.db` |
+| `brief prepare-podcast-week [--live] [--days 7\|14] [--out FILE]` | Score Stage-2 candidates, cache Stage-3 transcripts, strip creator analytics, and emit JSON payload |
+| `brief fetch-yt <youtube_url> [--prefer-free\|--prefer-paid] [--out FILE]` | Fetch verified single-video transcript, official chapters, and timestamped buckets |
+| `brief verify-yt <draft.md> --meta <fetch.json>` | Deterministic Layer-3 validator for Deep-Nav jump links, bounds, and monotonic order |
+| `brief draft --kind <x\|podcast-week\|yt> --input <json> [--out FILE]` | Headless zero-SDK drafter via `AGENT_CMD` or pure-`requests` REST |
+| `brief auto <x\|podcast-week\|yt> [--url URL] [--live]` | End-to-end headless cron runner (`prepare` → `draft` → `verify-yt`/`record-x` → `delivery.command`) |
+| `brief resolve-channel <@handle ...>` | Resolve YouTube `@handle`s or channel URLs to `UC...` channel IDs |
+| `brief sync-roster [--list-id ID] [--members-json FILE]` | Sync clickable X List and YouTube starter rosters inside README marker blocks |
+| `brief feed-build --out-dir DIR [--prev-feeds-dir DIR] [--state-in FILE] [--allow-partial-x] [--summary-out FILE]` | Maintainer GitHub Actions builder for rolling central feed snapshots (decouples X failures from YouTube when `--allow-partial-x` is set) |
+| `brief demo [x\|podcast-week\|yt]` | Print bundled offline sample Markdown briefs (`0` network, `0` keys) |
+| `brief doctor [--online]` | Inspect Python version, config validity, timezone, optional keys, and feed reachability |
+
+---
+
+## 5. Prompts, Samples & Configuration Files
+
+- **Editorial Prompts (user-overridable in `~/.awesome-builder-brief/prompts/`)**:
+  [`x-digest.md`](../prompts/x-digest.md) · [`podcast-weekly.md`](../prompts/podcast-weekly.md) · [`podcast-deep-nav.md`](../prompts/podcast-deep-nav.md) · [`translate.md`](../prompts/translate.md)
+- **Offline Samples**:
+  [`sample-x-digest.md`](../samples/sample-x-digest.md) · [`sample-podcast-weekly.md`](../samples/sample-podcast-weekly.md) · [`sample-podcast-deep-nav.md`](../samples/sample-podcast-deep-nav.md)
+- **Config & Agent Specs**:
+  [`SKILL.md`](../SKILL.md) · [`starter-sources.json`](../config/starter-sources.json) · [`config-schema.json`](../config/config-schema.json) · [`.env.example`](../.env.example) · [`CLAUDE.md`](../CLAUDE.md) · [`AGENTS.md`](../AGENTS.md)
