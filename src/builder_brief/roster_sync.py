@@ -12,8 +12,15 @@ from typing import Any
 import requests
 
 from builder_brief.config import DEFAULT_X_LIST_ID, load_starter_sources
-from builder_brief.io_utils import atomic_json_write, atomic_write_text, get_thread_session, redact_secrets
+from builder_brief.io_utils import atomic_json_write, atomic_write_text, get_thread_session
 from builder_brief.x_fetcher import TWITTERAPI_IO_BASE
+from builder_brief.x_providers import (
+    fetch_socialdata_list_members,
+    fetch_x_v2_list_members,
+    format_http_error,
+    redact_secret_values,
+    resolve_x_credentials,
+)
 
 X_ROSTER_START = "<!-- ROSTER:X:START -->"
 X_ROSTER_END = "<!-- ROSTER:X:END -->"
@@ -57,12 +64,57 @@ def _extract_member_items(payload: Any) -> list[dict[str, Any]]:
     return []
 
 
-def fetch_x_list_members(list_id: str, api_key: str, *, max_pages: int = 50) -> list[dict[str, Any]]:
-    """Fetch and deduplicate all members of a public X List via twitterapi.io."""
-    clean_key = (api_key or "").strip()
+def fetch_x_list_members(
+    list_id: str,
+    api_key: str,
+    *,
+    max_pages: int = 50,
+    provider: str | None = None,
+) -> list[dict[str, Any]]:
+    """Fetch and deduplicate all members of a public X List across supported X backends."""
+    eff_provider, clean_key = resolve_x_credentials(api_key=api_key, provider=provider)
     if not clean_key:
-        raise ValueError("TWITTERAPI_IO_KEY is required to fetch X List members")
+        raise ValueError(
+            "X API key is required to fetch X List members "
+            "(set SOCIALDATA_API_KEY, X_BEARER_TOKEN, or TWITTERAPI_IO_KEY)"
+        )
     parsed_list_id = _parse_list_id(list_id)
+
+    if eff_provider == "socialdata":
+        raw_sd = fetch_socialdata_list_members(
+            parsed_list_id,
+            clean_key,
+            max_pages=max_pages,
+            session_getter=lambda: get_thread_session(),
+        )
+        return [
+            {
+                "id": str(m.get("id") or ""),
+                "handle": str(m.get("handle") or ""),
+                "name": str(m.get("name") or ""),
+                "description": str(m.get("description") if m.get("description") is not None else m.get("bio") or ""),
+                "followers": int(m.get("followers") or 0),
+            }
+            for m in raw_sd
+        ]
+
+    if eff_provider == "x_api_v2":
+        raw_v2 = fetch_x_v2_list_members(
+            parsed_list_id,
+            clean_key,
+            max_pages=max_pages,
+            session_getter=lambda: get_thread_session(),
+        )
+        return [
+            {
+                "id": str(m.get("id") or ""),
+                "handle": str(m.get("handle") or ""),
+                "name": str(m.get("name") or ""),
+                "description": str(m.get("description") if m.get("description") is not None else m.get("bio") or ""),
+                "followers": int(m.get("followers") or 0),
+            }
+            for m in raw_v2
+        ]
 
     url = f"{TWITTERAPI_IO_BASE}/twitter/list/members"
     headers = {"X-API-Key": clean_key}
@@ -96,25 +148,28 @@ def fetch_x_list_members(list_id: str, api_key: str, *, max_pages: int = 50) -> 
                 if attempt < 4:
                     time.sleep(2 * (2 ** (attempt - 1)))
                     continue
-                raise RuntimeError(f"twitterapi.io list/members network error: {redact_secrets(str(exc))}") from exc
+                raise RuntimeError(
+                    f"twitterapi.io list/members network error: {redact_secret_values(str(exc), clean_key)}"
+                ) from exc
         if resp is None:
             if last_exc is not None:
-                raise RuntimeError(f"twitterapi.io list/members network error: {redact_secrets(str(last_exc))}") from last_exc
+                raise RuntimeError(
+                    f"twitterapi.io list/members network error: {redact_secret_values(str(last_exc), clean_key)}"
+                ) from last_exc
             raise RuntimeError("twitterapi.io list/members request failed")
 
         if resp.status_code >= 400:
-            raw_detail = str(getattr(resp, "text", "") or "")[:4000]
-            if len(clean_key) >= 4:
-                raw_detail = raw_detail.replace(clean_key, "***")
-            raise RuntimeError(f"twitterapi.io HTTP {resp.status_code}: {redact_secrets(raw_detail)[:240]}")
+            raise RuntimeError(format_http_error("twitterapi_io", resp.status_code, resp.text, clean_key))
 
         try:
             data = resp.json()
         except ValueError as exc:
-            raise RuntimeError(f"twitterapi.io list/members returned invalid JSON: {redact_secrets(str(exc))}") from exc
+            raise RuntimeError(
+                f"twitterapi.io list/members returned invalid JSON: {redact_secret_values(str(exc), clean_key)}"
+            ) from exc
         if isinstance(data, dict) and str(data.get("status", "")).lower() == "error":
             err_detail = data.get("msg") or data.get("message") or data
-            raise RuntimeError(f"twitterapi.io error: {redact_secrets(str(err_detail))}")
+            raise RuntimeError(f"twitterapi.io error: {redact_secret_values(str(err_detail), clean_key)}")
 
         raw_members = _extract_member_items(data)
         if not raw_members:
@@ -186,7 +241,7 @@ def render_x_roster_markdown(members: list[dict[str, Any]], list_id: str) -> str
     if not unique:
         return (
             f"Starter X List: [AI Builders Starter List ({clean_id})]({list_url}) "
-            f"— run `brief sync-roster` with `TWITTERAPI_IO_KEY` to expand full member links."
+            f"— run `brief sync-roster` with `SOCIALDATA_API_KEY`, `X_BEARER_TOKEN`, or `TWITTERAPI_IO_KEY` to expand full member links."
         )
 
     links = [f"[{_escape_md_label(m['name'])}](https://x.com/{m['handle']})" for m in unique]

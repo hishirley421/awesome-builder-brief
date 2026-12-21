@@ -6,6 +6,7 @@ import copy
 import json
 import os
 import re
+import sys
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -56,6 +57,7 @@ from builder_brief.x_fetcher import (
     format_x_context,
     load_x_state,
 )
+from builder_brief.x_providers import redact_secret_values, resolve_x_credentials
 
 WEEKLY_X_WINDOW_DAYS = 7
 WEEKLY_X_MAX_ITEMS = 30
@@ -476,8 +478,10 @@ def _compute_pool_channel_baselines(
 def build_central_feeds(
     out_dir: Path,
     *,
-    x_api_key: str,
+    x_api_key: str = "",
     x_list_id: str,
+    x_provider: str | None = None,
+    allow_partial_x: bool = False,
     youtube_api_key: str = "",
     prev_feeds_dir: Path | None = None,
     prev_feeds_base_url: str | None = None,
@@ -511,14 +515,63 @@ def build_central_feeds(
     )
 
     # 1. X daily 24h snapshot + rolling 7d Top-30 snapshot
-    x_rows, x_stats = fetch_x_list(effective_x_list_id, x_api_key, window_hours=24, now=now_utc)
-    feed_x_doc = {
-        "generated_at": now_iso,
-        "list_id": effective_x_list_id,
-        "window_hours": 24,
-        "items": x_rows,
-        "stats": x_stats,
-    }
+    resolved_x_provider, resolved_x_key = resolve_x_credentials(api_key=x_api_key, provider=x_provider)
+    x_rows: list[dict[str, Any]] = []
+    x_status = "ok"
+    x_error = ""
+    feed_x_doc: dict[str, Any] | None = None
+
+    if allow_partial_x and not resolved_x_key:
+        x_status = "skipped"
+        x_error = "No X API key configured (set SOCIALDATA_API_KEY, X_BEARER_TOKEN, or TWITTERAPI_IO_KEY)"
+        print(f"[WARN] Skipping X feed build: {x_error}", file=sys.stderr)
+        prev_x = _load_previous_feed_json(
+            "feed-x.json",
+            prev_feeds_dir=prev_feeds_dir,
+            prev_feeds_base_url=prev_feeds_base_url,
+        )
+        feed_x_doc = prev_x if isinstance(prev_x, dict) else {
+            "generated_at": now_iso,
+            "list_id": effective_x_list_id,
+            "window_hours": 24,
+            "items": [],
+            "stats": {"backend": resolved_x_provider or "unconfigured", "status": x_status, "error": x_error},
+        }
+    else:
+        try:
+            x_rows, x_stats = fetch_x_list(
+                effective_x_list_id,
+                resolved_x_key,
+                window_hours=24,
+                now=now_utc,
+                provider=resolved_x_provider or None,
+            )
+            feed_x_doc = {
+                "generated_at": now_iso,
+                "list_id": effective_x_list_id,
+                "window_hours": 24,
+                "items": x_rows,
+                "stats": x_stats,
+            }
+        except Exception as exc:
+            if not allow_partial_x:
+                raise
+            x_status = "error"
+            x_error = redact_secret_values(str(exc).strip() or repr(exc), resolved_x_key)
+            print(f"[WARN] X feed build failed ({resolved_x_provider or 'auto'}): {x_error}", file=sys.stderr)
+            prev_x = _load_previous_feed_json(
+                "feed-x.json",
+                prev_feeds_dir=prev_feeds_dir,
+                prev_feeds_base_url=prev_feeds_base_url,
+            )
+            feed_x_doc = prev_x if isinstance(prev_x, dict) else {
+                "generated_at": now_iso,
+                "list_id": effective_x_list_id,
+                "window_hours": 24,
+                "items": [],
+                "stats": {"backend": resolved_x_provider or "unknown", "status": x_status, "error": x_error},
+            }
+
     feed_x_path = out_path / "feed-x.json"
     atomic_json_write(feed_x_path, feed_x_doc)
 
@@ -595,6 +648,10 @@ def build_central_feeds(
             "feed_podcast_state": str(feed_podcast_state_path),
             "feed_podcasts_pool": str(feed_podcasts_pool_path),
         },
+        "x_provider": resolved_x_provider,
+        "x_status": x_status,
+        "x_error": x_error,
+        "youtube_status": "ok",
         "x_daily_count": len(x_rows),
         "x_weekly_count": len(weekly_doc["items"]),
         "podcast_state_count": len(state_videos),
@@ -645,6 +702,7 @@ def prepare_x_payload(
     repo_root: Path | None = None,
     feed_base_url: str | None = None,
     api_key: str | None = None,
+    provider: str | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Prepare X Deep Debates payload via central_feed or live BYOK (strictly read-only on sent state)."""
@@ -679,10 +737,22 @@ def prepare_x_payload(
     sent_urls, recent_headlines = load_x_state(u_dir / "state", tz_name=tz_name, now=now)
 
     if use_byok:
-        resolved_key = _resolve_env_value("TWITTERAPI_IO_KEY", user_dir=u_dir, explicit=api_key)
+        env_merged = dict(load_env_file(u_dir / ".env"))
+        for k, v in os.environ.items():
+            if v.strip():
+                env_merged[k] = v
+        resolved_provider, resolved_key = resolve_x_credentials(
+            env_merged,
+            api_key=api_key,
+            provider=provider,
+        )
         if not resolved_key:
-            raise ValueError("TWITTERAPI_IO_KEY is required when X mode is 'byok' or --live is enabled")
+            raise ValueError(
+                "X API key is required when X mode is 'byok' or --live is enabled "
+                "(set SOCIALDATA_API_KEY, X_BEARER_TOKEN, or TWITTERAPI_IO_KEY)"
+            )
         fetch_kwargs: dict[str, Any] = {
+            "provider": resolved_provider,
             "sent_before": sent_urls,
             "window_hours": window_hours,
             "per_account_cap": per_account_cap,

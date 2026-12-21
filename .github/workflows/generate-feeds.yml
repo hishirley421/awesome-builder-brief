@@ -2,7 +2,7 @@ name: Generate Central Feeds
 
 on:
   schedule:
-    - cron: '15 6 * * *'
+    - cron: '30 0 * * *'
   workflow_dispatch:
 
 permissions:
@@ -56,11 +56,14 @@ jobs:
       - name: Build rolling central feeds
         env:
           PYTHONUTF8: "1"
+          SOCIALDATA_API_KEY: ${{ secrets.SOCIALDATA_API_KEY }}
+          X_BEARER_TOKEN: ${{ secrets.X_BEARER_TOKEN }}
           TWITTERAPI_IO_KEY: ${{ secrets.TWITTERAPI_IO_KEY }}
+          X_API_PROVIDER: ${{ vars.X_API_PROVIDER }}
           YOUTUBE_DATA_API_KEY: ${{ secrets.YOUTUBE_DATA_API_KEY }}
         run: |
           mkdir -p _feeds_out
-          brief feed-build --out-dir _feeds_out --prev-feeds-dir _prev_feeds
+          brief feed-build --out-dir _feeds_out --prev-feeds-dir _prev_feeds --allow-partial-x --summary-out _feed_build_summary.json
 
       - name: Publish single-commit orphan feeds branch
         run: |
@@ -72,8 +75,23 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git remote add origin "$ORIGIN_URL"
           while IFS=' ' read -r key val; do
-            [ -n "$key" ] && git config --add "$key" "$val"
+            if [ -n "$key" ]; then
+              git config --add "$key" "$val"
+            fi
           done < <(git -C "$PARENT_DIR" config --local --get-regexp '^http\..*\.extraheader$' || true)
           git add feed-x.json feed-x-weekly.json feed-podcast-state.json feed-podcasts-pool.json
           git commit -m "chore(feeds): update central feeds"
           git push --force origin HEAD:refs/heads/feeds
+
+      - name: Check X feed build status
+        run: |
+          python - <<'PY'
+          import json, sys
+          with open("_feed_build_summary.json", encoding="utf-8") as fh:
+              summary = json.load(fh)
+          x_status = summary.get("x_status")
+          if x_status != "ok":
+              x_error = str(summary.get("x_error") or "unknown error").replace("\n", " ")
+              print(f"::error::X feed build failed ({x_status}: {x_error}); YouTube podcast pool was still published.")
+              sys.exit(1)
+          PY

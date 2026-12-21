@@ -810,6 +810,457 @@ Community benchmarks showed mixed gains at batch size 64.
         self.assertNotIn("sk-twitt", msg)
         self.assertIn("***", msg)
 
+    def test_socialdata_backend_list_article_v2_thread_and_comments(self) -> None:
+        from builder_brief.x_fetcher import fetch_x_list, format_x_context
+
+        now_dt = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
+        sd_key = "sd_test_bearer_token_99999"
+
+        sd_page_1 = {
+            "tweets": [
+                # Retweet -> must be dropped
+                {
+                    "id_str": "8000",
+                    "tweet_created_at": "2026-12-21T11:30:00.000000Z",
+                    "full_text": "RT @someone: retweeted noise",
+                    "user": {"id_str": "10", "screen_name": "rt_user", "name": "RT User", "description": "desc"},
+                    "retweeted_status": {
+                        "id_str": "7999",
+                        "full_text": "Original post",
+                        "user": {"id_str": "11", "screen_name": "someone", "name": "Someone"},
+                    },
+                },
+                # Truncated Note Tweet with quoted_status -> hydrated via /twitter/tweets/{id}
+                {
+                    "id_str": "8001",
+                    "tweet_created_at": "2026-12-21T11:00:00.000000Z",
+                    "full_text": ("Long technical breakdown on distributed KV cache eviction policies across clusters. " * 4)[:264] + "…",
+                    "truncated": True,
+                    "user": {"id_str": "20", "screen_name": "alice", "name": "Alice", "description": "Infra"},
+                    "favorite_count": 320,
+                    "reply_count": 2,
+                    "retweet_count": 25,
+                    "quote_count": 4,
+                    "conversation_id_str": "8001",
+                    "quoted_status": {
+                        "id_str": "7001",
+                        "full_text": "Baseline numbers from vLLM 0.8 on H200 nodes https://t.co/qtlink",
+                        "user": {"id_str": "21", "screen_name": "bench_org", "name": "Bench Org"},
+                        "entities": {"urls": [{"url": "https://t.co/qtlink", "expanded_url": "https://bench.example.org/vllm"}]},
+                    },
+                },
+            ],
+            "next_cursor": "sd_cur_2",
+        }
+        sd_page_2 = {
+            "tweets": [
+                # X Article with teaser body + /i/article/987654 URL -> triggers /v2/twitter/article/987654
+                {
+                    "id_str": "8002",
+                    "tweet_created_at": "2026-12-21T10:00:00.000000Z",
+                    "full_text": "Deep dive article on FP8 tensor core pipelines https://t.co/sdart",
+                    "user": {"id_str": "30", "screen_name": "bob", "name": "Bob", "description": "Kernels"},
+                    "favorite_count": 500,
+                    "reply_count": 18,
+                    "retweet_count": 40,
+                    "quote_count": 8,
+                    "conversation_id_str": "8002",
+                    "entities": {"urls": [{"url": "https://t.co/sdart", "expanded_url": "https://x.com/i/article/987654"}]},
+                    "article": {
+                        "id": "987654",
+                        "title": "FP8 Pipeline Engineering",
+                        "preview_text": "Teaser preview only.",
+                    },
+                },
+                # Thread opener -> fetches /twitter/tweets/8003/thread and /twitter/tweets/8003/comments
+                {
+                    "id_str": "8003",
+                    "tweet_created_at": "2026-12-21T09:00:00.000000Z",
+                    "full_text": "1/ How we cut sandbox cold-start latency from 900ms to 45ms 🧵",
+                    "user": {"id_str": "40", "screen_name": "carol", "name": "Carol", "description": "Sandboxes"},
+                    "favorite_count": 410,
+                    "reply_count": 12,
+                    "retweet_count": 30,
+                    "quote_count": 5,
+                    "conversation_id_str": "8003",
+                },
+            ],
+            "next_cursor": "",
+        }
+        sd_article_md = "# FP8 Pipeline Engineering\n\n" + ("Detailed warp-level scheduling trace and roofline measurements. " * 25)
+        sd_hydrated_note = {
+            "id_str": "8001",
+            "tweet_created_at": "2026-12-21T11:00:00.000000Z",
+            "full_text": "Full SocialData hydrated Note Tweet: " + ("eviction policy trace " * 30),
+            "user": {"id_str": "20", "screen_name": "alice", "name": "Alice"},
+            "favorite_count": 320,
+            "reply_count": 2,
+            "conversation_id_str": "8001",
+        }
+        seen_urls: list[str] = []
+
+        def _fake_get(url: str, *, params=None, headers=None, timeout=None, **_kwargs):
+            self.assertEqual((headers or {}).get("Authorization"), f"Bearer {sd_key}")
+            self.assertEqual((headers or {}).get("Accept"), "application/json")
+            seen_urls.append(url)
+            if url.endswith("/twitter/list/2122626655709729074/tweets"):
+                cur = (params or {}).get("cursor") or ""
+                return _make_response(200, sd_page_2 if cur == "sd_cur_2" else sd_page_1)
+            if url.endswith("/twitter/tweets/8001"):
+                return _make_response(200, sd_hydrated_note)
+            if url.endswith("/v2/twitter/article/987654"):
+                return _make_response(
+                    200,
+                    {
+                        "title": "FP8 Pipeline Engineering",
+                        "markdown": sd_article_md,
+                        "markdown_source": "blocks",
+                    },
+                )
+            if url.endswith("/twitter/tweets/8003/thread"):
+                return _make_response(
+                    200,
+                    {
+                        "tweets": [
+                            {
+                                "id_str": "8004",
+                                "tweet_created_at": "2026-12-21T09:02:00.000000Z",
+                                "full_text": "2/ Replacing overlayfs diffing with pre-warmed ext4 snapshots saved 600ms.",
+                                "user": {"id_str": "40", "screen_name": "carol", "name": "Carol"},
+                                "conversation_id_str": "8003",
+                                "in_reply_to_status_id_str": "8003",
+                                "in_reply_to_screen_name": "carol",
+                            }
+                        ]
+                    },
+                )
+            if url.endswith("/twitter/tweets/8002/comments"):
+                return _make_response(200, {"tweets": []})
+            if url.endswith("/twitter/tweets/8003/comments"):
+                return _make_response(
+                    200,
+                    {
+                        "tweets": [
+                            {
+                                "id_str": "8004",
+                                "tweet_created_at": "2026-12-21T09:02:00.000000Z",
+                                "full_text": "2/ Replacing overlayfs diffing with pre-warmed ext4 snapshots saved 600ms.",
+                                "user": {"id_str": "40", "screen_name": "carol", "name": "Carol"},
+                                "conversation_id_str": "8003",
+                                "in_reply_to_status_id_str": "8003",
+                                "in_reply_to_screen_name": "carol",
+                            },
+                            {
+                                "id_str": "9001",
+                                "tweet_created_at": "2026-12-21T09:10:00.000000Z",
+                                "full_text": "@carol Did you hit page-cache eviction spikes under multi-tenant bursts?",
+                                "user": {"id_str": "50", "screen_name": "critic", "name": "Critic"},
+                                "favorite_count": 75,
+                                "reply_count": 3,
+                                "conversation_id_str": "8003",
+                                "in_reply_to_status_id_str": "8003",
+                                "in_reply_to_screen_name": "carol",
+                            },
+                        ]
+                    },
+                )
+            raise AssertionError(f"Unexpected SocialData URL: {url}")
+
+        fake_sess = MagicMock()
+        fake_sess.get.side_effect = _fake_get
+        with patch("builder_brief.x_fetcher.get_thread_session", return_value=fake_sess), patch(
+            "builder_brief.x_fetcher.fetch_public_article_text", return_value=""
+        ):
+            rows, stats = fetch_x_list(
+                "2122626655709729074",
+                sd_key,
+                provider="socialdata",
+                now=now_dt,
+            )
+
+        self.assertEqual(stats["backend"], "socialdata")
+        self.assertEqual(stats["dropped_rt"], 1)
+        self.assertEqual(stats["hydrated_long_tweets"], 1)
+        self.assertEqual(stats["enriched_articles"], 1)
+        self.assertEqual(stats["enriched_threads"], 1)
+        self.assertEqual(stats["enriched_replies"], 1)
+        self.assertTrue(any(u.endswith("/v2/twitter/article/987654") for u in seen_urls))
+
+        pinned_keys = {
+            "id", "url", "author_handle", "author_name", "created_at", "created_ts",
+            "text", "heat_score", "has_article", "article_title", "article_text",
+            "article_total_chars", "article_truncated", "thread_parts", "quoted_tweet",
+            "top_replies", "ext_urls", "ext_articles", "likes", "replies", "retweets",
+            "quotes", "is_icymi", "is_repeat_ext",
+        }
+        for r in rows:
+            self.assertEqual(set(r.keys()), pinned_keys)
+            json.dumps(r)
+
+        by_id = {r["id"]: r for r in rows}
+        self.assertEqual(set(by_id.keys()), {"8001", "8002", "8003"})
+        self.assertIn("Full SocialData hydrated Note Tweet:", by_id["8001"]["text"])
+        self.assertEqual(by_id["8001"]["quoted_tweet"]["author_handle"], "bench_org")
+        self.assertIn("https://bench.example.org/vllm", by_id["8001"]["ext_urls"])
+        self.assertEqual(by_id["8002"]["article_title"], "FP8 Pipeline Engineering")
+        self.assertIn("warp-level scheduling trace", by_id["8002"]["article_text"])
+        self.assertEqual([p["id"] for p in by_id["8003"]["thread_parts"]], ["8004"])
+        self.assertEqual([r["id"] for r in by_id["8003"]["top_replies"]], ["9001"])
+
+        ctx = format_x_context(rows, stats)
+        self.assertIn("X List / socialdata", ctx)
+        self.assertIn("FP8 Pipeline Engineering", ctx)
+
+    def test_x_api_v2_backend_lists_note_tweet_article_and_replies(self) -> None:
+        from builder_brief.x_fetcher import fetch_x_list, format_x_context
+
+        now_dt = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
+        bearer = "xv2_test_bearer_token_77777"
+        article_plain = "Official X API v2 inline article body. " * 30
+        self.assertGreaterEqual(len(article_plain), 800)
+
+        v2_list_payload = {
+            "data": [
+                # Retweet -> dropped
+                {
+                    "id": "9100",
+                    "author_id": "u1",
+                    "created_at": "2026-12-21T11:30:00.000Z",
+                    "text": "RT @u2: old post",
+                    "conversation_id": "9100",
+                    "referenced_tweets": [{"type": "retweeted", "id": "9099"}],
+                    "public_metrics": {"like_count": 0, "reply_count": 0, "retweet_count": 5, "quote_count": 0},
+                },
+                # Inline note_tweet + quoted tweet -> zero extra hydration call needed
+                {
+                    "id": "9101",
+                    "author_id": "u1",
+                    "created_at": "2026-12-21T11:00:00.000Z",
+                    "text": "Short preview...",
+                    "note_tweet": {
+                        "text": "Complete inline Note Tweet body on kernel autotuning and compiler IR lowering passes.",
+                        "entities": {
+                            "urls": [{"url": "https://t.co/v2doc", "expanded_url": "https://docs.example.org/ir-lowering"}]
+                        },
+                    },
+                    "conversation_id": "9101",
+                    "referenced_tweets": [{"type": "quoted", "id": "9050"}],
+                    "public_metrics": {"like_count": 280, "reply_count": 14, "retweet_count": 18, "quote_count": 3},
+                },
+                # Inline article.plain_text >= 800 chars -> zero article fetch call needed
+                {
+                    "id": "9102",
+                    "author_id": "u2",
+                    "created_at": "2026-12-21T10:00:00.000Z",
+                    "text": "1/ Long-form article thread on inference routing 🧵",
+                    "conversation_id": "9102",
+                    "article": {
+                        "id": "art_v2_1",
+                        "title": "Inference Routing at Scale",
+                        "plain_text": article_plain,
+                        "preview_text": "Short preview.",
+                    },
+                    "public_metrics": {"like_count": 600, "reply_count": 22, "retweet_count": 45, "quote_count": 9},
+                },
+            ],
+            "includes": {
+                "users": [
+                    {"id": "u1", "username": "alice", "name": "Alice", "description": "Compilers"},
+                    {"id": "u2", "username": "bob", "name": "Bob", "description": "Inference"},
+                    {"id": "u3", "username": "quoted_dev", "name": "Quoted Dev", "description": "Systems"},
+                ],
+                "tweets": [
+                    {
+                        "id": "9099",
+                        "author_id": "u2",
+                        "created_at": "2026-12-21T08:00:00.000Z",
+                        "text": "Original retweeted text",
+                    },
+                    {
+                        "id": "9050",
+                        "author_id": "u3",
+                        "created_at": "2026-12-21T09:00:00.000Z",
+                        "text": "Original quoted benchmark numbers",
+                    },
+                ],
+            },
+            "meta": {"result_count": 3},
+        }
+        v2_thread_payload = {
+            "data": [
+                {
+                    "id": "9103",
+                    "author_id": "u2",
+                    "created_at": "2026-12-21T10:02:00.000Z",
+                    "text": "2/ Second part of the routing thread detailing tail-latency hedging.",
+                    "conversation_id": "9102",
+                    "in_reply_to_user_id": "u2",
+                    "referenced_tweets": [{"type": "replied_to", "id": "9102"}],
+                    "public_metrics": {"like_count": 90, "reply_count": 1, "retweet_count": 2, "quote_count": 0},
+                }
+            ],
+            "includes": {"users": [{"id": "u2", "username": "bob", "name": "Bob"}]},
+            "meta": {"result_count": 1},
+        }
+        v2_replies_payload = {
+            "data": [
+                {
+                    "id": "9103",
+                    "author_id": "u2",
+                    "created_at": "2026-12-21T10:02:00.000Z",
+                    "text": "2/ Second part of the routing thread detailing tail-latency hedging.",
+                    "conversation_id": "9102",
+                    "in_reply_to_user_id": "u2",
+                    "referenced_tweets": [{"type": "replied_to", "id": "9102"}],
+                    "public_metrics": {"like_count": 90, "reply_count": 1, "retweet_count": 2, "quote_count": 0},
+                },
+                {
+                    "id": "9201",
+                    "author_id": "u4",
+                    "created_at": "2026-12-21T10:15:00.000Z",
+                    "text": "@bob Hedge requests amplify GPU memory waste when queues are saturated.",
+                    "conversation_id": "9102",
+                    "in_reply_to_user_id": "u2",
+                    "referenced_tweets": [{"type": "replied_to", "id": "9102"}],
+                    "public_metrics": {"like_count": 120, "reply_count": 4, "retweet_count": 3, "quote_count": 0},
+                },
+            ],
+            "includes": {
+                "users": [
+                    {"id": "u2", "username": "bob", "name": "Bob"},
+                    {"id": "u4", "username": "reviewer", "name": "Reviewer"},
+                ]
+            },
+            "meta": {"result_count": 2},
+        }
+
+        calls: list[tuple[str, dict]] = []
+
+        def _fake_get(url: str, *, params=None, headers=None, timeout=None, **_kwargs):
+            self.assertEqual((headers or {}).get("Authorization"), f"Bearer {bearer}")
+            p = dict(params or {})
+            calls.append((url, p))
+            if url.endswith("/2/lists/2122626655709729074/tweets"):
+                self.assertIn("note_tweet", p.get("tweet.fields", ""))
+                self.assertIn("article", p.get("tweet.fields", ""))
+                return _make_response(200, v2_list_payload)
+            if url.endswith("/2/tweets/search/recent"):
+                q = p.get("query", "")
+                if "from:bob" in q:
+                    return _make_response(200, v2_thread_payload)
+                return _make_response(200, v2_replies_payload)
+            raise AssertionError(f"Unexpected X API v2 URL: {url}")
+
+        fake_sess = MagicMock()
+        fake_sess.get.side_effect = _fake_get
+        with patch("builder_brief.x_fetcher.get_thread_session", return_value=fake_sess), patch(
+            "builder_brief.x_fetcher.fetch_public_article_text", return_value=""
+        ):
+            rows, stats = fetch_x_list(
+                "2122626655709729074",
+                bearer,
+                provider="x_api_v2",
+                now=now_dt,
+            )
+
+        self.assertEqual(stats["backend"], "x_api_v2")
+        self.assertEqual(stats["dropped_rt"], 1)
+        self.assertEqual(stats["hydrated_long_tweets"], 0)
+        self.assertEqual(stats["enriched_articles"], 1)
+        self.assertEqual(stats["enriched_threads"], 1)
+        self.assertEqual(stats["enriched_replies"], 1)
+
+        pinned_keys = {
+            "id", "url", "author_handle", "author_name", "created_at", "created_ts",
+            "text", "heat_score", "has_article", "article_title", "article_text",
+            "article_total_chars", "article_truncated", "thread_parts", "quoted_tweet",
+            "top_replies", "ext_urls", "ext_articles", "likes", "replies", "retweets",
+            "quotes", "is_icymi", "is_repeat_ext",
+        }
+        for r in rows:
+            self.assertEqual(set(r.keys()), pinned_keys)
+            json.dumps(r)
+
+        by_id = {r["id"]: r for r in rows}
+        self.assertEqual(set(by_id.keys()), {"9101", "9102"})
+        self.assertIn("Complete inline Note Tweet body", by_id["9101"]["text"])
+        self.assertEqual(by_id["9101"]["quoted_tweet"]["author_handle"], "quoted_dev")
+        self.assertIn("https://docs.example.org/ir-lowering", by_id["9101"]["ext_urls"])
+        self.assertEqual(by_id["9102"]["article_title"], "Inference Routing at Scale")
+        self.assertIn("Official X API v2 inline article body.", by_id["9102"]["article_text"])
+        self.assertEqual([p["id"] for p in by_id["9102"]["thread_parts"]], ["9103"])
+        self.assertEqual([r["id"] for r in by_id["9102"]["top_replies"]], ["9201"])
+
+        ctx = format_x_context(rows, stats)
+        self.assertIn("X List / x_api_v2", ctx)
+        self.assertIn("Inference Routing at Scale", ctx)
+
+    def test_resolve_x_credentials_priority_and_http_410_guidance(self) -> None:
+        from builder_brief.x_fetcher import fetch_x_list
+        from builder_brief.x_providers import resolve_x_credentials
+
+        self.assertEqual(resolve_x_credentials({}), ("", ""))
+        self.assertEqual(
+            resolve_x_credentials(
+                {
+                    "SOCIALDATA_API_KEY": "sd_key",
+                    "X_BEARER_TOKEN": "xb_tok",
+                    "TWITTERAPI_IO_KEY": "tw_key",
+                }
+            ),
+            ("socialdata", "sd_key"),
+        )
+        self.assertEqual(
+            resolve_x_credentials(
+                {
+                    "X_BEARER_TOKEN": "xb_tok",
+                    "TWITTERAPI_IO_KEY": "tw_key",
+                }
+            ),
+            ("x_api_v2", "xb_tok"),
+        )
+        self.assertEqual(
+            resolve_x_credentials({"TWITTERAPI_IO_KEY": "tw_key"}),
+            ("twitterapi_io", "tw_key"),
+        )
+        self.assertEqual(
+            resolve_x_credentials(
+                {
+                    "X_API_PROVIDER": "x_api_v2",
+                    "SOCIALDATA_API_KEY": "sd_key",
+                    "X_BEARER_TOKEN": "xb_tok",
+                }
+            ),
+            ("x_api_v2", "xb_tok"),
+        )
+        self.assertEqual(
+            resolve_x_credentials(
+                {
+                    "X_API_PROVIDER": "auto",
+                    "SOCIALDATA_API_KEY": "sd_key",
+                }
+            ),
+            ("socialdata", "sd_key"),
+        )
+        # Explicit api_key without provider stays backwards compatible on twitterapi_io
+        self.assertEqual(
+            resolve_x_credentials({"SOCIALDATA_API_KEY": "sd_key"}, api_key="legacy_key"),
+            ("twitterapi_io", "legacy_key"),
+        )
+
+        gone_resp = MagicMock()
+        gone_resp.status_code = 410
+        gone_resp.text = "Gone: API endpoint retired"
+        sess = MagicMock()
+        sess.get.return_value = gone_resp
+        with patch("builder_brief.x_fetcher.get_thread_session", return_value=sess):
+            with self.assertRaises(RuntimeError) as ctx:
+                fetch_x_list("2122626655709729074", "legacy_key", enrich_details=False)
+        msg = str(ctx.exception)
+        self.assertIn("410", msg)
+        self.assertIn("SOCIALDATA_API_KEY", msg)
+        self.assertIn("X_BEARER_TOKEN", msg)
+
 
 if __name__ == "__main__":
     unittest.main()

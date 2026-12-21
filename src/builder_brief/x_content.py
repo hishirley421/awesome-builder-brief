@@ -1,4 +1,4 @@
-"""Normalize X post, Note Tweet, quote, thread cue, and X Article payloads from twitterapi.io."""
+"""Normalize X post, Note Tweet, quote, thread cue, and X Article payloads across X backends."""
 
 from __future__ import annotations
 
@@ -222,7 +222,7 @@ def _extract_article_body_only(article_obj: dict[str, Any] | None) -> tuple[str,
             return title, body_val.strip()
     if paras:
         return title, "\n".join(paras)
-    for fk in ("fullText", "full_text", "text", "markdown"):
+    for fk in ("fullText", "full_text", "plain_text", "plainText", "text", "markdown"):
         val = article_obj.get(fk)
         if isinstance(val, str) and val.strip():
             return title, val.strip()
@@ -275,13 +275,18 @@ def extract_quoted_tweet_info(tweet_obj: dict[str, Any]) -> dict[str, str] | Non
     """Extract normalized quoted tweet metadata and text, or None if absent."""
     if not isinstance(tweet_obj, dict):
         return None
-    qt = tweet_obj.get("quoted_tweet") or tweet_obj.get("quotedTweet")
+    qt = tweet_obj.get("quoted_tweet") or tweet_obj.get("quotedTweet") or tweet_obj.get("quoted_status")
     if not isinstance(qt, dict):
         return None
-    q_author = qt.get("author") or {}
-    q_user = str(q_author.get("userName") or q_author.get("username") or "").lstrip("@").strip() or "unknown"
+    q_author = qt.get("author") or qt.get("user") or {}
+    q_user = (
+        str(q_author.get("userName") or q_author.get("username") or q_author.get("screen_name") or "")
+        .lstrip("@")
+        .strip()
+        or "unknown"
+    )
     q_name = str(q_author.get("name") or q_user).strip()
-    q_id = str(qt.get("id") or "").strip()
+    q_id = str(qt.get("id") or qt.get("id_str") or "").strip()
     q_url = str(qt.get("url") or qt.get("twitterUrl") or "").strip()
     if not q_url and q_user != "unknown" and q_id:
         q_url = f"https://x.com/{q_user}/status/{q_id}"
@@ -340,7 +345,7 @@ def extract_ext_urls(tweet_obj: dict[str, Any]) -> list[str]:
     if not isinstance(tweet_obj, dict):
         return []
     sources: list[dict[str, Any]] = [tweet_obj]
-    qt = tweet_obj.get("quoted_tweet") or tweet_obj.get("quotedTweet")
+    qt = tweet_obj.get("quoted_tweet") or tweet_obj.get("quotedTweet") or tweet_obj.get("quoted_status")
     if isinstance(qt, dict):
         sources.append(qt)
 

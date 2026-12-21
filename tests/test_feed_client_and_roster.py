@@ -1133,6 +1133,155 @@ class FeedClientAndRosterTests(unittest.TestCase):
         self.assertNotIn("sk-roste", msg)
         self.assertIn("***", msg)
 
+    def test_build_central_feeds_decouples_x_failure_from_youtube_pool(self) -> None:
+        from builder_brief.config import DEFAULT_X_LIST_ID
+        from builder_brief.feed_client import build_central_feeds
+
+        now = datetime(2026, 12, 21, 12, 0, 0, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prev_dir = root / "prev"
+            prev_dir.mkdir()
+            out_dir = root / "out"
+
+            prev_x = {
+                "generated_at": (now - timedelta(days=1)).isoformat(),
+                "list_id": DEFAULT_X_LIST_ID,
+                "window_hours": 24,
+                "items": [_make_x_row("prev_x_1", "alice", created_dt=now - timedelta(days=1), heat_score=400)],
+                "stats": {"backend": "socialdata"},
+            }
+            prev_weekly = {
+                "generated_at": (now - timedelta(days=1)).isoformat(),
+                "items": [
+                    _make_x_row("old_x_9d", "stale", created_dt=now - timedelta(days=9), heat_score=9999),
+                    _make_x_row("keep_x_2d", "bob", created_dt=now - timedelta(days=2), heat_score=500),
+                ],
+            }
+            (prev_dir / "feed-x.json").write_text(json.dumps(prev_x), encoding="utf-8")
+            (prev_dir / "feed-x-weekly.json").write_text(json.dumps(prev_weekly), encoding="utf-8")
+
+            recent_video = _make_podcast_video(
+                "yt_fresh_1",
+                "dwarkeshpatel",
+                "UCXl4i9dYBrFOabk0xGmbkRA",
+                "Dwarkesh Patel",
+                "Fresh Episode During X Outage",
+                published_dt=now - timedelta(days=1),
+                duration_seconds=3600,
+                views=50_000,
+            )
+
+            def _fake_poll(channels, *, state=None, **kwargs):
+                return (
+                    {"version": 1, "updated_at": now.isoformat(), "videos": {"yt_fresh_1": recent_video}},
+                    {"channels_total": len(channels), "channels_polled": len(channels), "channels_skipped_no_id": 0, "skipped_handles": []},
+                )
+
+            secret_x_key = "tw_secret_410_key_99999"
+            with contextlib.ExitStack() as stack:
+                stack.enter_context(
+                    patch(
+                        "builder_brief.feed_client.fetch_x_list",
+                        side_effect=RuntimeError(f"twitterapi.io HTTP 410: Gone {secret_x_key} (set SOCIALDATA_API_KEY or X_BEARER_TOKEN)"),
+                    )
+                )
+                stack.enter_context(patch("builder_brief.podcast_funnel.resolve_channel_handle", return_value="UCresolved"))
+                stack.enter_context(patch("builder_brief.feed_client.poll_channels_rss", side_effect=_fake_poll))
+                stack.enter_context(patch("builder_brief.feed_client.enrich_videos_metadata", side_effect=lambda vids, **kw: vids))
+                summary = build_central_feeds(
+                    out_dir,
+                    x_api_key=secret_x_key,
+                    x_list_id=DEFAULT_X_LIST_ID,
+                    prev_feeds_dir=prev_dir,
+                    allow_partial_x=True,
+                    now=now,
+                )
+
+            self.assertEqual(summary["x_status"], "error")
+            self.assertEqual(summary["youtube_status"], "ok")
+            self.assertNotIn(secret_x_key, summary["x_error"])
+            self.assertIn("410", summary["x_error"])
+            self.assertEqual(summary["podcast_pool_count"], 1)
+
+            saved_x = json.loads((out_dir / "feed-x.json").read_text(encoding="utf-8"))
+            self.assertEqual([it["id"] for it in saved_x["items"]], ["prev_x_1"])
+
+            saved_weekly = json.loads((out_dir / "feed-x-weekly.json").read_text(encoding="utf-8"))
+            self.assertEqual([it["id"] for it in saved_weekly["items"]], ["keep_x_2d"])
+
+            saved_pool = json.loads((out_dir / "feed-podcasts-pool.json").read_text(encoding="utf-8"))
+            self.assertEqual([v["video_id"] for v in saved_pool["videos"]], ["yt_fresh_1"])
+            self.assertTrue((out_dir / "feed-podcast-state.json").is_file())
+
+    def test_fetch_x_list_members_supports_socialdata_and_x_api_v2(self) -> None:
+        from builder_brief.config import DEFAULT_X_LIST_ID
+        from builder_brief.roster_sync import fetch_x_list_members
+
+        # SocialData pagination
+        sd_sess = MagicMock()
+        sd_sess.get.side_effect = [
+            _make_http_resp(
+                200,
+                json_data={
+                    "users": [
+                        {"id_str": "1", "screen_name": "karpathy", "name": "Andrej Karpathy", "description": "AI", "followers_count": 1000},
+                    ],
+                    "next_cursor": "sd_m2",
+                },
+            ),
+            _make_http_resp(
+                200,
+                json_data={
+                    "users": [
+                        {"id_str": "1", "screen_name": "karpathy", "name": "Andrej Karpathy", "description": "AI", "followers_count": 1000},
+                        {"id_str": "2", "screen_name": "simonw", "name": "Simon Willison", "description": "Tools", "followers_count": 500},
+                    ],
+                    "next_cursor": "",
+                },
+            ),
+        ]
+        with patch("builder_brief.roster_sync.get_thread_session", return_value=sd_sess):
+            sd_members = fetch_x_list_members(DEFAULT_X_LIST_ID, "sd_key", provider="socialdata")
+
+        self.assertEqual([m["handle"] for m in sd_members], ["karpathy", "simonw"])
+        self.assertEqual(sd_members[0]["followers"], 1000)
+        self.assertEqual(sd_members[0]["description"], "AI")
+        self.assertEqual(sd_sess.get.call_args_list[0].kwargs["headers"]["Authorization"], "Bearer sd_key")
+        self.assertTrue(sd_sess.get.call_args_list[0].args[0].endswith(f"/twitter/list/{DEFAULT_X_LIST_ID}/members"))
+
+        # Official X API v2 pagination
+        v2_sess = MagicMock()
+        v2_sess.get.side_effect = [
+            _make_http_resp(
+                200,
+                json_data={
+                    "data": [
+                        {"id": "10", "username": "swyx", "name": "swyx", "description": "Latent Space", "public_metrics": {"followers_count": 2000}},
+                    ],
+                    "meta": {"next_token": "tok_2"},
+                },
+            ),
+            _make_http_resp(
+                200,
+                json_data={
+                    "data": [
+                        {"id": "11", "username": "hamel", "name": "Hamel", "description": "Evals", "public_metrics": {"followers_count": 800}},
+                    ],
+                    "meta": {},
+                },
+            ),
+        ]
+        with patch("builder_brief.roster_sync.get_thread_session", return_value=v2_sess):
+            v2_members = fetch_x_list_members(DEFAULT_X_LIST_ID, "xv2_tok", provider="x_api_v2")
+
+        self.assertEqual([m["handle"] for m in v2_members], ["swyx", "hamel"])
+        self.assertEqual(v2_members[0]["followers"], 2000)
+        self.assertEqual(v2_members[0]["description"], "Latent Space")
+        self.assertEqual(v2_sess.get.call_args_list[0].kwargs["headers"]["Authorization"], "Bearer xv2_tok")
+        self.assertTrue(v2_sess.get.call_args_list[0].args[0].endswith(f"/2/lists/{DEFAULT_X_LIST_ID}/members"))
+        self.assertEqual(v2_sess.get.call_args_list[1].kwargs["params"]["pagination_token"], "tok_2")
+
 
 if __name__ == "__main__":
     unittest.main()

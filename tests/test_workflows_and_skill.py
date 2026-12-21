@@ -382,7 +382,7 @@ class WorkflowsAndSkillTests(unittest.TestCase):
         self.assertIsInstance(feeds_on, dict)
         self.assertIn("workflow_dispatch", feeds_on)
         schedules = feeds_on.get("schedule") or []
-        self.assertTrue(any(str(item.get("cron") or "") == "15 6 * * *" for item in schedules), schedules)
+        self.assertTrue(any(str(item.get("cron") or "") == "30 0 * * *" for item in schedules), schedules)
 
         perms = feeds.get("permissions") or {}
         self.assertEqual(perms.get("contents"), "write")
@@ -402,13 +402,18 @@ class WorkflowsAndSkillTests(unittest.TestCase):
         merged_env.update(feed_job.get("env") or {})
         for s in feed_steps:
             merged_env.update(s.get("env") or {})
+        self.assertEqual(merged_env.get("SOCIALDATA_API_KEY"), "${{ secrets.SOCIALDATA_API_KEY }}")
+        self.assertEqual(merged_env.get("X_BEARER_TOKEN"), "${{ secrets.X_BEARER_TOKEN }}")
         self.assertEqual(merged_env.get("TWITTERAPI_IO_KEY"), "${{ secrets.TWITTERAPI_IO_KEY }}")
+        self.assertEqual(merged_env.get("X_API_PROVIDER"), "${{ vars.X_API_PROVIDER }}")
         self.assertEqual(merged_env.get("YOUTUBE_DATA_API_KEY"), "${{ secrets.YOUTUBE_DATA_API_KEY }}")
 
         self.assertIn("pip install .", feed_runs)
         self.assertIn("brief feed-build", feed_runs)
         self.assertIn("--out-dir _feeds_out", feed_runs)
         self.assertIn("--prev-feeds-dir _prev_feeds", feed_runs)
+        self.assertIn("--allow-partial-x", feed_runs)
+        self.assertIn("--summary-out _feed_build_summary.json", feed_runs)
         self.assertIn("git ls-remote --exit-code --heads origin feeds", feed_runs)
         self.assertIn("set +e", feed_runs)
         self.assertIn("rc=$?", feed_runs)
@@ -418,6 +423,8 @@ class WorkflowsAndSkillTests(unittest.TestCase):
         self.assertIn('exit "$rc"', feed_runs)
         self.assertIn("git init -b feeds", feed_runs)
         self.assertIn("git push --force origin HEAD:refs/heads/feeds", feed_runs)
+        self.assertIn("Check X feed build status", "\n".join(str(s.get("name") or "") for s in feed_steps))
+        self.assertIn("x_status", feed_runs)
         self.assertNotIn("refs/heads/main", feed_runs)
 
         hygiene_errors = check_repo(REPO_ROOT, files=[".github/workflows/ci.yml", ".github/workflows/generate-feeds.yml"])

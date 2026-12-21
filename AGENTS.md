@@ -15,7 +15,8 @@
 - **Atomic locked state writes**: Guard shared JSON state mutations through `atomic_json_write` / `atomic_json_update` (`fcntl.flock` / `msvcrt.locking` + `os.replace`) in `src/builder_brief/io_utils.py`.
 - **Zero creator analytics leak**: `feed_client.py` (`_strip_creator_analytics`) strips `views`, `likes`, `comments`, `score`, `rel_adj`, `eng_bonus`, `channel_weight`, `guest_mult`, `channel_baseline`, `mature_count`, `true_velocity`, and `samples` before Step-1 podcast drafting. Never expose creator vanity metrics in reader digests.
 - **SSRF-safe external blog fetching**: Route public article scraping through `fetch_public_article_text` (`io_utils.py`), validating both the initial host and every redirect hop against loopback, private, link-local, multicast, and reserved IPs with bounded response sizes.
-- **Zero secret or path leaks**: Never pass credentials in CLI flags or log secrets/personal paths to `stdout` or `stderr`; mask errors through `redact_with_secrets` / `redact_secrets`.
+- **Zero secret or path leaks**: Never pass credentials in CLI flags or log secrets/personal paths to `stdout` or `stderr`; mask errors through `redact_with_secrets` / `redact_secret_values` / `redact_secrets` (including `SOCIALDATA_API_KEY`, `X_BEARER_TOKEN`, and `TWITTERAPI_IO_KEY`).
+- **Pluggable X backends & decoupled central feeds**: Route X API selection/normalization through `src/builder_brief/x_providers.py` (`socialdata` > `x_api_v2` > legacy `twitterapi_io` compat, keeping the 24-key row schema identical and per-request auth headers only). Keep `brief feed-build --allow-partial-x` able to publish fresh YouTube podcast pools even when X fails.
 
 ## 3. Verification & Transcript Integrity Gates
 

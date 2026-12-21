@@ -113,7 +113,7 @@ Want full verbatim transcripts or illustrated publication workflows? Check out t
 | Mode | Required Keys | Data Source | Best For |
 | :--- | :--- | :--- | :--- |
 | **Zero-Key Day-1 (`central_feed`)** | None (`$0`) | Maintainer-hosted rolling orphan `feeds` branch (`feed-x.json`, `feed-x-weekly.json`, `feed-podcasts-pool.json`) + local free YouTube transcripts | Instant onboarding, starter X List + customizable subset of the 16 starter YouTube channels |
-| **Private BYOK (`byok` / `--live`)** | `TWITTERAPI_IO_KEY` (for custom X List / live X), optional `YOUTUBE_DATA_API_KEY` (1-unit batch enrichment; falls back to polite watch HTML), optional `YOUTUBE_TRANSCRIPT_API_KEY` | Direct `twitterapi.io` API, local YouTube RSS + SQLite (`podcast_radar.db`) | Custom X Lists, custom YouTube channels, full private control |
+| **Private BYOK (`byok` / `--live`)** | `SOCIALDATA_API_KEY` (~`$3–4/mo`) or `X_BEARER_TOKEN` (Official X API v2) for custom X List / live X (optional `X_API_PROVIDER`; legacy `TWITTERAPI_IO_KEY` discontinued Dec 2026, kept only for custom compatible mirrors), optional `YOUTUBE_DATA_API_KEY` (1-unit batch enrichment; falls back to polite watch HTML), optional `YOUTUBE_TRANSCRIPT_API_KEY` | Direct SocialData / Official X API v2 (or legacy mirror), local YouTube RSS + SQLite (`podcast_radar.db`) | Custom X Lists, custom YouTube channels, full private control |
 
 ### Optional Headless Automation (`brief draft` & `brief auto`)
 
@@ -141,7 +141,7 @@ See [./.env.example](./.env.example) and [./config/config-schema.json](./config/
 | `brief auto <x\|podcast-week\|yt> [--url URL] [--live]` | End-to-end headless cron runner (`prepare` → `draft` → `verify-yt`/`record-x` → `delivery.command`) |
 | `brief resolve-channel <@handle ...>` | Resolve YouTube `@handle`s or channel URLs to `UC...` channel IDs |
 | `brief sync-roster [--list-id ID] [--members-json FILE]` | Sync clickable X List and YouTube starter rosters inside README marker blocks |
-| `brief feed-build --out-dir DIR [--prev-feeds-dir DIR] [--state-in FILE]` | Maintainer GitHub Actions builder for rolling central feed JSON snapshots |
+| `brief feed-build --out-dir DIR [--prev-feeds-dir DIR] [--state-in FILE] [--allow-partial-x] [--summary-out FILE]` | Maintainer GitHub Actions builder for rolling central feed JSON snapshots (decouples X failures from YouTube when `--allow-partial-x` is set) |
 | `brief demo [x\|podcast-week\|yt]` | Print bundled offline sample Markdown briefs (`0` network, `0` keys) |
 | `brief doctor [--online]` | Inspect Python version, config validity, timezone, optional keys, and feed reachability |
 

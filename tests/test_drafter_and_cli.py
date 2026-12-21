@@ -674,11 +674,16 @@ class DrafterAndCliTests(unittest.TestCase):
 
             # doctor never prints raw secrets
             u_dir = _seed_user_dir(tmp_path)
+            secret_sd = "sd_doctor_secret_token_11111"
+            secret_xb = "xv2_doctor_bearer_token_22222"
             secret_x = "xapi_secret_token_987654"
             secret_llm = "sk-" + "doctor_secret_key_abcdef12345"
             secret_yt = "AIza" + "DoctorYouTubeSecretKey123456789012"
             secret_proxy = "http" + "://puser:ppass_secret@proxy.example:8443"
             (u_dir / ".env").write_text(
+                f"SOCIALDATA_API_KEY={secret_sd}\n"
+                f"X_BEARER_TOKEN={secret_xb}\n"
+                f"X_API_PROVIDER=socialdata\n"
                 f"TWITTERAPI_IO_KEY={secret_x}\n"
                 f"LLM_API_KEY={secret_llm}\n"
                 f"YOUTUBE_DATA_API_KEY={secret_yt}\n"
@@ -691,6 +696,9 @@ class DrafterAndCliTests(unittest.TestCase):
                 for k, v in os.environ.items()
                 if k
                 not in {
+                    "SOCIALDATA_API_KEY",
+                    "X_BEARER_TOKEN",
+                    "X_API_PROVIDER",
                     "TWITTERAPI_IO_KEY",
                     "YOUTUBE_DATA_API_KEY",
                     "YOUTUBE_TRANSCRIPT_API_KEY",
@@ -715,8 +723,11 @@ class DrafterAndCliTests(unittest.TestCase):
             )
             self.assertEqual(proc_doc.returncode, 0, msg=proc_doc.stderr)
             combined_doc = proc_doc.stdout + "\n" + proc_doc.stderr
-            for leak in (secret_x, secret_llm, secret_yt, "puser", "ppass_secret"):
+            for leak in (secret_sd, secret_xb, secret_x, secret_llm, secret_yt, "puser", "ppass_secret"):
                 self.assertNotIn(leak, combined_doc)
+            self.assertIn("SOCIALDATA_API_KEY: set", proc_doc.stdout)
+            self.assertIn("X_BEARER_TOKEN: set", proc_doc.stdout)
+            self.assertIn("X_API_PROVIDER: set", proc_doc.stdout)
             self.assertIn("TWITTERAPI_IO_KEY: set", proc_doc.stdout)
             self.assertIn("LLM_API_KEY: set", proc_doc.stdout)
             self.assertIn("YOUTUBE_TRANSCRIPT_API_KEY: not set", proc_doc.stdout)
@@ -816,13 +827,27 @@ class DrafterAndCliTests(unittest.TestCase):
             self.assertNotIn(secret_x, proc_doc_agent.stdout)
 
             # main() top-level error handler redacts DEFAULT_USER_DIR/.env secrets even when --user-dir is omitted
+            (py_u_dir / ".env").write_text(
+                f"AGENT_CMD=python\n"
+                f"LLM_MODEL=python-claude-custom\n"
+                f"LLM_API_KEY={default_secret}\n"
+                f"SOCIALDATA_API_KEY={secret_sd}\n"
+                f"X_BEARER_TOKEN={secret_xb}\n"
+                f"TWITTERAPI_IO_KEY={secret_x}\n",
+                encoding="utf-8",
+            )
             buf_main_err = io.StringIO()
             with patch("builder_brief.cli.DEFAULT_USER_DIR", py_u_dir):
-                with patch("builder_brief.cli.load_config", side_effect=RuntimeError(f"boom {default_secret}")):
+                with patch(
+                    "builder_brief.cli.load_config",
+                    side_effect=RuntimeError(f"boom {default_secret} {secret_sd} {secret_xb}"),
+                ):
                     with contextlib.redirect_stderr(buf_main_err):
                         rc_main_err = cli.main(["prepare-x"])
             self.assertEqual(rc_main_err, 1)
             self.assertNotIn(default_secret, buf_main_err.getvalue())
+            self.assertNotIn(secret_sd, buf_main_err.getvalue())
+            self.assertNotIn(secret_xb, buf_main_err.getvalue())
             self.assertIn("***", buf_main_err.getvalue())
 
 

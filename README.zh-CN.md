@@ -113,7 +113,7 @@ Starter X List: [https://x.com/i/lists/2122626655709729074](https://x.com/i/list
 | 模式 | 所需密钥 | 数据来源 | 适用场景 |
 | :--- | :--- | :--- | :--- |
 | **零密钥首日模式（`central_feed`）** | 无需密钥（`$0`） | 托管维护的独立孤儿分支 `feeds`（`feed-x.json`、`feed-x-weekly.json`、`feed-podcasts-pool.json`）+ 本地免费 YouTube 字幕 | 60 秒即装即用，使用起始 X List 与 16 个起始播客频道（支持禁用/加权过滤） |
-| **私有 BYOK 模式（`byok` / `--live`）** | `TWITTERAPI_IO_KEY`（自定义 X List / 实时抓取），可选 `YOUTUBE_DATA_API_KEY`（1 配额批量元数据；缺省自动礼貌回退网页抓取），可选 `YOUTUBE_TRANSCRIPT_API_KEY` | 直连 `twitterapi.io`、本地 YouTube RSS + SQLite（`podcast_radar.db`） | 自定义 X List、添加个人 YouTube 频道、完全私有化抓取 |
+| **私有 BYOK 模式（`byok` / `--live`）** | `SOCIALDATA_API_KEY`（低成本首选，约 `$3–4/月`）或 `X_BEARER_TOKEN`（官方 X API v2）用于自定义 X List / 实时抓取（可选 `X_API_PROVIDER`；旧版 `TWITTERAPI_IO_KEY` 已于 2026 年 12 月停服，仅保留给自定义兼容镜像），可选 `YOUTUBE_DATA_API_KEY`（1 配额批量元数据；缺省自动礼貌回退网页抓取），可选 `YOUTUBE_TRANSCRIPT_API_KEY` | 直连 SocialData / 官方 X API v2（或兼容镜像）、本地 YouTube RSS + SQLite（`podcast_radar.db`） | 自定义 X List、添加个人 YouTube 频道、完全私有化抓取 |
 
 ### 无头定时自动出稿（`brief draft` 与 `brief auto`）
 
@@ -141,7 +141,7 @@ Starter X List: [https://x.com/i/lists/2122626655709729074](https://x.com/i/list
 | `brief auto <x\|podcast-week\|yt> [--url URL] [--live]` | 端到端无头定时入口（`prepare` → `draft` → `verify-yt`/`record-x` → `delivery.command`） |
 | `brief resolve-channel <@handle ...>` | 将 YouTube `@handle` 或频道链接解析为 `UC...` Channel ID |
 | `brief sync-roster [--list-id ID] [--members-json FILE]` | 同步更新中英文 README 标记块内的 X List 与 YouTube 起始名单 |
-| `brief feed-build --out-dir DIR [--prev-feeds-dir DIR] [--state-in FILE]` | 仓库维护者 GitHub Actions 中央滚动信源构建命令 |
+| `brief feed-build --out-dir DIR [--prev-feeds-dir DIR] [--state-in FILE] [--allow-partial-x] [--summary-out FILE]` | 仓库维护者 GitHub Actions 中央滚动信源构建命令（`--allow-partial-x` 可将 X 故障与 YouTube 播客池解耦） |
 | `brief demo [x\|podcast-week\|yt]` | 打印内置离线示例简报（零网络、零密钥） |
 | `brief doctor [--online]` | 检查 Python 版本、配置文件合法性、时区、可选密钥与连通性 |
 

@@ -48,6 +48,7 @@ from builder_brief.roster_sync import (
 )
 from builder_brief.verify_digest import verify_deep_nav_markdown
 from builder_brief.x_fetcher import record_x_digest
+from builder_brief.x_providers import resolve_x_credentials
 
 _DEMO_SAMPLES = {
     "x": "sample-x-digest.md",
@@ -56,6 +57,8 @@ _DEMO_SAMPLES = {
 }
 
 _DOCTOR_SECRET_KEYS = (
+    "SOCIALDATA_API_KEY",
+    "X_BEARER_TOKEN",
     "TWITTERAPI_IO_KEY",
     "YOUTUBE_DATA_API_KEY",
     "YOUTUBE_TRANSCRIPT_API_KEY",
@@ -64,6 +67,9 @@ _DOCTOR_SECRET_KEYS = (
 )
 
 _DOCTOR_DISPLAY_KEYS = (
+    "SOCIALDATA_API_KEY",
+    "X_BEARER_TOKEN",
+    "X_API_PROVIDER",
     "TWITTERAPI_IO_KEY",
     "YOUTUBE_DATA_API_KEY",
     "YOUTUBE_TRANSCRIPT_API_KEY",
@@ -296,9 +302,9 @@ def _cmd_sync_roster(args: argparse.Namespace) -> int:
         else:
             raise ValueError("--members-json must contain a list or {'members': [...]} object")
     else:
-        api_key = (os.environ.get("TWITTERAPI_IO_KEY") or "").strip()
+        x_provider, api_key = resolve_x_credentials()
         if api_key:
-            members = fetch_x_list_members(list_id, api_key)
+            members = fetch_x_list_members(list_id, api_key, provider=x_provider or None)
             save_x_starter_roster(repo_root, members, list_id)
 
     updated = sync_readme_rosters(repo_root, x_members=members, list_id=list_id)
@@ -316,7 +322,7 @@ def _cmd_sync_roster(args: argparse.Namespace) -> int:
 def _cmd_feed_build(args: argparse.Namespace) -> int:
     u_dir = _resolve_user_dir(args.user_dir)
     apply_user_env(u_dir)
-    x_api_key = (os.environ.get("TWITTERAPI_IO_KEY") or "").strip()
+    x_provider, x_api_key = resolve_x_credentials()
     youtube_api_key = (os.environ.get("YOUTUBE_DATA_API_KEY") or "").strip()
     x_list_id = str(args.list_id or os.environ.get("X_LIST_ID") or DEFAULT_X_LIST_ID).strip()
 
@@ -324,12 +330,16 @@ def _cmd_feed_build(args: argparse.Namespace) -> int:
         Path(args.out_dir).expanduser(),
         x_api_key=x_api_key,
         x_list_id=x_list_id,
+        x_provider=x_provider or None,
+        allow_partial_x=bool(args.allow_partial_x),
         youtube_api_key=youtube_api_key,
         prev_feeds_dir=Path(args.prev_feeds_dir).expanduser() if args.prev_feeds_dir else None,
         prev_feeds_base_url=args.prev_feeds_base_url,
         state_in=Path(args.state_in).expanduser() if args.state_in else None,
         repo_root=_resolve_repo_root(args.repo_root),
     )
+    if args.summary_out:
+        _write_json_output(summary, args.summary_out)
     _write_json_output(summary, None)
     return 0
 
@@ -454,7 +464,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     # 1. prepare-x
     p_px = sub.add_parser("prepare-x", help="Fetch X context (central feed or BYOK) and resolve prompts")
-    p_px.add_argument("--live", action="store_true", help="Force live BYOK fetch using TWITTERAPI_IO_KEY")
+    p_px.add_argument(
+        "--live",
+        action="store_true",
+        help="Force live BYOK fetch using SOCIALDATA_API_KEY, X_BEARER_TOKEN, or TWITTERAPI_IO_KEY",
+    )
     p_px.add_argument("--window", choices=("daily", "weekly"), default=None, help="Override X window")
     p_px.add_argument("--out", default=None, help="Write JSON payload atomically to FILE")
     p_px.add_argument("--user-dir", default=None, help="Override user state directory")
@@ -537,6 +551,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_fb.add_argument("--prev-feeds-base-url", default=None, help="Base URL for previous central feed snapshots")
     p_fb.add_argument("--state-in", default=None, help="Path to previous feed-podcast-state.json")
     p_fb.add_argument("--list-id", default=None, help="Override X List ID")
+    p_fb.add_argument("--allow-partial-x", action="store_true", help="Preserve previous X feed and still publish YouTube on X failure")
+    p_fb.add_argument("--summary-out", default=None, help="Write build summary JSON atomically to FILE")
     p_fb.add_argument("--repo-root", default=None, help="Override repository root for starter sources")
     p_fb.add_argument("--user-dir", default=None, help="Override user directory for .env lookup")
     p_fb.set_defaults(handler=_cmd_feed_build)

@@ -21,7 +21,6 @@ from builder_brief.io_utils import (
     fetch_public_article_text,
     get_thread_session,
     parallel_map,
-    redact_secrets,
     resolve_tz,
     tz_now,
     url_key,
@@ -39,9 +38,24 @@ from builder_brief.x_content import (
     looks_like_thread_start,
     looks_truncated_tweet,
 )
+from builder_brief.x_providers import (
+    TWITTERAPI_IO_BASE,
+    fetch_socialdata_article,
+    fetch_socialdata_comments,
+    fetch_socialdata_list_page,
+    fetch_socialdata_thread,
+    fetch_socialdata_tweet_by_id,
+    fetch_x_v2_conversation_tweets,
+    fetch_x_v2_list_page,
+    format_http_error,
+    provider_backend_label,
+    redact_secret_values,
+    resolve_x_credentials,
+)
 
-TWITTERAPI_IO_BASE = "https://api.twitterapi.io"
 _TWITTERAPI_RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
+_X_ARTICLE_ID_RE = re.compile(r"/i/article/(\d+)", re.IGNORECASE)
+__all__ = ["TWITTERAPI_IO_BASE"]
 
 DEFAULT_LIST_SCAN_LIMIT = 300
 WEEKLY_LIST_SCAN_LIMIT = 1500
@@ -382,7 +396,7 @@ def _twitterapi_get(
                 delay = 2 * (2 ** (attempt - 1))
                 print(
                     f"[WARN] twitterapi.io network error (attempt {attempt}/{max_attempts}): "
-                    f"{redact_secrets(str(exc))}; retrying in {delay}s",
+                    f"{redact_secret_values(str(exc), api_key)}; retrying in {delay}s",
                     file=sys.stderr,
                 )
                 time.sleep(delay)
@@ -424,7 +438,7 @@ def _fetch_tweets_by_ids(tweet_ids: list[str], api_key: str) -> dict[str, dict[s
             payload = resp.json()
         except Exception as exc:
             print(
-                f"[WARN] Batch tweet hydration failed ({len(batch)} items): {redact_secrets(str(exc))}",
+                f"[WARN] Batch tweet hydration failed ({len(batch)} items): {redact_secret_values(str(exc), api_key)}",
                 file=sys.stderr,
             )
             continue
@@ -500,31 +514,16 @@ def _merge_thread_parts(
     return merged[:cap]
 
 
-def _fetch_author_self_thread(
+def _filter_self_thread_tweets(
+    raw_tweets: list[dict[str, Any]],
     tweet_id: str,
     root_handle: str,
-    api_key: str,
     *,
     conversation_id: str | None = None,
     max_parts: int = DEFAULT_SELF_THREAD_MAX_TWEETS,
     seed_chain_ids: set[str] | None = None,
 ) -> list[dict[str, Any]]:
-    """Fetch chronological author self-thread continuation tweets via /twitter/tweet/thread_context."""
-    resp = _twitterapi_get(
-        "/twitter/tweet/thread_context",
-        params={"tweetId": str(tweet_id)},
-        api_key=api_key,
-        timeout=18,
-        max_attempts=2,
-    )
-    if resp.status_code >= 400:
-        return []
-    payload = resp.json()
-    raw_tweets = (
-        payload.get("tweets") or payload.get("data") or []
-        if isinstance(payload, dict)
-        else (payload if isinstance(payload, list) else [])
-    )
+    """Filter and chronologically stitch same-author continuation tweets from any provider."""
     root_id_s = str(tweet_id).strip()
     expected_conv = str(conversation_id or tweet_id).strip()
     root_handle_l = (root_handle or "").strip().lower()
@@ -580,6 +579,56 @@ def _fetch_author_self_thread(
     return _merge_thread_parts([], parts, root_id=root_id_s, max_parts=max_parts)
 
 
+def _fetch_author_self_thread(
+    tweet_id: str,
+    root_handle: str,
+    api_key: str,
+    *,
+    provider: str = "twitterapi_io",
+    conversation_id: str | None = None,
+    max_parts: int = DEFAULT_SELF_THREAD_MAX_TWEETS,
+    seed_chain_ids: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Fetch chronological author self-thread continuation tweets for the active backend."""
+    if provider == "socialdata":
+        raw_tweets = fetch_socialdata_thread(
+            str(tweet_id),
+            api_key,
+            session_getter=lambda: get_thread_session(),
+        )
+    elif provider == "x_api_v2":
+        raw_tweets = fetch_x_v2_conversation_tweets(
+            str(conversation_id or tweet_id),
+            api_key,
+            author_handle=root_handle,
+            session_getter=lambda: get_thread_session(),
+        )
+    else:
+        resp = _twitterapi_get(
+            "/twitter/tweet/thread_context",
+            params={"tweetId": str(tweet_id)},
+            api_key=api_key,
+            timeout=18,
+            max_attempts=2,
+        )
+        if resp.status_code >= 400:
+            return []
+        payload = resp.json()
+        raw_tweets = (
+            payload.get("tweets") or payload.get("data") or []
+            if isinstance(payload, dict)
+            else (payload if isinstance(payload, list) else [])
+        )
+    return _filter_self_thread_tweets(
+        raw_tweets,
+        tweet_id,
+        root_handle,
+        conversation_id=conversation_id,
+        max_parts=max_parts,
+        seed_chain_ids=seed_chain_ids,
+    )
+
+
 def _select_top_replies(
     candidates: list[dict[str, Any]],
     *,
@@ -595,32 +644,17 @@ def _select_top_replies(
     return [{k: v for k, v in d.items() if k != "_score"} for d in picked[:max_replies]]
 
 
-def _fetch_tweet_top_replies(
+def _filter_and_score_replies(
+    raw_replies: list[dict[str, Any]],
     tweet_id: str,
     root_handle: str,
-    api_key: str,
     *,
     max_replies: int = 4,
     conversation_id: str | None = None,
     exclude_ids: set[str] | None = None,
     apply_cap: bool = True,
 ) -> list[dict[str, Any]]:
-    """Fetch ad-filtered Relevance replies via /twitter/tweet/replies/v2."""
-    resp = _twitterapi_get(
-        "/twitter/tweet/replies/v2",
-        params={"tweetId": str(tweet_id), "queryType": "Relevance"},
-        api_key=api_key,
-        timeout=18,
-        max_attempts=2,
-    )
-    if resp.status_code >= 400:
-        return []
-    payload = resp.json()
-    raw_replies = (
-        payload.get("tweets") or payload.get("replies") or payload.get("data") or []
-        if isinstance(payload, dict)
-        else []
-    )
+    """Strip ads/mismatched conversations, filter short chatter, and rank replies."""
     cleaned: list[dict[str, Any]] = []
     seen_ids: set[str] = {str(tweet_id)} | {str(x).strip() for x in (exclude_ids or set()) if str(x).strip()}
     expected_conv = str(conversation_id or tweet_id).strip()
@@ -674,6 +708,58 @@ def _fetch_tweet_top_replies(
     if apply_cap:
         return _select_top_replies(cleaned, max_replies=max_replies, max_author_replies=MAX_AUTHOR_SELF_REPLIES)
     return cleaned
+
+
+def _fetch_tweet_top_replies(
+    tweet_id: str,
+    root_handle: str,
+    api_key: str,
+    *,
+    provider: str = "twitterapi_io",
+    max_replies: int = 4,
+    conversation_id: str | None = None,
+    exclude_ids: set[str] | None = None,
+    apply_cap: bool = True,
+) -> list[dict[str, Any]]:
+    """Fetch ad-filtered replies for the active X backend."""
+    if provider == "socialdata":
+        raw_replies = fetch_socialdata_comments(
+            str(tweet_id),
+            api_key,
+            session_getter=lambda: get_thread_session(),
+        )
+    elif provider == "x_api_v2":
+        raw_replies = fetch_x_v2_conversation_tweets(
+            str(conversation_id or tweet_id),
+            api_key,
+            author_handle=None,
+            session_getter=lambda: get_thread_session(),
+        )
+    else:
+        resp = _twitterapi_get(
+            "/twitter/tweet/replies/v2",
+            params={"tweetId": str(tweet_id), "queryType": "Relevance"},
+            api_key=api_key,
+            timeout=18,
+            max_attempts=2,
+        )
+        if resp.status_code >= 400:
+            return []
+        payload = resp.json()
+        raw_replies = (
+            payload.get("tweets") or payload.get("replies") or payload.get("data") or []
+            if isinstance(payload, dict)
+            else []
+        )
+    return _filter_and_score_replies(
+        raw_replies,
+        tweet_id,
+        root_handle,
+        max_replies=max_replies,
+        conversation_id=conversation_id,
+        exclude_ids=exclude_ids,
+        apply_cap=apply_cap,
+    )
 
 
 def _fetch_twitterapi_article(tweet_id: str, api_key: str) -> tuple[str, str]:
@@ -746,6 +832,17 @@ def _pick_diverse_reply_candidates(
     return picked
 
 
+def _extract_article_id_from_tweet(tweet_obj: dict[str, Any]) -> str:
+    art_obj = tweet_obj.get("article") if isinstance(tweet_obj.get("article"), dict) else None
+    if art_obj and str(art_obj.get("id") or "").strip():
+        return str(art_obj["id"]).strip()
+    for _, dest in extract_url_pairs(tweet_obj):
+        match = _X_ARTICLE_ID_RE.search(dest)
+        if match:
+            return match.group(1)
+    return ""
+
+
 def _build_tweet_row(
     t: dict[str, Any],
     *,
@@ -757,10 +854,11 @@ def _build_tweet_row(
     sent_set: set[str],
     article_max_chars: int,
 ) -> dict[str, Any]:
-    """Build a pinned-schema X row dictionary from a raw twitterapi.io tweet payload."""
+    """Build a pinned-schema X row dictionary from a canonical tweet payload."""
     url = f"https://x.com/{handle}/status/{t_id}"
     has_art = has_x_article(t)
     art_obj = t.get("article") if isinstance(t.get("article"), dict) else None
+    art_id = _extract_article_id_from_tweet(t) if has_art else ""
     art_title = str(art_obj.get("title") or "").strip() if art_obj else ""
     art_complete = has_complete_article_body(art_obj)
     _, initial_raw = extract_article_text(art_obj) if art_obj else ("", "")
@@ -804,6 +902,7 @@ def _build_tweet_row(
         "_conv_id": conv_id,
         "_needs_hydrate": looks_truncated_tweet(t),
         "_article_complete": art_complete,
+        "_article_id": art_id,
     }
     row["heat_score"] = calc_discussion_heat(row)
     return row
@@ -874,14 +973,35 @@ def _hydrate_note_tweets(
     rows: list[dict[str, Any]],
     api_key: str,
     *,
+    provider: str = "twitterapi_io",
     article_max_chars: int,
     sent_set: set[str],
 ) -> int:
-    """Hydrate truncated Note Tweets in a single batched /twitter/tweets call (up to 20 IDs)."""
+    """Hydrate truncated Note Tweets for twitterapi.io (batch) or socialdata (per-ID); skipped on x_api_v2."""
+    if provider == "x_api_v2":
+        return 0
     hydrate_rows = [r for r in rows if r.get("_needs_hydrate")][:20]
     if not hydrate_rows:
         return 0
-    hydrated_map = _fetch_tweets_by_ids([str(r["id"]) for r in hydrate_rows], api_key)
+    if provider == "socialdata":
+        hydrated_map: dict[str, dict[str, Any]] = {}
+        for row in hydrate_rows:
+            tid = str(row["id"])
+            try:
+                item = fetch_socialdata_tweet_by_id(
+                    tid,
+                    api_key,
+                    session_getter=lambda: get_thread_session(),
+                )
+                if item:
+                    hydrated_map[tid] = item
+            except Exception as exc:
+                print(
+                    f"[WARN] SocialData tweet hydration failed for {tid}: {redact_secret_values(str(exc), api_key)}",
+                    file=sys.stderr,
+                )
+    else:
+        hydrated_map = _fetch_tweets_by_ids([str(r["id"]) for r in hydrate_rows], api_key)
     hydrated_count = 0
     for row in hydrate_rows:
         full_obj = hydrated_map.get(str(row["id"]))
@@ -912,6 +1032,8 @@ def _hydrate_note_tweets(
                     row["article_total_chars"] = total_c
                     row["article_truncated"] = is_trunc
                     row["_article_complete"] = True
+                if not row.get("_article_id"):
+                    row["_article_id"] = _extract_article_id_from_tweet(full_obj)
         row["heat_score"] = calc_discussion_heat(row)
     return hydrated_count
 
@@ -920,6 +1042,7 @@ def _enrich_rows_concurrently(
     rows: list[dict[str, Any]],
     api_key: str,
     *,
+    provider: str = "twitterapi_io",
     article_max_chars: int,
     ext_blog_max_chars: int,
     article_fetch_limit: int,
@@ -930,7 +1053,11 @@ def _enrich_rows_concurrently(
     ext_blog_fetch_limit: int,
 ) -> tuple[int, int]:
     """Run 4-way concurrent enrichment: X Articles, self-threads, replies, external blogs."""
-    article_rows = [r for r in rows if r.get("has_article") and not r.get("_article_complete")][:article_fetch_limit]
+    article_rows = (
+        []
+        if provider == "x_api_v2"
+        else [r for r in rows if r.get("has_article") and not r.get("_article_complete")][:article_fetch_limit]
+    )
 
     thread_candidates = [
         r
@@ -977,6 +1104,14 @@ def _enrich_rows_concurrently(
         kind, row_obj, ext_u = task
         if kind == "article":
             with twitter_sem:
+                if provider == "socialdata":
+                    target_id = str(row_obj.get("_article_id") or row_obj["id"]).strip()
+                    art_obj = fetch_socialdata_article(
+                        target_id,
+                        api_key,
+                        session_getter=lambda: get_thread_session(),
+                    )
+                    return extract_article_text(art_obj) if art_obj else ("", "")
                 return _fetch_twitterapi_article(str(row_obj["id"]), api_key)
         if kind == "thread":
             with twitter_sem:
@@ -985,6 +1120,7 @@ def _enrich_rows_concurrently(
                     str(row_obj["id"]),
                     row_obj["author_handle"],
                     api_key,
+                    provider=provider,
                     conversation_id=str(row_obj.get("_conv_id") or row_obj["id"]),
                     max_parts=self_thread_max_tweets,
                     seed_chain_ids=seed_ids,
@@ -995,6 +1131,7 @@ def _enrich_rows_concurrently(
                     str(row_obj["id"]),
                     row_obj["author_handle"],
                     api_key,
+                    provider=provider,
                     conversation_id=str(row_obj.get("_conv_id") or row_obj["id"]),
                     apply_cap=False,
                 )
@@ -1004,7 +1141,7 @@ def _enrich_rows_concurrently(
         kind, row_obj, _ = task
         if kind in ("article", "thread", "replies"):
             print(
-                f"[WARN] Enrichment ({kind}) failed for {row_obj['url']}: {redact_secrets(str(exc))}",
+                f"[WARN] Enrichment ({kind}) failed for {row_obj['url']}: {redact_secret_values(str(exc), api_key)}",
                 file=sys.stderr,
             )
 
@@ -1076,6 +1213,7 @@ def fetch_x_list(
     list_id: str,
     api_key: str,
     *,
+    provider: str | None = None,
     sent_before: set[str] | None = None,
     window_hours: int = 24,
     per_account_cap: int = DEFAULT_PER_ACCOUNT_CAP,
@@ -1088,17 +1226,25 @@ def fetch_x_list(
     article_fetch_limit: int = DEFAULT_ARTICLE_FETCH_LIMIT,
     thread_fetch_limit: int = DEFAULT_THREAD_FETCH_LIMIT,
     self_thread_max_tweets: int = DEFAULT_SELF_THREAD_MAX_TWEETS,
-    reply_fetch_limit: int = DEFAULT_REPLY_FETCH_LIMIT,
+    reply_fetch_limit: int | None = None,
     reply_min_replies: int = DEFAULT_REPLY_MIN_REPLIES,
     ext_blog_fetch_limit: int = DEFAULT_EXT_BLOG_FETCH_LIMIT,
     cross_author_target_cap: int = DEFAULT_CROSS_AUTHOR_TARGET_CAP,
     now: datetime | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Fetch, stitch, score, filter, and enrich X List discussions (strictly read-only on disk)."""
-    clean_api_key = (api_key or "").strip()
+    eff_provider, clean_api_key = resolve_x_credentials(api_key=api_key, provider=provider)
     if not clean_api_key:
-        raise ValueError("TWITTERAPI_IO_KEY is required for live X List fetching")
+        raise ValueError(
+            "X API key is required for live X List fetching "
+            "(set SOCIALDATA_API_KEY, X_BEARER_TOKEN, or TWITTERAPI_IO_KEY)"
+        )
     parsed_list_id = _parse_list_id(list_id)
+    eff_reply_fetch_limit = (
+        int(reply_fetch_limit)
+        if reply_fetch_limit is not None
+        else (min(DEFAULT_REPLY_FETCH_LIMIT, 4) if eff_provider == "x_api_v2" else DEFAULT_REPLY_FETCH_LIMIT)
+    )
 
     now_utc = now.astimezone(timezone.utc) if now is not None else tz_now("UTC").astimezone(timezone.utc)
     cutoff = now_utc - timedelta(hours=int(window_hours))
@@ -1120,34 +1266,51 @@ def fetch_x_list(
     cursor = ""
 
     for _ in range(eff_scan_limit):
-        params: dict[str, str | int] = {
-            "listId": parsed_list_id,
-            "sinceTime": since_ts,
-            "includeReplies": "true" if include_replies else "false",
-        }
-        if cursor:
-            params["cursor"] = cursor
+        if eff_provider == "socialdata":
+            tweets, next_cursor, has_next = fetch_socialdata_list_page(
+                parsed_list_id,
+                clean_api_key,
+                cursor=cursor,
+                session_getter=lambda: get_thread_session(),
+            )
+        elif eff_provider == "x_api_v2":
+            tweets, next_cursor, has_next = fetch_x_v2_list_page(
+                parsed_list_id,
+                clean_api_key,
+                pagination_token=cursor,
+                session_getter=lambda: get_thread_session(),
+            )
+        else:
+            params: dict[str, str | int] = {
+                "listId": parsed_list_id,
+                "sinceTime": since_ts,
+                "includeReplies": "true" if include_replies else "false",
+            }
+            if cursor:
+                params["cursor"] = cursor
 
-        resp = _twitterapi_get(
-            "/twitter/list/tweets",
-            params=params,
-            api_key=clean_api_key,
-            timeout=25,
-            max_attempts=4,
-        )
-        if resp.status_code >= 400:
-            raw_detail = str(getattr(resp, "text", "") or "")[:4000]
-            if len(clean_api_key) >= 4:
-                raw_detail = raw_detail.replace(clean_api_key, "***")
-            raise RuntimeError(f"twitterapi.io HTTP {resp.status_code}: {redact_secrets(raw_detail)[:240]}")
-        data = resp.json()
-        if not isinstance(data, dict):
-            raise RuntimeError(f"twitterapi.io returned non-object JSON: {redact_secrets(str(data)[:4000])[:200]}")
-        if str(data.get("status", "")).lower() == "error":
-            err_detail = data.get("msg") or data.get("message") or data
-            raise RuntimeError(f"twitterapi.io error: {redact_secrets(str(err_detail))}")
+            resp = _twitterapi_get(
+                "/twitter/list/tweets",
+                params=params,
+                api_key=clean_api_key,
+                timeout=25,
+                max_attempts=4,
+            )
+            if resp.status_code >= 400:
+                raise RuntimeError(format_http_error("twitterapi_io", resp.status_code, resp.text, clean_api_key))
+            data = resp.json()
+            if not isinstance(data, dict):
+                raise RuntimeError(
+                    f"twitterapi.io returned non-object JSON: {redact_secret_values(str(data)[:4000], clean_api_key)[:200]}"
+                )
+            if str(data.get("status", "")).lower() == "error":
+                err_detail = data.get("msg") or data.get("message") or data
+                raise RuntimeError(f"twitterapi.io error: {redact_secret_values(str(err_detail), clean_api_key)}")
 
-        tweets = data.get("tweets") or []
+            tweets = data.get("tweets") or []
+            next_cursor = str(data.get("next_cursor") or data.get("nextCursor") or "").strip()
+            has_next = bool(data.get("has_next_page", data.get("hasNextPage", bool(next_cursor))))
+
         if not tweets:
             break
 
@@ -1221,8 +1384,6 @@ def fetch_x_list(
         if stop_early or scanned >= eff_scan_limit:
             break
 
-        next_cursor = str(data.get("next_cursor") or data.get("nextCursor") or "").strip()
-        has_next = bool(data.get("has_next_page", data.get("hasNextPage", bool(next_cursor))))
         if not has_next or not next_cursor or next_cursor in seen_cursors:
             break
         seen_cursors.add(next_cursor)
@@ -1252,18 +1413,20 @@ def fetch_x_list(
         hydrated_long_tweets = _hydrate_note_tweets(
             rows,
             clean_api_key,
+            provider=eff_provider,
             article_max_chars=article_max_chars,
             sent_set=sent_set,
         )
         enriched_blogs, enriched_replies = _enrich_rows_concurrently(
             rows,
             clean_api_key,
+            provider=eff_provider,
             article_max_chars=article_max_chars,
             ext_blog_max_chars=ext_blog_max_chars,
             article_fetch_limit=article_fetch_limit,
             thread_fetch_limit=thread_fetch_limit,
             self_thread_max_tweets=self_thread_max_tweets,
-            reply_fetch_limit=reply_fetch_limit,
+            reply_fetch_limit=eff_reply_fetch_limit,
             reply_min_replies=reply_min_replies,
             ext_blog_fetch_limit=ext_blog_fetch_limit,
         )
@@ -1274,9 +1437,10 @@ def fetch_x_list(
         row.pop("_conv_id", None)
         row.pop("_needs_hydrate", None)
         row.pop("_article_complete", None)
+        row.pop("_article_id", None)
 
     stats: dict[str, Any] = {
-        "backend": "twitterapi.io",
+        "backend": provider_backend_label(eff_provider),
         "list_id": parsed_list_id,
         "window_hours": int(window_hours),
         "list_scan_limit": eff_scan_limit,

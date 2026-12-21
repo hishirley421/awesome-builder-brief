@@ -36,6 +36,8 @@ _DEFAULT_MODELS = {
     "anthropic": "claude-sonnet-4-20250514",
 }
 _SECRET_ENV_KEYS = (
+    "SOCIALDATA_API_KEY",
+    "X_BEARER_TOKEN",
     "TWITTERAPI_IO_KEY",
     "YOUTUBE_DATA_API_KEY",
     "YOUTUBE_TRANSCRIPT_API_KEY",

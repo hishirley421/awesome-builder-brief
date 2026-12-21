@@ -47,7 +47,7 @@ Run this onboarding whenever `~/.awesome-builder-brief/config.json` is missing o
      - Starter X List [`2122626655709729074`](https://x.com/i/lists/2122626655709729074)
      - 16 curated starter YouTube channels in [`config/starter-sources.json`](./config/starter-sources.json)
    - Ask whether to start with these defaults (`$0` `central_feed`, zero keys) or customize:
-     - **Custom X List:** set `x.list_id` and `x.mode = "byok"` (requires `TWITTERAPI_IO_KEY` in `~/.awesome-builder-brief/.env`).
+     - **Custom X List:** set `x.list_id` and `x.mode = "byok"` (requires `SOCIALDATA_API_KEY` or `X_BEARER_TOKEN` in `~/.awesome-builder-brief/.env`; legacy `TWITTERAPI_IO_KEY` kept for compatible mirrors only).
      - **Custom YouTube Channels / Guests:** resolve handles via `.venv/bin/brief resolve-channel <@handle ...>`, add entries to `podcast.custom_channels`, mute unwanted starters in `podcast.disabled_starter_handles`, or boost speakers in `podcast.extra_guests` (`0` YouTube key needed; optional `YOUTUBE_DATA_API_KEY` enables 1-unit batch stats).
 2. **Independent Frequencies & Timezone:**
    - Ask separately for **X frequency** (`daily` | `weekly` | `on_demand` | `off`), **Podcast frequency** (`weekly` | `biweekly` | `on_demand` | `off`), preferred `schedule_time` (`HH:MM`) / `weekly_day`, and IANA `timezone` (e.g., `America/Los_Angeles`, `Asia/Shanghai`, `UTC`).
