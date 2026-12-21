@@ -872,7 +872,7 @@ Community benchmarks showed mixed gains at batch size 64.
                         "preview_text": "Teaser preview only.",
                     },
                 },
-                # Thread opener -> fetches /twitter/tweets/8003/thread and /twitter/tweets/8003/comments
+                # Thread opener -> fetches /twitter/thread/8003 and /twitter/tweets/8003/comments
                 {
                     "id_str": "8003",
                     "tweet_created_at": "2026-12-21T09:00:00.000000Z",
@@ -917,7 +917,7 @@ Community benchmarks showed mixed gains at batch size 64.
                         "markdown_source": "blocks",
                     },
                 )
-            if url.endswith("/twitter/tweets/8003/thread"):
+            if url.endswith("/twitter/thread/8003"):
                 return _make_response(
                     200,
                     {

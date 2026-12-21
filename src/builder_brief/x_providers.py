@@ -514,7 +514,7 @@ def fetch_socialdata_thread(
 ) -> list[dict[str, Any]]:
     """Fetch chronological thread tweets via SocialData."""
     resp = _provider_get(
-        f"{SOCIALDATA_BASE}/twitter/tweets/{tweet_id}/thread",
+        f"{SOCIALDATA_BASE}/twitter/thread/{tweet_id}",
         provider="socialdata",
         headers=_socialdata_headers(api_key),
         api_key=api_key,
