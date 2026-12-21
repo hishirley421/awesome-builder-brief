@@ -1092,7 +1092,7 @@ def _enrich_rows_concurrently(
     if not (article_rows or thread_candidates or reply_candidates or ext_tasks):
         return 0, 0
 
-    twitter_sem = threading.Semaphore(5)
+    twitter_sem = threading.Semaphore(2 if provider == "socialdata" else 5)
     tasks: list[tuple[str, dict[str, Any], str]] = (
         [("article", r, "") for r in article_rows]
         + [("thread", r, "") for r in thread_candidates]
@@ -1105,13 +1105,21 @@ def _enrich_rows_concurrently(
         if kind == "article":
             with twitter_sem:
                 if provider == "socialdata":
-                    target_id = str(row_obj.get("_article_id") or row_obj["id"]).strip()
-                    art_obj = fetch_socialdata_article(
-                        target_id,
-                        api_key,
-                        session_getter=lambda: get_thread_session(),
-                    )
-                    return extract_article_text(art_obj) if art_obj else ("", "")
+                    candidate_ids = [str(row_obj["id"]).strip()]
+                    alt_art_id = str(row_obj.get("_article_id") or "").strip()
+                    if alt_art_id and alt_art_id not in candidate_ids:
+                        candidate_ids.append(alt_art_id)
+                    for target_id in candidate_ids:
+                        art_obj = fetch_socialdata_article(
+                            target_id,
+                            api_key,
+                            session_getter=lambda: get_thread_session(),
+                        )
+                        if art_obj:
+                            title_txt, body_txt = extract_article_text(art_obj)
+                            if body_txt:
+                                return title_txt, body_txt
+                    return "", ""
                 return _fetch_twitterapi_article(str(row_obj["id"]), api_key)
         if kind == "thread":
             with twitter_sem:

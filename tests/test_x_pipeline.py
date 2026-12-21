@@ -908,6 +908,8 @@ Community benchmarks showed mixed gains at batch size 64.
                 return _make_response(200, sd_page_2 if cur == "sd_cur_2" else sd_page_1)
             if url.endswith("/twitter/tweets/8001"):
                 return _make_response(200, sd_hydrated_note)
+            if url.endswith("/v2/twitter/article/8002") or url.endswith("/twitter/article/8002"):
+                return _make_response(404, {"status": "error", "message": "not found"})
             if url.endswith("/v2/twitter/article/987654"):
                 return _make_response(
                     200,
