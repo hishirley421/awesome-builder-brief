@@ -1,5 +1,9 @@
 # Awesome Builder Brief
 
+[![CI](https://github.com/shirleyisdoingrightthings/awesome-builder-brief/actions/workflows/ci.yml/badge.svg)](https://github.com/shirleyisdoingrightthings/awesome-builder-brief/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB.svg)](https://www.python.org/)
+
 **English** | [简体中文](./README.zh-CN.md)
 
 Follow frontier AI builders, not influencers — turning noisy X timelines and multi-hour technical podcasts into verified, de-AI-fied pure standard Markdown digests.
