@@ -60,7 +60,7 @@ When running on `crontab`, `launchd`, or CI without an interactive agent session
 
 - **Backend A (`AGENT_CMD`)**: pipe the prompt to any local CLI agent (e.g. `AGENT_CMD="claude -p"` or `AGENT_CMD="my-agent --prompt {prompt}"`).
 - **Backend B (Pure-`requests` REST)**: set `LLM_API_KEY` plus optional `LLM_PROVIDER` (`openai` | `gemini` | `anthropic`), `LLM_BASE_URL`, and `LLM_MODEL`.
-- **Delivery Hook (`delivery.command`)**: in `~/.awesome-builder-brief/config.json`, set `delivery.mode = "local_file"` and/or `delivery.command` (receives drafted Markdown on `stdin`, plus `BRIEF_KIND`, `BRIEF_TARGET_ID`, and optional `BRIEF_FILE`). For `x`, `brief auto` commits deduplication state (`record-x`) only after the delivery hook succeeds.
+- **Delivery Hook (`delivery.command`) & Retention (`delivery.retention_days`)**: in `~/.awesome-builder-brief/config.json`, set `delivery.mode = "local_file"` and/or `delivery.command` (receives drafted Markdown on `stdin`, plus `BRIEF_KIND`, `BRIEF_TARGET_ID`, and optional `BRIEF_FILE`). Managed local digest archives (`x/`, `podcast-weekly/`, `podcast-deep-nav/`) and cached transcript copies (`cache/transcripts/*.json`) older than `delivery.retention_days` (default `7`; set `0` to disable) are automatically pruned on every run without touching unrelated files. For `x`, `brief auto` commits deduplication state (`record-x`) only after the delivery hook succeeds.
 
 ---
 

@@ -820,11 +820,29 @@ class DrafterAndCliTests(unittest.TestCase):
             )
             self.assertEqual(proc_doc_agent.returncode, 0, msg=proc_doc_agent.stderr)
             self.assertIn(f"User Dir: {py_u_dir}", proc_doc_agent.stdout)
+            self.assertIn("Local Retention: 7d", proc_doc_agent.stdout)
             self.assertIn("AGENT_CMD: set", proc_doc_agent.stdout)
             self.assertIn("LLM_MODEL: python-claude-custom", proc_doc_agent.stdout)
             self.assertIn(f"Python: {sys.version.split()[0]}", proc_doc_agent.stdout)
             self.assertNotIn(default_secret, proc_doc_agent.stdout)
             self.assertNotIn(secret_x, proc_doc_agent.stdout)
+
+            # doctor reports Local Retention: off when retention_days is explicitly 0
+            (py_u_dir / "config.json").write_text(
+                json.dumps({"delivery": {"retention_days": 0}}),
+                encoding="utf-8",
+            )
+            proc_doc_off = subprocess.run(
+                [sys.executable, "-m", "builder_brief", "doctor", "--user-dir", str(py_u_dir)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=doc_env,
+                check=False,
+            )
+            self.assertEqual(proc_doc_off.returncode, 0, msg=proc_doc_off.stderr)
+            self.assertIn("Local Retention: off", proc_doc_off.stdout)
 
             # main() top-level error handler redacts DEFAULT_USER_DIR/.env secrets even when --user-dir is omitted
             (py_u_dir / ".env").write_text(

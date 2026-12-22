@@ -6,14 +6,17 @@ import html
 import json
 import re
 import unicodedata
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from builder_brief.io_utils import (
     DEFAULT_BROWSER_UA,
+    DEFAULT_LOCAL_RETENTION_DAYS,
     atomic_json_write,
     get_thread_session,
+    prune_transcript_cache,
     redact_secrets,
 )
 
@@ -715,13 +718,20 @@ def fetch_transcript(
     paid_api_key: str = "",
     duration_seconds: int | None = None,
     metadata: dict[str, Any] | None = None,
+    cache_retention_days: int = DEFAULT_LOCAL_RETENTION_DAYS,
+    prune_cache: bool = True,
+    now: datetime | None = None,
 ) -> dict[str, Any]:
     """Fetch a verified YouTube transcript using free-first dual sources and disk cache."""
     video_id = extract_video_id(url_or_id)
     if not video_id:
         raise TranscriptError(f"Invalid YouTube URL or video ID: {url_or_id!r}")
 
-    cache_file = Path(cache_dir) / f"{video_id}.json" if cache_dir is not None else None
+    cache_file: Path | None = None
+    if cache_dir is not None:
+        if prune_cache:
+            prune_transcript_cache(cache_dir, retention_days=cache_retention_days, now=now)
+        cache_file = Path(cache_dir) / f"{video_id}.json"
     if cache_file is not None:
         cached_payload = _read_valid_cache(cache_file, video_id)
         if cached_payload is not None:

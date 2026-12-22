@@ -1282,6 +1282,58 @@ class FeedClientAndRosterTests(unittest.TestCase):
         self.assertTrue(v2_sess.get.call_args_list[0].args[0].endswith(f"/2/lists/{DEFAULT_X_LIST_ID}/members"))
         self.assertEqual(v2_sess.get.call_args_list[1].kwargs["params"]["pagination_token"], "tok_2")
 
+    def test_allow_partial_x_isolates_invalid_provider_and_weekly_merge_strips_article_id(self) -> None:
+        from builder_brief.config import DEFAULT_X_LIST_ID
+        from builder_brief.feed_client import build_central_feeds, merge_weekly_x_feed
+
+        now = datetime(2026, 12, 21, 12, 0, 0, tzinfo=timezone.utc)
+
+        # 1. merge_weekly_x_feed strips transient _article_id
+        row_with_transient = _make_x_row("x_art_1", "alice", created_dt=now - timedelta(hours=2), heat_score=600)
+        row_with_transient["_article_id"] = "998877"
+        merged_doc = merge_weekly_x_feed(None, [row_with_transient], now=now)
+        merged_items = merged_doc["items"]
+        self.assertEqual(len(merged_items), 1)
+        self.assertNotIn("_article_id", merged_items[0])
+
+        # 2. Invalid X_API_PROVIDER under --allow-partial-x still publishes YouTube podcast pool cleanly
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "out"
+            recent_video = _make_podcast_video(
+                "yt_ok_during_bad_provider",
+                "dwarkeshpatel",
+                "UCXl4i9dYBrFOabk0xGmbkRA",
+                "Dwarkesh Patel",
+                "Episode Published Despite Bad X_API_PROVIDER",
+                published_dt=now - timedelta(days=1),
+                duration_seconds=3600,
+                views=50_000,
+            )
+
+            def _fake_poll(channels, *, state=None, **kwargs):
+                return (
+                    {"version": 1, "updated_at": now.isoformat(), "videos": {"yt_ok_during_bad_provider": recent_video}},
+                    {"channels_total": len(channels), "channels_polled": len(channels), "channels_skipped_no_id": 0, "skipped_handles": []},
+                )
+
+            with patch("builder_brief.podcast_funnel.resolve_channel_handle", return_value="UCresolved"), patch(
+                "builder_brief.feed_client.poll_channels_rss", side_effect=_fake_poll
+            ), patch("builder_brief.feed_client.enrich_videos_metadata", side_effect=lambda vids, **kw: vids):
+                summary = build_central_feeds(
+                    out_dir,
+                    x_api_key="",
+                    x_list_id=DEFAULT_X_LIST_ID,
+                    x_provider="typo_provider_name",
+                    allow_partial_x=True,
+                    now=now,
+                )
+
+            self.assertEqual(summary["x_status"], "error")
+            self.assertIn("Unsupported X_API_PROVIDER", summary["x_error"])
+            self.assertTrue((out_dir / "feed-podcasts-pool.json").is_file())
+            pool = json.loads((out_dir / "feed-podcasts-pool.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(pool["videos"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

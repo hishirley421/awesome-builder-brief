@@ -9,19 +9,34 @@ import re
 import shlex
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Mapping
 
 import requests
 
-from builder_brief.config import DEFAULT_USER_DIR, apply_user_env, load_config, load_prompts
+from builder_brief.config import (
+    DEFAULT_LOCAL_DIR,
+    DEFAULT_USER_DIR,
+    apply_user_env,
+    load_config,
+    load_prompts,
+    prune_configured_local_artifacts,
+    resolve_retention_days,
+)
 from builder_brief.feed_client import prepare_podcast_week_payload, prepare_x_payload
-from builder_brief.io_utils import atomic_write_text, get_thread_session, redact_secrets, tz_now
+from builder_brief.io_utils import (
+    atomic_write_text,
+    get_thread_session,
+    prune_local_digests,
+    redact_secrets,
+    tz_now,
+)
 from builder_brief.verify_digest import verify_deep_nav_markdown
 from builder_brief.x_fetcher import record_x_digest
 from builder_brief.youtube_transcript import build_chapter_buckets, fetch_transcript
 
-_DEFAULT_LOCAL_DIR = "~/.awesome-builder-brief/digests"
+_DEFAULT_LOCAL_DIR = DEFAULT_LOCAL_DIR
 _SUPPORTED_KINDS = frozenset({"x", "podcast-week", "yt"})
 _SUPPORTED_PROVIDERS = frozenset({"openai", "gemini", "anthropic"})
 
@@ -100,11 +115,14 @@ def prepare_yt_payload(
     paid_api_key: str | None = None,
     cfg: dict[str, Any] | None = None,
     env: Mapping[str, str] | None = None,
+    now: datetime | None = None,
 ) -> dict[str, Any]:
     """Fetch verified YouTube transcript, chapter buckets, and prompts into a uniform payload dict."""
     u_dir = Path(user_dir) if user_dir is not None else DEFAULT_USER_DIR
     eff_cfg = copy.deepcopy(cfg) if cfg is not None else load_config(u_dir)
     language = str(eff_cfg.get("language") or "en")
+    retention_days = resolve_retention_days(eff_cfg)
+    prune_configured_local_artifacts(eff_cfg, user_dir=u_dir, now=now)
 
     env_map = env if env is not None else os.environ
     resolved_paid = (
@@ -118,6 +136,9 @@ def prepare_yt_payload(
         prefer_free=prefer_free,
         cache_dir=u_dir / "cache" / "transcripts",
         paid_api_key=resolved_paid,
+        cache_retention_days=retention_days,
+        prune_cache=False,
+        now=now,
     )
     video_id = str(tx_data.get("video_id") or "")
     duration_seconds = int(tx_data.get("duration_seconds") or 0)
@@ -564,10 +585,17 @@ def dispatch_delivery_hook(
     tz_name = str(eff_cfg.get("timezone") or "UTC")
 
     saved_path: Path | None = None
+    archives_pruned = 0
+    retention_days = resolve_retention_days(eff_cfg)
     archive_root = _resolve_local_archive_root(delivery_cfg, user_dir=user_dir)
     if archive_root is not None:
         subdir, filename = _resolve_digest_subpath(kind, target_id, tz_name)
         saved_path = atomic_write_text(archive_root / subdir / filename, markdown_text)
+        archives_pruned = prune_local_digests(
+            archive_root,
+            retention_days=retention_days,
+            tz_name=tz_name,
+        )
 
     raw_cmd = delivery_cfg.get("command")
     cmd_tokens: list[str] = []
@@ -607,6 +635,7 @@ def dispatch_delivery_hook(
 
     return {
         "saved_path": str(saved_path) if saved_path is not None else None,
+        "archives_pruned": archives_pruned,
         "hook_ran": hook_ran,
         "hook_returncode": hook_returncode,
     }
@@ -711,7 +740,12 @@ def run_auto(
 
     if target_norm == "x":
         try:
-            record_x_digest(draft_md, u_dir / "state", tz_name=tz_name)
+            record_x_digest(
+                draft_md,
+                u_dir / "state",
+                tz_name=tz_name,
+                retention_days=resolve_retention_days(cfg),
+            )
         except Exception as exc:
             _emit_error(str(exc).strip() or repr(exc), eff_env)
             return 1

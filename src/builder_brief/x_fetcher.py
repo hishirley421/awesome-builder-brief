@@ -16,11 +16,13 @@ from urllib.parse import urlsplit
 import requests
 
 from builder_brief.io_utils import (
+    DEFAULT_LOCAL_RETENTION_DAYS,
     atomic_json_update,
     atomic_write_text,
     fetch_public_article_text,
     get_thread_session,
     parallel_map,
+    prune_local_digests,
     resolve_tz,
     tz_now,
     url_key,
@@ -39,7 +41,7 @@ from builder_brief.x_content import (
     looks_truncated_tweet,
 )
 from builder_brief.x_providers import (
-    TWITTERAPI_IO_BASE,
+    TWITTERAPI_IO_BASE as TWITTERAPI_IO_BASE,
     fetch_socialdata_article,
     fetch_socialdata_comments,
     fetch_socialdata_list_page,
@@ -55,7 +57,6 @@ from builder_brief.x_providers import (
 
 _TWITTERAPI_RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 _X_ARTICLE_ID_RE = re.compile(r"/i/article/(\d+)", re.IGNORECASE)
-__all__ = ["TWITTERAPI_IO_BASE"]
 
 DEFAULT_LIST_SCAN_LIMIT = 500
 WEEKLY_LIST_SCAN_LIMIT = 1500
@@ -856,6 +857,7 @@ def _build_tweet_row(
     conv_id: str,
     sent_set: set[str],
     article_max_chars: int,
+    provider: str = "twitterapi_io",
 ) -> dict[str, Any]:
     """Build a pinned-schema X row dictionary from a canonical tweet payload."""
     url = f"https://x.com/{handle}/status/{t_id}"
@@ -865,8 +867,11 @@ def _build_tweet_row(
     art_title = str(art_obj.get("title") or "").strip() if art_obj else ""
     art_complete = has_complete_article_body(art_obj)
     _, initial_raw = extract_article_text(art_obj) if art_obj else ("", "")
+    inline_ready = bool(art_complete or (provider == "x_api_v2" and initial_raw))
+    if inline_ready:
+        art_complete = True
     initial_full, initial_total, initial_trunc = (
-        _clip_article_text(initial_raw, limit=article_max_chars) if art_complete else ("", 0, False)
+        _clip_article_text(initial_raw, limit=article_max_chars) if inline_ready else ("", 0, False)
     )
 
     formatted_text = format_tweet_text(t)
@@ -988,21 +993,41 @@ def _hydrate_note_tweets(
         return 0
     if provider == "socialdata":
         hydrated_map: dict[str, dict[str, Any]] = {}
-        for row in hydrate_rows:
-            tid = str(row["id"])
+        tids = [str(row["id"]) for row in hydrate_rows]
+
+        def _fetch_one_sd(tid: str) -> tuple[str, dict[str, Any] | None]:
+            item = fetch_socialdata_tweet_by_id(
+                tid,
+                api_key,
+                session_getter=lambda: get_thread_session(),
+            )
+            return tid, item
+
+        def _on_sd_hydrate_err(tid: str, exc: Exception) -> None:
+            print(
+                f"[WARN] SocialData tweet hydration failed for {tid}: {redact_secret_values(str(exc), api_key)}",
+                file=sys.stderr,
+            )
+
+        if len(tids) == 1:
             try:
-                item = fetch_socialdata_tweet_by_id(
-                    tid,
-                    api_key,
-                    session_getter=lambda: get_thread_session(),
-                )
-                if item:
-                    hydrated_map[tid] = item
+                tid0, item0 = _fetch_one_sd(tids[0])
+                if item0:
+                    hydrated_map[tid0] = item0
             except Exception as exc:
-                print(
-                    f"[WARN] SocialData tweet hydration failed for {tid}: {redact_secret_values(str(exc), api_key)}",
-                    file=sys.stderr,
-                )
+                _on_sd_hydrate_err(tids[0], exc)
+        else:
+            results = parallel_map(
+                _fetch_one_sd,
+                tids,
+                max_workers=4,
+                total_timeout=30.0,
+                default=None,
+                on_error=_on_sd_hydrate_err,
+            )
+            for res in results:
+                if res and res[1]:
+                    hydrated_map[res[0]] = res[1]
     else:
         hydrated_map = _fetch_tweets_by_ids([str(r["id"]) for r in hydrate_rows], api_key)
     hydrated_count = 0
@@ -1116,16 +1141,23 @@ def _enrich_rows_concurrently(
                     alt_art_id = str(row_obj.get("_article_id") or "").strip()
                     if alt_art_id and alt_art_id not in candidate_ids:
                         candidate_ids.append(alt_art_id)
+                    last_exc: Exception | None = None
                     for target_id in candidate_ids:
-                        art_obj = fetch_socialdata_article(
-                            target_id,
-                            api_key,
-                            session_getter=lambda: get_thread_session(),
-                        )
+                        try:
+                            art_obj = fetch_socialdata_article(
+                                target_id,
+                                api_key,
+                                session_getter=lambda: get_thread_session(),
+                            )
+                        except (RuntimeError, requests.RequestException, ValueError) as exc:
+                            last_exc = exc
+                            continue
                         if art_obj:
                             title_txt, body_txt = extract_article_text(art_obj)
                             if body_txt:
                                 return title_txt, body_txt
+                    if last_exc is not None:
+                        raise last_exc
                     return "", ""
                 return _fetch_twitterapi_article(str(row_obj["id"]), api_key)
         if kind == "thread":
@@ -1412,6 +1444,7 @@ def fetch_x_list(
                 conv_id=conv_id,
                 sent_set=sent_set,
                 article_max_chars=article_max_chars,
+                provider=eff_provider,
             )
             if is_self_reply and conv_id and conv_id != t_id:
                 self_replies_by_conv.setdefault(conv_id, []).append(row_obj)
@@ -1822,6 +1855,7 @@ def record_x_digest(
     *,
     tz_name: str = "UTC",
     archive_dir: Path | None = None,
+    retention_days: int = DEFAULT_LOCAL_RETENTION_DAYS,
 ) -> dict[str, Any]:
     """Commit published URLs (7d) and headings (5d) post-draft and optionally archive Markdown."""
     base = Path(state_dir)
@@ -1868,10 +1902,18 @@ def record_x_digest(
     saved_heads = atomic_json_update(base / "x_recent_headlines.json", _mutate_headlines, indent=2)
 
     archive_path_str = ""
+    archives_pruned = 0
     if archive_dir is not None:
         archive_path = Path(archive_dir) / f"{today}.md"
         atomic_write_text(archive_path, draft_markdown)
         archive_path_str = str(archive_path)
+        archives_pruned = prune_local_digests(
+            archive_dir,
+            retention_days=retention_days,
+            tz_name=tz_name,
+            now=now_dt,
+            leaf_subdir=True,
+        )
 
     return {
         "date": today,
@@ -1882,4 +1924,5 @@ def record_x_digest(
         "urls": urls,
         "headlines": headlines,
         "archive_path": archive_path_str,
+        "archives_pruned": archives_pruned,
     }

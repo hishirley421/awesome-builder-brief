@@ -23,6 +23,8 @@ from builder_brief.config import (
     load_env_file,
     load_prompts,
     load_starter_sources,
+    prune_configured_local_artifacts,
+    resolve_retention_days,
 )
 from builder_brief.io_utils import (
     DEFAULT_BROWSER_UA,
@@ -242,7 +244,7 @@ def merge_weekly_x_feed(
                 continue
 
             item = copy.deepcopy(row)
-            for transient_key in ("_conv_id", "_needs_hydrate", "_article_complete"):
+            for transient_key in ("_conv_id", "_needs_hydrate", "_article_complete", "_article_id"):
                 item.pop(transient_key, None)
             item["created_ts"] = int(dt.timestamp())
             if not item.get("created_at"):
@@ -515,30 +517,32 @@ def build_central_feeds(
     )
 
     # 1. X daily 24h snapshot + rolling 7d Top-30 snapshot
-    resolved_x_provider, resolved_x_key = resolve_x_credentials(api_key=x_api_key, provider=x_provider)
     x_rows: list[dict[str, Any]] = []
     x_status = "ok"
     x_error = ""
     feed_x_doc: dict[str, Any] | None = None
+    resolved_x_provider = (x_provider or "").strip()
+    resolved_x_key = (x_api_key or "").strip()
 
-    if allow_partial_x and not resolved_x_key:
-        x_status = "skipped"
-        x_error = "No X API key configured (set SOCIALDATA_API_KEY, X_BEARER_TOKEN, or TWITTERAPI_IO_KEY)"
-        print(f"[WARN] Skipping X feed build: {x_error}", file=sys.stderr)
-        prev_x = _load_previous_feed_json(
-            "feed-x.json",
-            prev_feeds_dir=prev_feeds_dir,
-            prev_feeds_base_url=prev_feeds_base_url,
-        )
-        feed_x_doc = prev_x if isinstance(prev_x, dict) else {
-            "generated_at": now_iso,
-            "list_id": effective_x_list_id,
-            "window_hours": 24,
-            "items": [],
-            "stats": {"backend": resolved_x_provider or "unconfigured", "status": x_status, "error": x_error},
-        }
-    else:
-        try:
+    try:
+        resolved_x_provider, resolved_x_key = resolve_x_credentials(api_key=x_api_key, provider=x_provider)
+        if allow_partial_x and not resolved_x_key:
+            x_status = "skipped"
+            x_error = "No X API key configured (set SOCIALDATA_API_KEY, X_BEARER_TOKEN, or TWITTERAPI_IO_KEY)"
+            print(f"[WARN] Skipping X feed build: {x_error}", file=sys.stderr)
+            prev_x = _load_previous_feed_json(
+                "feed-x.json",
+                prev_feeds_dir=prev_feeds_dir,
+                prev_feeds_base_url=prev_feeds_base_url,
+            )
+            feed_x_doc = prev_x if isinstance(prev_x, dict) else {
+                "generated_at": now_iso,
+                "list_id": effective_x_list_id,
+                "window_hours": 24,
+                "items": [],
+                "stats": {"backend": resolved_x_provider or "unconfigured", "status": x_status, "error": x_error},
+            }
+        else:
             x_rows, x_stats = fetch_x_list(
                 effective_x_list_id,
                 resolved_x_key,
@@ -553,24 +557,24 @@ def build_central_feeds(
                 "items": x_rows,
                 "stats": x_stats,
             }
-        except Exception as exc:
-            if not allow_partial_x:
-                raise
-            x_status = "error"
-            x_error = redact_secret_values(str(exc).strip() or repr(exc), resolved_x_key)
-            print(f"[WARN] X feed build failed ({resolved_x_provider or 'auto'}): {x_error}", file=sys.stderr)
-            prev_x = _load_previous_feed_json(
-                "feed-x.json",
-                prev_feeds_dir=prev_feeds_dir,
-                prev_feeds_base_url=prev_feeds_base_url,
-            )
-            feed_x_doc = prev_x if isinstance(prev_x, dict) else {
-                "generated_at": now_iso,
-                "list_id": effective_x_list_id,
-                "window_hours": 24,
-                "items": [],
-                "stats": {"backend": resolved_x_provider or "unknown", "status": x_status, "error": x_error},
-            }
+    except Exception as exc:
+        if not allow_partial_x:
+            raise
+        x_status = "error"
+        x_error = redact_secret_values(str(exc).strip() or repr(exc), resolved_x_key, x_api_key)
+        print(f"[WARN] X feed build failed ({resolved_x_provider or 'auto'}): {x_error}", file=sys.stderr)
+        prev_x = _load_previous_feed_json(
+            "feed-x.json",
+            prev_feeds_dir=prev_feeds_dir,
+            prev_feeds_base_url=prev_feeds_base_url,
+        )
+        feed_x_doc = prev_x if isinstance(prev_x, dict) else {
+            "generated_at": now_iso,
+            "list_id": effective_x_list_id,
+            "window_hours": 24,
+            "items": [],
+            "stats": {"backend": resolved_x_provider or "unknown", "status": x_status, "error": x_error},
+        }
 
     feed_x_path = out_path / "feed-x.json"
     atomic_json_write(feed_x_path, feed_x_doc)
@@ -713,6 +717,7 @@ def prepare_x_payload(
 
     tz_name = str(eff_cfg.get("timezone") or "UTC")
     language = str(eff_cfg.get("language") or "en")
+    prune_configured_local_artifacts(eff_cfg, user_dir=u_dir, now=now)
     raw_list_id = str(x_cfg.get("list_id") or DEFAULT_X_LIST_ID).strip() or DEFAULT_X_LIST_ID
     list_id = _extract_list_id_digits(raw_list_id) or DEFAULT_X_LIST_ID
     per_account_cap = max(1, int(x_cfg.get("per_account_cap") or DEFAULT_PER_ACCOUNT_CAP))
@@ -900,6 +905,8 @@ def prepare_podcast_week_payload(
 
     tz_name = str(eff_cfg.get("timezone") or "UTC")
     language = str(eff_cfg.get("language") or "en")
+    retention_days = resolve_retention_days(eff_cfg)
+    prune_configured_local_artifacts(eff_cfg, user_dir=u_dir, now=now)
 
     if days_override is not None:
         days = max(1, int(days_override))
@@ -1013,6 +1020,9 @@ def prepare_podcast_week_payload(
         cache_dir=cache_dir,
         paid_api_key=resolved_paid_tx_key,
         prefer_free=True,
+        cache_retention_days=retention_days,
+        prune_cache=False,
+        now=now_utc,
     )
     episodes = _strip_creator_analytics(grounded, cache_dir=cache_dir)
 

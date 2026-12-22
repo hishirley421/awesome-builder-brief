@@ -1442,6 +1442,93 @@ Community benchmarks showed mixed gains at batch size 64.
         rep_text = rows[0]["top_replies"][0]["text"]
         self.assertGreater(len(rep_text), 500)
 
+    def test_x_api_v2_preserves_short_inline_article_and_socialdata_article_falls_back_across_ids_and_v1(self) -> None:
+        import requests
+        from builder_brief.x_fetcher import fetch_x_list
+
+        now_dt = datetime(2026, 12, 21, 12, 0, 0, tzinfo=timezone.utc)
+
+        # 1. X API v2 short inline article (< 800 chars) must NOT be wiped to empty string
+        short_body = "Concise engineering note under 800 characters explaining our kernel scheduling change."
+        v2_sess = MagicMock()
+        v2_sess.get.return_value = _make_response(
+            200,
+            {
+                "data": [
+                    {
+                        "id": "8101",
+                        "author_id": "u1",
+                        "conversation_id": "8101",
+                        "created_at": "2026-12-21T10:00:00Z",
+                        "text": "Short X Article https://x.com/i/article/99001",
+                        "article": {"title": "Short Architecture Note", "plain_text": short_body},
+                        "public_metrics": {"like_count": 200, "reply_count": 2, "retweet_count": 10, "quote_count": 3},
+                    }
+                ],
+                "includes": {"users": [{"id": "u1", "username": "karpathy", "name": "Andrej"}]},
+                "meta": {},
+            },
+        )
+        with patch("builder_brief.x_fetcher.get_thread_session", return_value=v2_sess):
+            v2_rows, _ = fetch_x_list("2122626655709729074", "xv2_tok", provider="x_api_v2", now=now_dt)
+        self.assertEqual(len(v2_rows), 1)
+        self.assertTrue(v2_rows[0]["has_article"])
+        self.assertEqual(v2_rows[0]["article_text"], short_body)
+
+        # 2. SocialData article probe falls back from tweet_id error (500) to _article_id AND v2 error -> v1
+        seen_article_urls: list[str] = []
+
+        def _sd_get(url: str, headers=None, params=None, timeout=None):
+            if "/twitter/list/" in url:
+                return _make_response(
+                    200,
+                    {
+                        "tweets": [
+                            {
+                                "id_str": "8201",
+                                "tweet_created_at": "2026-12-21T10:00:00.000000Z",
+                                "full_text": "Read full writeup https://t.co/art1",
+                                "user": {"id_str": "u2", "screen_name": "builder", "name": "Builder"},
+                                "favorite_count": 300,
+                                "reply_count": 2,
+                                "entities": {
+                                    "urls": [
+                                        {
+                                            "url": "https://t.co/art1",
+                                            "expanded_url": "https://x.com/i/article/99887766",
+                                        }
+                                    ]
+                                },
+                            }
+                        ]
+                    },
+                )
+            if "/article/" in url:
+                seen_article_urls.append(url)
+                if url.endswith("/v2/twitter/article/8201"):
+                    raise requests.Timeout("v2 timed out")
+                if url.endswith("/twitter/article/8201"):
+                    return _make_response(500, {"error": "tweet_id lookup failed"})
+                if url.endswith("/v2/twitter/article/99887766"):
+                    return _make_response(200, {"title": "Empty v2"})
+                if url.endswith("/twitter/article/99887766"):
+                    return _make_response(
+                        200,
+                        {"article": {"title": "Recovered Article", "plain_text": "Recovered body via _article_id v1 fallback. " * 25}},
+                    )
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        sd_sess = MagicMock()
+        sd_sess.get.side_effect = _sd_get
+        with patch("builder_brief.x_fetcher.get_thread_session", return_value=sd_sess), patch(
+            "builder_brief.x_providers.time.sleep", return_value=None
+        ):
+            sd_rows, sd_stats = fetch_x_list("2122626655709729074", "15744|sd_key", provider="socialdata", now=now_dt)
+
+        self.assertEqual(sd_stats["enriched_articles"], 1)
+        self.assertIn("Recovered body via _article_id v1 fallback", sd_rows[0]["article_text"])
+        self.assertTrue(any(u.endswith("/twitter/article/99887766") for u in seen_article_urls))
+
 
 if __name__ == "__main__":
     unittest.main()

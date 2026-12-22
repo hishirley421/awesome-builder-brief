@@ -232,6 +232,10 @@
             "null"
           ]
         },
+        "retention_days": {
+          "type": "integer",
+          "minimum": 0
+        },
         "notes": {
           "type": "string"
         }

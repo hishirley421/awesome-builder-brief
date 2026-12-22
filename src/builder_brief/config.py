@@ -6,13 +6,16 @@ import copy
 import json
 import os
 import re
+from datetime import datetime
 from importlib import resources
 from pathlib import Path
 from typing import Any, Sequence
 
-from builder_brief.io_utils import atomic_json_write
+from builder_brief.io_utils import atomic_json_write, prune_user_local_artifacts
 
 DEFAULT_USER_DIR = Path.home() / ".awesome-builder-brief"
+DEFAULT_LOCAL_DIR = "~/.awesome-builder-brief/digests"
+DEFAULT_LOCAL_RETENTION_DAYS = 7
 CENTRAL_FEED_BASE = "https://raw.githubusercontent.com/shirleyisdoingrightthings/awesome-builder-brief/feeds"
 DEFAULT_X_LIST_ID = "2122626655709729074"
 
@@ -64,11 +67,51 @@ def default_config() -> dict[str, Any]:
         },
         "delivery": {
             "mode": "in_chat",
-            "local_dir": "~/.awesome-builder-brief/digests",
+            "local_dir": DEFAULT_LOCAL_DIR,
             "command": None,
+            "retention_days": DEFAULT_LOCAL_RETENTION_DAYS,
             "notes": "",
         },
     }
+
+
+def resolve_retention_days(cfg: dict[str, Any] | None) -> int:
+    """Resolve local archive & cache retention window in days (default 7; 0 disables auto-pruning)."""
+    if not isinstance(cfg, dict):
+        return DEFAULT_LOCAL_RETENTION_DAYS
+    delivery_cfg = cfg.get("delivery")
+    if not isinstance(delivery_cfg, dict):
+        return DEFAULT_LOCAL_RETENTION_DAYS
+    raw = delivery_cfg.get("retention_days")
+    if raw is None or isinstance(raw, bool):
+        return DEFAULT_LOCAL_RETENTION_DAYS
+    try:
+        val = int(raw)
+    except (TypeError, ValueError):
+        return DEFAULT_LOCAL_RETENTION_DAYS
+    return DEFAULT_LOCAL_RETENTION_DAYS if val < 0 else val
+
+
+def prune_configured_local_artifacts(
+    cfg: dict[str, Any] | None,
+    *,
+    user_dir: Path | None = None,
+    now: datetime | None = None,
+) -> dict[str, int]:
+    """Sweep expired local digests & transcript cache copies using the effective user config."""
+    eff_cfg = cfg if isinstance(cfg, dict) else {}
+    u_dir = Path(user_dir).expanduser() if user_dir is not None else DEFAULT_USER_DIR
+    tz_name = str(eff_cfg.get("timezone") or "UTC")
+    retention_days = resolve_retention_days(eff_cfg)
+    local_dir_raw = str((eff_cfg.get("delivery") or {}).get("local_dir") or "").strip()
+    extra_local_dir = local_dir_raw if (local_dir_raw and local_dir_raw != DEFAULT_LOCAL_DIR) else None
+    return prune_user_local_artifacts(
+        u_dir,
+        local_dir=extra_local_dir,
+        retention_days=retention_days,
+        tz_name=tz_name,
+        now=now,
+    )
 
 
 def load_config(user_dir: Path | None = None) -> dict[str, Any]:

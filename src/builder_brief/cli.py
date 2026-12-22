@@ -20,6 +20,7 @@ from builder_brief.config import (
     load_env_file,
     load_starter_sources,
     resolve_bundled_text,
+    resolve_retention_days,
 )
 from builder_brief.drafter import (
     _collect_env_secrets,
@@ -148,7 +149,13 @@ def _cmd_record_x(args: argparse.Namespace) -> int:
         else:
             archive_dir = Path(local_dir_raw).expanduser() / "x"
 
-    summary = record_x_digest(draft_text, u_dir / "state", tz_name=tz_name, archive_dir=archive_dir)
+    summary = record_x_digest(
+        draft_text,
+        u_dir / "state",
+        tz_name=tz_name,
+        archive_dir=archive_dir,
+        retention_days=resolve_retention_days(cfg),
+    )
     _write_json_output(summary, None)
     return 0
 
@@ -322,15 +329,15 @@ def _cmd_sync_roster(args: argparse.Namespace) -> int:
 def _cmd_feed_build(args: argparse.Namespace) -> int:
     u_dir = _resolve_user_dir(args.user_dir)
     apply_user_env(u_dir)
-    x_provider, x_api_key = resolve_x_credentials()
+    x_provider_raw = (os.environ.get("X_API_PROVIDER") or "").strip() or None
     youtube_api_key = (os.environ.get("YOUTUBE_DATA_API_KEY") or "").strip()
     x_list_id = str(args.list_id or os.environ.get("X_LIST_ID") or DEFAULT_X_LIST_ID).strip()
 
     summary = build_central_feeds(
         Path(args.out_dir).expanduser(),
-        x_api_key=x_api_key,
+        x_api_key="",
         x_list_id=x_list_id,
-        x_provider=x_provider or None,
+        x_provider=x_provider_raw,
         allow_partial_x=bool(args.allow_partial_x),
         youtube_api_key=youtube_api_key,
         prev_feeds_dir=Path(args.prev_feeds_dir).expanduser() if args.prev_feeds_dir else None,
@@ -391,6 +398,8 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     x_mode = str((cfg.get("x") or {}).get("mode") or "central_feed")
     p_mode = str((cfg.get("podcast") or {}).get("mode") or "central_feed")
     d_mode = str((cfg.get("delivery") or {}).get("mode") or "in_chat")
+    retention_days = resolve_retention_days(cfg)
+    retention_label = f"{retention_days}d" if retention_days > 0 else "off"
 
     lines = [
         f"Python: {platform.python_version()} ({'ok' if py_ok else 'requires >=3.9'})",
@@ -399,6 +408,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         f"Timezone: {tz_name} ({resolved_tz})",
         f"Language: {language}",
         f"Modes: x={x_mode} podcast={p_mode} delivery={d_mode}",
+        f"Local Retention: {retention_label} (auto-prune digests & transcript cache)",
         "Optional Keys:",
     ]
     for key in _DOCTOR_DISPLAY_KEYS:

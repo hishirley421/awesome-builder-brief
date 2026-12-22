@@ -88,9 +88,13 @@ class IoAndConfigTests(unittest.TestCase):
         bearer_tok = "eyJhbGciOiJIUzI1NiJ9.payload123.sig456"
         sk_tok = "sk-" + "1234567890abcdefghij"
         aiza_tok = "AIza" + "SyAbCdEfGhIjKlMnOpQrStUvWxYz123456"
+        sd_bearer = "15744|sd_pipe_secret_payload_98765"
+        xv2_bearer = "AAAAAAAAAAAAAAAAAAAAAMLheAAAAAAA0%2BuSeid%2BULvsea4JtiGRiSDSJSI%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA"
         raw = (
             f"X-API-Key: my_secret_x_key_999 | "
             f"Authorization: Bearer {bearer_tok} | "
+            f"Authorization: Bearer {sd_bearer} | "
+            f"Bearer {xv2_bearer} | "
             f"proxy={proxy_url} | "
             f"https://www.googleapis.com/youtube/v3/videos?part=snippet&key=yt_secret_key&api_key=alt_secret_key&token=tok99 | "
             f"fallback={sk_tok} google={aiza_tok}"
@@ -100,6 +104,10 @@ class IoAndConfigTests(unittest.TestCase):
         for leak in (
             "my_secret_x_key_999",
             bearer_tok,
+            sd_bearer,
+            "sd_pipe_secret_payload_98765",
+            xv2_bearer,
+            "1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA",
             "proxyuser",
             "proxypass",
             "yt_secret_key",
@@ -425,6 +433,232 @@ class IoAndConfigTests(unittest.TestCase):
         )
         self.assertEqual(out, [5, -1, 2])
         self.assertEqual(errors, [(0, "ZeroDivisionError")])
+
+    def test_local_retention_prunes_expired_digests_and_transcript_cache_safely(self) -> None:
+        from builder_brief import config, drafter, io_utils, x_fetcher, youtube_transcript
+
+        self.assertEqual(config.resolve_retention_days(config.default_config()), 7)
+        self.assertEqual(config.resolve_retention_days({"delivery": {"retention_days": 0}}), 0)
+        self.assertEqual(config.resolve_retention_days({"delivery": {"retention_days": -3}}), 7)
+        self.assertEqual(config.resolve_retention_days({"delivery": {"retention_days": True}}), 7)
+
+        fixed_now = datetime(2026, 12, 22, 10, 0, tzinfo=timezone.utc)
+        old_ts = (fixed_now - timedelta(days=9)).timestamp()
+        fresh_ts = (fixed_now - timedelta(days=2)).timestamp()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            u_dir = root / "user"
+            x_dir = u_dir / "digests" / "x"
+            pw_dir = u_dir / "digests" / "podcast-weekly"
+            dn_dir = u_dir / "digests" / "podcast-deep-nav"
+            custom_dir = u_dir / "digests" / "notes"
+            cache_dir = u_dir / "cache" / "transcripts"
+            for d in (x_dir, pw_dir, dn_dir, custom_dir, cache_dir):
+                d.mkdir(parents=True, exist_ok=True)
+
+            # Managed digest files: >7d should be pruned, <=7d kept, unrelated files untouched
+            old_x = x_dir / "2026-12-14.md"
+            edge_x = x_dir / "2026-12-15.md"
+            fresh_x = x_dir / "2026-12-22.md"
+            unrelated_in_x = x_dir / "my-scratch-notes.md"
+            old_pw = pw_dir / "2026-W49.md"
+            fresh_pw = pw_dir / "2026-W52.md"
+            old_dn = dn_dir / "2026-12-10-dQw4w9WgXcQ.md"
+            fresh_dn = dn_dir / "2026-12-20-dQw4w9WgXcQ.md"
+            unrelated_subdir = custom_dir / "2026-01-01.md"
+            for p in (old_x, edge_x, fresh_x, unrelated_in_x, old_pw, fresh_pw, old_dn, fresh_dn, unrelated_subdir):
+                p.write_text("# test\n", encoding="utf-8")
+
+            # Symlink inside managed dir must NEVER be followed or unlinked
+            external_target = root / "keep_me.md"
+            external_target.write_text("precious", encoding="utf-8")
+            sym = x_dir / "2026-01-01.md"
+            try:
+                sym.symlink_to(external_target)
+                has_symlink = True
+            except OSError:
+                has_symlink = False
+
+            # Transcript cache files: >7d pruned by mtime, fresh kept, non-video-id json untouched
+            old_tx = cache_dir / "AAAAAAAAAAA.json"
+            fresh_tx = cache_dir / "BBBBBBBBBBB.json"
+            other_json = cache_dir / "index.json"
+            old_tx.write_text(
+                json.dumps({"video_id": "AAAAAAAAAAA", "transcript": "old", "duration_seconds": 100}),
+                encoding="utf-8",
+            )
+            fresh_tx.write_text(
+                json.dumps({"video_id": "BBBBBBBBBBB", "transcript": "fresh", "duration_seconds": 100}),
+                encoding="utf-8",
+            )
+            other_json.write_text("{}", encoding="utf-8")
+            os.utime(old_tx, (old_ts, old_ts))
+            os.utime(fresh_tx, (fresh_ts, fresh_ts))
+            os.utime(other_json, (old_ts, old_ts))
+
+            # retention_days=0 disables all pruning
+            zero_res = io_utils.prune_user_local_artifacts(u_dir, retention_days=0, tz_name="UTC", now=fixed_now)
+            self.assertEqual(zero_res, {"digests_pruned": 0, "transcripts_pruned": 0})
+            self.assertTrue(old_x.exists())
+            self.assertTrue(old_tx.exists())
+
+            # retention_days=7 prunes expired managed digests and expired transcript copies only
+            res = io_utils.prune_user_local_artifacts(u_dir, retention_days=7, tz_name="UTC", now=fixed_now)
+            self.assertEqual(res, {"digests_pruned": 3, "transcripts_pruned": 1})
+
+            self.assertFalse(old_x.exists())
+            self.assertFalse(old_pw.exists())
+            self.assertFalse(old_dn.exists())
+            self.assertTrue(edge_x.exists())
+            self.assertTrue(fresh_x.exists())
+            self.assertTrue(unrelated_in_x.exists())
+            self.assertTrue(fresh_pw.exists())
+            self.assertTrue(fresh_dn.exists())
+            self.assertTrue(unrelated_subdir.exists())
+            if has_symlink:
+                self.assertTrue(sym.is_symlink())
+                self.assertTrue(external_target.exists())
+
+            self.assertFalse(old_tx.exists())
+            self.assertTrue(fresh_tx.exists())
+            self.assertTrue(other_json.exists())
+
+            # record_x_digest & dispatch_delivery_hook also enforce retention on write
+            stale_archive = x_dir / "2020-01-01.md"
+            stale_archive.write_text("stale", encoding="utf-8")
+            rec = x_fetcher.record_x_digest(
+                "### [Test](https://x.com/karpathy/status/1234567890)\nbody\n",
+                u_dir / "state",
+                tz_name="UTC",
+                archive_dir=x_dir,
+                retention_days=7,
+            )
+            self.assertFalse(stale_archive.exists())
+            self.assertGreaterEqual(rec["archives_pruned"], 1)
+
+            stale_hook_file = dn_dir / "2020-01-01-dQw4w9WgXcQ.md"
+            stale_hook_file.write_text("stale", encoding="utf-8")
+            cfg_local = config.default_config()
+            cfg_local["delivery"]["mode"] = "local_file"
+            cfg_local["delivery"]["retention_days"] = 7
+            receipt = drafter.dispatch_delivery_hook(
+                "# Deep Nav\n",
+                cfg=cfg_local,
+                kind="yt",
+                target_id="dQw4w9WgXcQ",
+                user_dir=u_dir,
+            )
+            self.assertFalse(stale_hook_file.exists())
+            self.assertGreaterEqual(receipt["archives_pruned"], 1)
+
+            # fetch_transcript purges stale >7d cached transcript before cache lookup
+            stale_vid = "CCCCCCCCCCC"
+            stale_cache = cache_dir / f"{stale_vid}.json"
+            stale_cache.write_text(
+                json.dumps({"video_id": stale_vid, "transcript": "stale body", "duration_seconds": 60}),
+                encoding="utf-8",
+            )
+            ancient = (datetime.now(timezone.utc) - timedelta(days=10)).timestamp()
+            os.utime(stale_cache, (ancient, ancient))
+            with patch.object(
+                youtube_transcript,
+                "_fetch_from_free_source",
+                return_value=([{"start": 0.0, "duration": 60.0, "text": "freshly fetched"}], "en", 1.0),
+            ), patch.object(
+                youtube_transcript,
+                "fetch_watch_metadata",
+                return_value={"title": "Fresh", "channel": "Ch", "duration_seconds": 60, "description": "", "chapters": []},
+            ):
+                fetched = youtube_transcript.fetch_transcript(
+                    stale_vid,
+                    cache_dir=cache_dir,
+                    cache_retention_days=7,
+                )
+            self.assertFalse(fetched["cached"])
+            self.assertIn("freshly fetched", fetched["transcript"])
+
+    def test_local_retention_guards_symlinked_leaf_basename_collision_invalid_dates_and_iso_year_boundary(self) -> None:
+        from builder_brief import config, io_utils
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            # 1. Symlinked leaf archive dir passed to prune_local_digests(leaf_subdir=True) is NEVER traversed
+            real_ext_dir = root / "external_notes"
+            real_ext_dir.mkdir()
+            ext_file = real_ext_dir / "2020-01-01.md"
+            ext_file.write_text("do not delete", encoding="utf-8")
+            sym_leaf = root / "x"
+            try:
+                sym_leaf.symlink_to(real_ext_dir, target_is_directory=True)
+                has_dir_symlink = True
+            except OSError:
+                has_dir_symlink = False
+            if has_dir_symlink:
+                self.assertEqual(io_utils.prune_local_digests(sym_leaf, retention_days=7, leaf_subdir=True), 0)
+                self.assertTrue(ext_file.exists())
+
+            # 2. Custom local_dir whose basename happens to be "x" only prunes managed x/ subdir, not root files
+            custom_root = root / "notes" / "x"
+            managed_child = custom_root / "x"
+            managed_child.mkdir(parents=True)
+            user_top_dated = custom_root / "2020-01-01.md"
+            user_top_dated.write_text("user personal note", encoding="utf-8")
+            managed_old = managed_child / "2020-01-01.md"
+            managed_old.write_text("old brief", encoding="utf-8")
+            invalid_date_file = managed_child / "2026-99-99.md"
+            invalid_date_file.write_text("invalid date name", encoding="utf-8")
+            old_ts = (datetime(2026, 12, 22, tzinfo=timezone.utc) - timedelta(days=30)).timestamp()
+            os.utime(invalid_date_file, (old_ts, old_ts))
+
+            cfg = config.default_config()
+            cfg["delivery"]["local_dir"] = str(custom_root)
+            cfg["delivery"]["retention_days"] = 7
+            u_dir = root / "u"
+            res = config.prune_configured_local_artifacts(
+                cfg,
+                user_dir=u_dir,
+                now=datetime(2026, 12, 22, 10, 0, tzinfo=timezone.utc),
+            )
+            self.assertEqual(res["digests_pruned"], 1)
+            self.assertFalse(managed_old.exists())
+            self.assertTrue(user_top_dated.exists())
+            self.assertTrue(invalid_date_file.exists())
+
+            # 3. ISO-week rollover across year boundary (2025-W52 vs 2026-W01 on 2026-01-05)
+            pw_dir = root / "rollover" / "podcast-weekly"
+            pw_dir.mkdir(parents=True)
+            w51 = pw_dir / "2025-W51.md"
+            w52 = pw_dir / "2025-W52.md"
+            w01 = pw_dir / "2026-W01.md"
+            for p in (w51, w52, w01):
+                p.write_text("# weekly\n", encoding="utf-8")
+            pruned_roll = io_utils.prune_local_digests(
+                root / "rollover",
+                retention_days=7,
+                tz_name="UTC",
+                now=datetime(2026, 1, 5, 10, 0, tzinfo=timezone.utc),
+            )
+            # 2026-01-05 - 7d = 2025-12-29; 2025-W51 Sunday is 2025-12-21 (<), 2025-W52 Sunday is 2025-12-28 (<), 2026-W01 Sunday is 2026-01-04 (>=)
+            self.assertEqual(pruned_roll, 2)
+            self.assertFalse(w51.exists())
+            self.assertFalse(w52.exists())
+            self.assertTrue(w01.exists())
+
+            # 4. Transcript cache pruning respects explicit caller `now` consistently
+            hist_now = datetime(2025, 6, 15, 12, 0, tzinfo=timezone.utc)
+            hist_cache = root / "hist_cache"
+            hist_cache.mkdir()
+            fresh_rel_hist = hist_cache / "DDDDDDDDDDD.json"
+            old_rel_hist = hist_cache / "EEEEEEEEEEE.json"
+            fresh_rel_hist.write_text("{}", encoding="utf-8")
+            old_rel_hist.write_text("{}", encoding="utf-8")
+            os.utime(fresh_rel_hist, ((hist_now - timedelta(days=3)).timestamp(), (hist_now - timedelta(days=3)).timestamp()))
+            os.utime(old_rel_hist, ((hist_now - timedelta(days=10)).timestamp(), (hist_now - timedelta(days=10)).timestamp()))
+            self.assertEqual(io_utils.prune_transcript_cache(hist_cache, retention_days=7, now=hist_now), 1)
+            self.assertTrue(fresh_rel_hist.exists())
+            self.assertFalse(old_rel_hist.exists())
 
 
 if __name__ == "__main__":

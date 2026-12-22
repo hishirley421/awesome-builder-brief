@@ -18,7 +18,14 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any
 
-from builder_brief.io_utils import DEFAULT_BROWSER_UA, get_thread_session, redact_secrets, tz_now
+from builder_brief.io_utils import (
+    DEFAULT_BROWSER_UA,
+    DEFAULT_LOCAL_RETENTION_DAYS,
+    get_thread_session,
+    prune_transcript_cache,
+    redact_secrets,
+    tz_now,
+)
 from builder_brief.youtube_transcript import (
     TranscriptError,
     build_chapter_buckets,
@@ -1492,6 +1499,9 @@ def _call_fetch_transcript(
     cache_dir: Path,
     paid_api_key: str,
     episode: dict[str, Any],
+    cache_retention_days: int = DEFAULT_LOCAL_RETENTION_DAYS,
+    prune_cache: bool = False,
+    now: datetime | None = None,
 ) -> dict[str, Any]:
     kwargs: dict[str, Any] = {
         "prefer_free": prefer_free,
@@ -1503,6 +1513,12 @@ def _call_fetch_transcript(
     except (TypeError, ValueError):
         params = {}
     accepts_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+    if accepts_var_kw or "cache_retention_days" in params:
+        kwargs["cache_retention_days"] = cache_retention_days
+    if accepts_var_kw or "prune_cache" in params:
+        kwargs["prune_cache"] = prune_cache
+    if now is not None and (accepts_var_kw or "now" in params):
+        kwargs["now"] = now
 
     dur = _safe_int(episode.get("duration_seconds"), 0)
     if dur > 0:
@@ -1660,10 +1676,15 @@ def attach_step1_transcripts(
     paid_api_key: str = "",
     total_char_budget: int = STEP1_TOTAL_CHAR_BUDGET,
     prefer_free: bool = True,
+    cache_retention_days: int = DEFAULT_LOCAL_RETENTION_DAYS,
+    prune_cache: bool = True,
+    now: datetime | None = None,
 ) -> list[dict[str, Any]]:
     """Fetch & cache full verified transcripts locally, then budget Step-1 excerpts within total_char_budget."""
     cache_path = Path(cache_dir)
     cache_path.mkdir(parents=True, exist_ok=True)
+    if prune_cache:
+        prune_transcript_cache(cache_path, retention_days=cache_retention_days, now=now)
 
     prepared: list[dict[str, Any]] = []
     full_texts: dict[int, str] = {}
@@ -1688,6 +1709,9 @@ def attach_step1_transcripts(
                 cache_dir=cache_path,
                 paid_api_key=paid_api_key,
                 episode=out_ep,
+                cache_retention_days=cache_retention_days,
+                prune_cache=False,
+                now=now,
             )
         except TranscriptError as exc:
             out_ep["transcript"] = ""

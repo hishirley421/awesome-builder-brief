@@ -15,7 +15,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone, tzinfo
+from datetime import date, datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 from typing import Any, Callable, Iterable
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
@@ -100,7 +100,7 @@ _TRACKING_QUERY_PARAMS = frozenset(
 _SECRET_URL_RE = re.compile(r"(/open-apis/bot/v2/hook/)[A-Za-z0-9_-]+")
 _SECRET_USERINFO_RE = re.compile(r"((?:https?|socks(?:4a?|5h?))://)([^/\s:@]+):([^/\s@]+)@", re.IGNORECASE)
 _SECRET_BEARER_RE = re.compile(
-    r"(Authorization\s*:\s*Bearer\s+|Bearer\s+)[A-Za-z0-9._~+/-]+=*",
+    r"(Authorization\s*:\s*Bearer\s+|Bearer\s+)[A-Za-z0-9._~+/|%-]+=*",
     re.IGNORECASE,
 )
 _SECRET_QUERY_RE = re.compile(
@@ -132,6 +132,12 @@ _ARTICLE_JSONLD_RE = re.compile(
 _ARTICLE_MAX_BYTES = 2 * 1024 * 1024
 _ARTICLE_ALLOWED_CT = ("text/html", "application/xhtml+xml", "text/plain")
 _MAX_REDIRECT_HOPS = 5
+
+DEFAULT_LOCAL_RETENTION_DAYS = 7
+_MANAGED_DIGEST_SUBDIRS = ("x", "podcast-weekly", "podcast-deep-nav")
+_DIGEST_DATE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:-[A-Za-z0-9_-]+)?\.(?:md|txt)$")
+_DIGEST_WEEK_RE = re.compile(r"^(\d{4})-W(\d{2})(?:-[A-Za-z0-9_-]+)?\.(?:md|txt)$")
+_TRANSCRIPT_CACHE_RE = re.compile(r"^[A-Za-z0-9_-]{11}\.json$")
 
 
 def _get_thread_lock(path: Path) -> threading.Lock:
@@ -798,3 +804,150 @@ def fetch_public_article_text(
     if len(text) < min_chars:
         return ""
     return text[:max_chars] if max_chars > 0 else text
+
+
+def _normalize_now_dt(now: datetime | None, tz_name: str = "UTC") -> datetime:
+    if now is None:
+        return tz_now(tz_name)
+    dt = now if now.tzinfo is not None else now.replace(tzinfo=timezone.utc)
+    return dt.astimezone(resolve_tz(tz_name))
+
+
+def _parse_managed_digest_date(filename: str) -> date | None:
+    m_date = _DIGEST_DATE_RE.match(filename)
+    if m_date:
+        try:
+            return datetime.strptime(m_date.group(1), "%Y-%m-%d").date()
+        except ValueError:
+            return None
+    m_week = _DIGEST_WEEK_RE.match(filename)
+    if m_week:
+        try:
+            return date.fromisocalendar(int(m_week.group(1)), int(m_week.group(2)), 7)
+        except ValueError:
+            return None
+    return None
+
+
+def prune_local_digests(
+    archive_root: Path | str,
+    *,
+    retention_days: int = DEFAULT_LOCAL_RETENTION_DAYS,
+    tz_name: str = "UTC",
+    now: datetime | None = None,
+    leaf_subdir: bool = False,
+) -> int:
+    """Delete expired managed digest archives (> retention_days) without touching unrelated files."""
+    if retention_days <= 0:
+        return 0
+    root = Path(archive_root).expanduser()
+    if root.is_symlink() or not root.is_dir():
+        return 0
+
+    now_dt = _normalize_now_dt(now, tz_name=tz_name)
+    cutoff_date = (now_dt - timedelta(days=int(retention_days))).date()
+
+    target_dirs: list[Path] = []
+    if leaf_subdir:
+        target_dirs.append(root)
+    else:
+        for sub in _MANAGED_DIGEST_SUBDIRS:
+            cand = root / sub
+            if cand.is_dir() and not cand.is_symlink():
+                target_dirs.append(cand)
+
+    pruned = 0
+    for d in target_dirs:
+        try:
+            entries = list(d.iterdir())
+        except OSError:
+            continue
+        for entry in entries:
+            try:
+                if entry.is_symlink() or not entry.is_file():
+                    continue
+                if not (_DIGEST_DATE_RE.match(entry.name) or _DIGEST_WEEK_RE.match(entry.name)):
+                    continue
+                file_date = _parse_managed_digest_date(entry.name)
+                if file_date is None:
+                    continue
+                if file_date < cutoff_date:
+                    entry.unlink()
+                    pruned += 1
+            except OSError:
+                continue
+    return pruned
+
+
+def prune_transcript_cache(
+    cache_dir: Path | str,
+    *,
+    retention_days: int = DEFAULT_LOCAL_RETENTION_DAYS,
+    now: datetime | None = None,
+) -> int:
+    """Delete expired cached YouTube transcript JSON copies (> retention_days)."""
+    if retention_days <= 0:
+        return 0
+    root = Path(cache_dir)
+    if not root.is_dir() or root.is_symlink():
+        return 0
+
+    now_utc = _normalize_now_dt(now, tz_name="UTC")
+    cutoff_ts = (now_utc - timedelta(days=int(retention_days))).timestamp()
+
+    pruned = 0
+    try:
+        entries = list(root.iterdir())
+    except OSError:
+        return 0
+    for entry in entries:
+        try:
+            if entry.is_symlink() or not entry.is_file():
+                continue
+            if not _TRANSCRIPT_CACHE_RE.match(entry.name):
+                continue
+            if entry.stat().st_mtime < cutoff_ts:
+                entry.unlink()
+                pruned += 1
+        except OSError:
+            continue
+    return pruned
+
+
+def prune_user_local_artifacts(
+    user_dir: Path | str,
+    *,
+    local_dir: Path | str | None = None,
+    retention_days: int = DEFAULT_LOCAL_RETENTION_DAYS,
+    tz_name: str = "UTC",
+    now: datetime | None = None,
+) -> dict[str, int]:
+    """Sweep expired local digest archives and cached transcript copies (> retention_days)."""
+    if retention_days <= 0:
+        return {"digests_pruned": 0, "transcripts_pruned": 0}
+    u_dir = Path(user_dir).expanduser()
+    digests_dirs: list[Path] = [u_dir / "digests"]
+    seen: set[str] = {str((u_dir / "digests").resolve())}
+    if local_dir is not None and str(local_dir).strip():
+        custom = Path(local_dir).expanduser()
+        try:
+            resolved_custom = str(custom.resolve())
+        except OSError:
+            resolved_custom = str(custom)
+        if resolved_custom not in seen:
+            seen.add(resolved_custom)
+            digests_dirs.append(custom)
+
+    digests_pruned = sum(
+        prune_local_digests(d, retention_days=retention_days, tz_name=tz_name, now=now)
+        for d in digests_dirs
+    )
+    transcripts_pruned = prune_transcript_cache(
+        u_dir / "cache" / "transcripts",
+        retention_days=retention_days,
+        now=now,
+    )
+    return {
+        "digests_pruned": digests_pruned,
+        "transcripts_pruned": transcripts_pruned,
+    }

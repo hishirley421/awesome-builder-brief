@@ -11,6 +11,7 @@ from typing import Any, Callable, Mapping
 import requests
 
 from builder_brief.io_utils import get_thread_session, redact_secrets
+from builder_brief.x_content import extract_article_text
 
 SOCIALDATA_BASE = "https://api.socialdata.tools"
 X_API_V2_BASE = "https://api.x.com/2"
@@ -482,26 +483,29 @@ def fetch_socialdata_article(
     """Fetch X Article via SocialData v2 Markdown endpoint first, falling back to v1."""
     headers = _socialdata_headers(api_key)
 
-    resp_v2 = _provider_get(
-        f"{SOCIALDATA_BASE}/v2/twitter/article/{article_or_tweet_id}",
-        provider="socialdata",
-        headers=headers,
-        api_key=api_key,
-        timeout=25,
-        max_attempts=2,
-        session_getter=session_getter,
-    )
-    if resp_v2.status_code == 200:
-        data_v2 = resp_v2.json()
-        if isinstance(data_v2, dict):
-            inner = data_v2.get("article") if isinstance(data_v2.get("article"), dict) else data_v2.get("data")
-            cand = dict(inner) if isinstance(inner, dict) else dict(data_v2)
-            for top_key in ("title", "markdown", "plain_text", "plainText", "body"):
-                if data_v2.get(top_key) and not cand.get(top_key):
-                    cand[top_key] = data_v2[top_key]
-            norm = _normalize_article_dict(cand)
-            if norm.get("markdown") or norm.get("plain_text") or norm.get("content_state") or norm.get("contents") or norm.get("body"):
-                return norm
+    try:
+        resp_v2 = _provider_get(
+            f"{SOCIALDATA_BASE}/v2/twitter/article/{article_or_tweet_id}",
+            provider="socialdata",
+            headers=headers,
+            api_key=api_key,
+            timeout=25,
+            max_attempts=2,
+            session_getter=session_getter,
+        )
+        if resp_v2.status_code == 200:
+            data_v2 = resp_v2.json()
+            if isinstance(data_v2, dict):
+                inner = data_v2.get("article") if isinstance(data_v2.get("article"), dict) else data_v2.get("data")
+                cand = dict(inner) if isinstance(inner, dict) else dict(data_v2)
+                for top_key in ("title", "markdown", "plain_text", "plainText", "body", "content_state", "contentState", "contents", "blocks"):
+                    if data_v2.get(top_key) and not cand.get(top_key):
+                        cand[top_key] = data_v2[top_key]
+                norm = _normalize_article_dict(cand)
+                if extract_article_text(norm)[1]:
+                    return norm
+    except (requests.RequestException, ValueError, RuntimeError):
+        pass
 
     resp_v1 = _provider_get(
         f"{SOCIALDATA_BASE}/twitter/article/{article_or_tweet_id}",
