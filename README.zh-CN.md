@@ -1,12 +1,12 @@
 # Awesome Builder Brief
 
-🌐 [English](./README.md) | **简体中文**
+[English](./README.md) | **简体中文**
 
-只跟一线 AI Builder，不跟流量博主——把高噪 X 时间线和数小时技术播客变成经过验真、去 AI 味的**纯标准 Markdown** 简报。
+只跟一线 AI Builder，不跟流量博主——把高噪 X 时间线和数小时技术播客变成经过验真、去 AI 味的 Markdown 简报。
 
 - **X 深度讨论**：自动抓取完整 Note Tweet 长帖、完整 X Article 长文、作者自串 Thread、外链技术博客与高赞热评，按讨论热度过滤水帖。
-- **两步播客雷达**：先按周输出精简筛选表（零播放量/点赞等运营噪音），挑中某期或粘贴任意 YouTube 链接后再生成带精准可跳转时间戳的章节导读。
-- **0-Key 冷启动，零推送绑架**：开箱直连托管公共源（`$0`），自由选择语言（英/中/双语）、频率与去向（留在对话、存本地，或让 Agent 接 Slack / Telegram / 飞书 / Email）。
+- **播客雷达**：先按周输出精简筛选表（零播放量/点赞等运营噪音），挑中某期或粘贴任意 YouTube 链接后再生成带精准可跳转时间戳的章节导读。
+- **0-Key 冷启动**：开箱直连托管公共源（`$0`），自由选择语言（英/中/双语）、频率与去向（留在对话、存本地，或让 Agent 接 Slack / Telegram / 飞书 / Email/ Discord / Notion 等）。
 
 ---
 
@@ -20,7 +20,7 @@ flowchart LR
     XD & S1 & S2 --> OUT["纯标准 Markdown<br/>对话 · 本地 · 任意 Hook"]
 ```
 
-- **离线示例预览**：[X 深度讨论](./samples/sample-x-digest.md) · [每周播客精选](./samples/sample-podcast-weekly.md) · [单集时间戳导读](./samples/sample-podcast-deep-nav.md)
+- 离线示例预览：[X 深度讨论](./samples/sample-x-digest.md) · [每周播客精选](./samples/sample-podcast-weekly.md) · [单集时间戳导读](./samples/sample-podcast-deep-nav.md)
 - 如需完整逐字稿或图文精读出版级工作流，可查看配套仓库：[`youtube-transcript-scraper-and-summary`](https://github.com/shirleyisdoingrightthings/youtube-transcript-scraper-and-summary)。
 
 ---
@@ -29,7 +29,7 @@ flowchart LR
 
 ### 方式 A — 直接发给你的 AI Agent（推荐）
 
-复制下面这段话发给 **Claude Code、Codex、Cursor、OpenClaw 或 Antigravity**：
+复制下面这段话发给 Claude Code、Codex、Cursor、Antigravity 或 OpenClaw：
 
 ```text
 帮我克隆 https://github.com/shirleyisdoingrightthings/awesome-builder-brief.git（如支持请放到我的 skills 目录），阅读 SKILL.md，建好本地 .venv 并执行 `pip install -e .`，然后先问我想要的更新频率（每日/每周）、语言（英/中/双语）、信源（先用 0-Key 默认公共源还是换成我自己的 X List / YouTube 频道）以及推送方式，帮我跑通第一份简报。
@@ -49,7 +49,7 @@ cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
 
 ## 默认起始信源（仅供灵感参考，随时可换）
 
-> 把你自己的 X List 或 YouTube 频道发给你的 Agent，即可一键改造成你的专属 Robotics / Quant / Systems / Indie Hacking 简报。
+> 把你自己的 X List 或 YouTube 频道发给你的 Agent，即可一键改造成你的专属简报。
 
 <details>
 <summary><strong>起始 X List — 80 位 AI Builder（点击展开全部主页链接）</strong></summary>
