@@ -1,12 +1,12 @@
 # Awesome Builder Brief
 
-🌐 **English** | [简体中文](./README.zh-CN.md)
+**English** | [简体中文](./README.zh-CN.md)
 
-Follow frontier AI builders, not influencers — turning noisy X timelines and multi-hour technical podcasts into verified, de-AI-fied **pure standard Markdown** digests.
+Follow frontier AI builders, not influencers — turning noisy X timelines and multi-hour technical podcasts into verified, de-AI-fied pure standard Markdown digests.
 
 - **X Deep Debates**: Captures full Note Tweets, complete X Articles, author self-threads, linked engineering blogs, and ad-filtered top replies — filtering out hype and chatter.
-- **Two-Step Podcast Radar**: Surfaces a clean weekly shortlist first (zero vanity metrics), then generates timestamp-verified chapter guides on demand so you can jump straight to the key moments.
-- **Zero-Key Day 1, Zero Delivery Lock-In**: Start free via rolling central feeds (`$0`), choose your own language (`en` / `zh` / `bilingual`), schedule, and destination (in-chat, local file, Slack, Telegram, Feishu, Email, or custom hook).
+- **Two-Step Podcast Radar**: Surfaces a clean weekly shortlist first, then generates timestamp-verified chapter guides on demand so you can jump straight to the key moments.
+- **Zero-Key Day 1, Zero Delivery Lock-In**: Start free via rolling central feeds (`$0`), choose your own language (`en` / `zh` / `bilingual`), schedule, and destination (in-chat, local file, Slack, Telegram, Feishu, Email, Discord, Notion or custom hook).
 
 ---
 
@@ -14,13 +14,13 @@ Follow frontier AI builders, not influencers — turning noisy X timelines and m
 
 ```mermaid
 flowchart LR
-    X["Daily · X List<br/>Central Feed ($0) / BYOK"] --> XD["X Deep Debates<br/>Articles · Threads · Replies"]
+    X["Daily · X List<br/>Central Feed / BYOK"] --> XD["X Deep Debates<br/>Articles · Threads · Replies"]
     P["Weekly · 16 YT Channels<br/>Pre-Transcript Funnel"] --> S1["Step 1 · Podcast Shortlist<br/>Overview Table + Key Points"]
     S1 -- "Pick #N or paste any YT URL" --> S2["Step 2 · Verified Deep-Nav<br/>Chapter [MM:SS] Jump Guide"]
     XD & S1 & S2 --> OUT["Pure Standard Markdown<br/>In-Chat · Local · Any Hook"]
 ```
 
-- **Preview bundled samples**: [X Deep Debates](./samples/sample-x-digest.md) · [Weekly Podcast Shortlist](./samples/sample-podcast-weekly.md) · [Verified Episode Deep-Nav](./samples/sample-podcast-deep-nav.md)
+- Preview bundled samples: [X Deep Debates](./samples/sample-x-digest.md) · [Weekly Podcast Shortlist](./samples/sample-podcast-weekly.md) · [Verified Episode Deep-Nav](./samples/sample-podcast-deep-nav.md)
 - Want full verbatim transcripts or illustrated long-form publications? See [`youtube-transcript-scraper-and-summary`](https://github.com/shirleyisdoingrightthings/youtube-transcript-scraper-and-summary).
 
 ---
@@ -29,7 +29,7 @@ flowchart LR
 
 ### Option A — Tell Your AI Agent (Recommended)
 
-Paste this into **Claude Code, Codex, Cursor, OpenClaw, or Antigravity**:
+Paste this into Claude Code, Codex, Cursor, Antigravity, or OpenClaw:
 
 ```text
 Clone https://github.com/shirleyisdoingrightthings/awesome-builder-brief.git (into my skills folder if applicable), read SKILL.md, set up a local .venv with `pip install -e .`, ask me for my preferred frequency (daily/weekly), language (en/zh/bilingual), sources (0-key starter feed or my own X List / YouTube channels), and delivery destination, then run my first digest.
@@ -49,7 +49,7 @@ cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
 
 ## Starter Sources (Inspiration Only — Make Them Yours)
 
-> Send your agent your own X List or YouTube channels to turn this into your personal Robotics / Quant / Systems / Indie Hacking brief.
+> Send your agent your own X List or YouTube channels to turn this into your personal brief.
 
 <details>
 <summary><strong>Starter X List — 80 Builders (click to expand)</strong></summary>
