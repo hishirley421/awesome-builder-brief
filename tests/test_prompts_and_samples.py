@@ -152,9 +152,13 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
 
         self.assertIn("README.zh-CN.md", en_readme)
         self.assertIn("README.md", zh_readme)
-        self.assertIn("Robotics", en_readme)
-        self.assertIn("Quant", en_readme)
-        self.assertIn("X List", zh_readme)
+        for fname, text in (("README.md", en_readme), ("README.zh-CN.md", zh_readme)):
+            self.assertIn("actions/workflows/ci.yml/badge.svg", text, fname)
+            self.assertIn("License-MIT", text, fname)
+            self.assertIn("Python-3.9", text, fname)
+            self.assertIn("X List", text, fname)
+            self.assertIn("YouTube", text, fname)
+        self.assertIn("personal", en_readme.lower())
 
         claude_md = (REPO_ROOT / "CLAUDE.md").read_text(encoding="utf-8")
         agents_md = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")

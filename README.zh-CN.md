@@ -1,5 +1,9 @@
 # Awesome Builder Brief
 
+[![CI](https://github.com/shirleyisdoingrightthings/awesome-builder-brief/actions/workflows/ci.yml/badge.svg)](https://github.com/shirleyisdoingrightthings/awesome-builder-brief/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB.svg)](https://www.python.org/)
+
 [English](./README.md) | **简体中文**
 
 只跟一线 AI Builder，不跟流量博主——把高噪 X 时间线和数小时技术播客变成经过验真、去 AI 味的 Markdown 简报。
