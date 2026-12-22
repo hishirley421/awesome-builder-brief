@@ -28,7 +28,7 @@ flowchart LR
 - Preview bundled samples: [X Deep Debates](./samples/sample-x-digest.md) · [Weekly Podcast Shortlist](./samples/sample-podcast-weekly.md) · [Verified Episode Deep-Nav](./samples/sample-podcast-deep-nav.md)
 
 <details>
-<summary><strong>Visual Preview — Kami Paper Edition (click to expand; click any sheet for full size)</strong></summary>
+<summary><strong>Visual Preview — Kami Paper Edition (click to expand)</strong></summary>
 
 | Mode 1 · X Deep Debates | Mode 2 Step 1 · Podcast Shortlist | Mode 2 Step 2 · Verified Deep-Nav |
 | :---: | :---: | :---: |
