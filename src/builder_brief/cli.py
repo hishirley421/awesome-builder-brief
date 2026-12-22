@@ -14,13 +14,17 @@ from builder_brief.config import (
     CENTRAL_FEED_BASE,
     DEFAULT_USER_DIR,
     DEFAULT_X_LIST_ID,
+    SETTABLE_CONFIG_KEYS,
     _default_repo_root,
+    add_custom_youtube_channel,
     apply_user_env,
     load_config,
     load_env_file,
     load_starter_sources,
     resolve_bundled_text,
     resolve_retention_days,
+    set_channel_muted,
+    set_config_value,
 )
 from builder_brief.drafter import (
     _collect_env_secrets,
@@ -421,6 +425,11 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     lines.append(f"  LLM_PROVIDER: {redact_with_secrets(llm_provider, *secret_values)}")
     lines.append(f"  LLM_MODEL: {redact_with_secrets(llm_model, *secret_values)}")
     lines.append(f"  LLM_BASE_URL: {redact_with_secrets(llm_base, *secret_values)}")
+    if not (eff_env.get("YOUTUBE_TRANSCRIPT_API_KEY") or "").strip() and not (eff_env.get("HTTPS_PROXY") or "").strip():
+        lines.append(
+            "YouTube Captions Note: Free captions work directly on residential IPs; "
+            "on cloud/VPS IPs set HTTPS_PROXY or YOUTUBE_TRANSCRIPT_API_KEY if fetches throttle."
+        )
 
     online_ok = True
     if args.online:
@@ -464,8 +473,65 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     return 0 if (py_ok and cfg_ok and online_ok) else 1
 
 
+def _cmd_config(args: argparse.Namespace) -> int:
+    u_dir = _resolve_user_dir(args.user_dir)
+    if args.config_action == "show":
+        cfg = load_config(u_dir)
+        _write_json_output(cfg, None)
+        return 0
+    if args.config_action == "set":
+        _cfg, coerced, saved_path = set_config_value(args.key, args.value, user_dir=u_dir)
+        _write_json_output(
+            {
+                "updated": args.key,
+                "value": coerced,
+                "path": str(saved_path),
+            },
+            None,
+        )
+        return 0
+    raise ValueError(f"Unsupported config action: {args.config_action!r}")
+
+
+def _cmd_add_channel(args: argparse.Namespace) -> int:
+    u_dir = _resolve_user_dir(args.user_dir)
+    apply_user_env(u_dir)
+    cid = (args.channel_id or "").strip()
+    if not cid:
+        resolved = resolve_channel_handle(args.handle)
+        if not resolved:
+            raise RuntimeError(f"Could not resolve YouTube channel ID for {args.handle!r}")
+        cid = resolved
+    _cfg, entry, saved_path = add_custom_youtube_channel(
+        args.handle,
+        channel_id=cid,
+        name=args.name or "",
+        category=args.category,
+        weight=args.weight,
+        light_ai_filter=bool(args.light_ai_filter),
+        user_dir=u_dir,
+    )
+    _write_json_output({"added": entry, "path": str(saved_path)}, None)
+    return 0
+
+
+def _cmd_mute_channel(args: argparse.Namespace) -> int:
+    u_dir = _resolve_user_dir(args.user_dir)
+    muted = not bool(args.unmute)
+    _cfg, handle, saved_path = set_channel_muted(args.handle, muted=muted, user_dir=u_dir)
+    _write_json_output(
+        {
+            "handle": handle,
+            "muted": muted,
+            "path": str(saved_path),
+        },
+        None,
+    )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
-    """Construct the thin deterministic `brief` CLI parser with all 13 subcommands."""
+    """Construct the thin deterministic `brief` CLI parser with all 16 subcommands."""
     parser = argparse.ArgumentParser(
         prog="brief",
         description="Awesome Builder Brief deterministic pipeline CLI",
@@ -579,6 +645,41 @@ def build_parser() -> argparse.ArgumentParser:
     p_dc.add_argument("--user-dir", default=None, help="Override user state directory")
     p_dc.add_argument("--repo-root", default=None, help="Unused optional root alignment")
     p_dc.set_defaults(handler=_cmd_doctor)
+
+    # 14. config
+    p_cf = sub.add_parser("config", help="Inspect or safely update schema-validated user config.json")
+    cf_sub = p_cf.add_subparsers(dest="config_action", required=True)
+    p_cf_show = cf_sub.add_parser("show", help="Print effective user configuration JSON")
+    p_cf_show.add_argument("--user-dir", default=None, help="Override user state directory")
+    p_cf_show.set_defaults(handler=_cmd_config)
+    p_cf_set = cf_sub.add_parser("set", help="Validate and update a single dot-path setting")
+    p_cf_set.add_argument("key", choices=SETTABLE_CONFIG_KEYS, help="Dot-path config key")
+    p_cf_set.add_argument("value", help="New value (coerced and validated against config schema)")
+    p_cf_set.add_argument("--user-dir", default=None, help="Override user state directory")
+    p_cf_set.set_defaults(handler=_cmd_config)
+
+    # 15. add-channel
+    p_ac = sub.add_parser("add-channel", help="Resolve and add a custom YouTube channel to config.json")
+    p_ac.add_argument("handle", help="YouTube @handle or channel URL")
+    p_ac.add_argument("--name", default="", help="Display name (defaults to handle)")
+    p_ac.add_argument(
+        "--category",
+        choices=("podcast", "talk", "mixed", "vendor_filtered"),
+        default="podcast",
+        help="Channel filter category",
+    )
+    p_ac.add_argument("--weight", type=float, default=1.0, help="Scoring weight (>= 0.1)")
+    p_ac.add_argument("--light-ai-filter", action="store_true", help="Enable light AI/builder topic filter")
+    p_ac.add_argument("--channel-id", default="", help="Optional pre-resolved UC... channel ID")
+    p_ac.add_argument("--user-dir", default=None, help="Override user state directory")
+    p_ac.set_defaults(handler=_cmd_add_channel)
+
+    # 16. mute-channel
+    p_mc = sub.add_parser("mute-channel", help="Mute (or --unmute) a YouTube channel handle in config.json")
+    p_mc.add_argument("handle", help="YouTube @handle or channel URL")
+    p_mc.add_argument("--unmute", action="store_true", help="Remove handle from disabled_starter_handles")
+    p_mc.add_argument("--user-dir", default=None, help="Override user state directory")
+    p_mc.set_defaults(handler=_cmd_mute_channel)
 
     return parser
 

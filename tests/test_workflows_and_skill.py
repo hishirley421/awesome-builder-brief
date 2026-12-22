@@ -235,6 +235,10 @@ def _subparser_choices_and_flags() -> dict[str, set[str]]:
         flags: set[str] = set()
         for act in subp._actions:
             flags.update(act.option_strings)
+            if isinstance(act, argparse._SubParsersAction):
+                for nested in act.choices.values():
+                    for nested_act in nested._actions:
+                        flags.update(nested_act.option_strings)
         result[name] = flags
     return result
 
@@ -256,7 +260,7 @@ class WorkflowsAndSkillTests(unittest.TestCase):
             self.assertNotIn(workflow_leak, desc.lower(), f"description must stay trigger-only: {desc!r}")
 
         valid_map = _subparser_choices_and_flags()
-        self.assertEqual(len(valid_map), 13)
+        self.assertEqual(len(valid_map), 16)
 
         # Every `brief <subcmd>` reference anywhere in SKILL.md must be a real CLI subcommand
         cmd_matches = re.findall(r"(?<![A-Za-z0-9_/-])brief\s+([a-z][a-z0-9-]*)", body)
@@ -291,6 +295,9 @@ class WorkflowsAndSkillTests(unittest.TestCase):
             "brief doctor",
             "brief demo",
             "brief auto",
+            "brief config",
+            "brief add-channel",
+            "brief mute-channel",
         ):
             self.assertIn(required_cmd, body, f"SKILL.md missing mandatory command {required_cmd!r}")
 
@@ -427,8 +434,33 @@ class WorkflowsAndSkillTests(unittest.TestCase):
         self.assertIn("x_status", feed_runs)
         self.assertNotIn("refs/heads/main", feed_runs)
 
-        hygiene_errors = check_repo(REPO_ROOT, files=[".github/workflows/ci.yml", ".github/workflows/generate-feeds.yml"])
+        hygiene_errors = check_repo(
+            REPO_ROOT,
+            files=[
+                ".github/workflows/ci.yml",
+                ".github/workflows/generate-feeds.yml",
+                ".github/workflows/release.yml",
+                ".github/ISSUE_TEMPLATE/recommend-source.yml",
+            ],
+        )
         self.assertEqual(hygiene_errors, [], msg="\n".join(hygiene_errors))
+
+        release_path = REPO_ROOT / ".github" / "workflows" / "release.yml"
+        self.assertTrue(release_path.is_file(), f"Missing release workflow: {release_path}")
+        release_doc = _parse_yaml_lite(release_path.read_text(encoding="utf-8"))
+        self.assertIn("v*", release_doc["on"]["push"]["tags"])
+        self.assertEqual((release_doc.get("permissions") or {}).get("contents"), "write")
+        rel_steps = next(iter((release_doc.get("jobs") or {}).values())).get("steps") or []
+        rel_runs = "\n".join(str(s.get("run") or "") for s in rel_steps)
+        self.assertIn("gh release view", rel_runs)
+        self.assertIn("--verify-tag", rel_runs)
+
+        issue_form_path = REPO_ROOT / ".github" / "ISSUE_TEMPLATE" / "recommend-source.yml"
+        self.assertTrue(issue_form_path.is_file(), f"Missing issue form: {issue_form_path}")
+        issue_form = _parse_yaml_lite(issue_form_path.read_text(encoding="utf-8"))
+        self.assertIsInstance(issue_form, dict)
+        self.assertIn("body", issue_form)
+        self.assertGreaterEqual(len(issue_form["body"]), 3)
 
 
 if __name__ == "__main__":

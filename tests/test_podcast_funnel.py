@@ -1118,6 +1118,55 @@ class PodcastFunnelTests(unittest.TestCase):
         self.assertTrue(zero_dur_out[0]["transcript_unavailable"])
         self.assertIn("coverage", zero_dur_out[0]["transcript_error"].lower())
 
+    def test_attach_step1_transcripts_concurrent_order_and_partial_failure(self) -> None:
+        import time
+        from builder_brief.podcast_funnel import attach_step1_transcripts
+        from builder_brief.youtube_transcript import TranscriptError
+
+        now = datetime(2026, 12, 16, 12, 0, 0, tzinfo=timezone.utc)
+        survivors = [
+            _make_video(
+                video_id=f"concVid{i:04d}",
+                channel_handle="dwarkeshpatel",
+                channel_id="UCXl4i9dYBrFOabk0xGmbkRA",
+                title=f"Concurrent Ep {i}",
+                published_at=now - timedelta(days=1),
+                duration_seconds=1800,
+            )
+            for i in range(5)
+        ]
+
+        # Reverse completion latency so later items finish earlier, plus 1 failure in the middle
+        def _fake_fetch(vid: str, **_kwargs):
+            idx = int(vid[-1])
+            time.sleep((5 - idx) * 0.015)
+            if idx == 2:
+                raise TranscriptError("captions blocked from cloud IP")
+            return {
+                "video_id": vid,
+                "url": f"https://youtu.be/{vid}",
+                "title": f"Concurrent Ep {idx}",
+                "channel": "Dwarkesh Patel",
+                "duration_seconds": 1800,
+                "chapters": [],
+                "transcript": f"[00:00] Transcript text for {vid}.",
+                "language": "en",
+                "source": "free",
+                "coverage": 1.0,
+                "cached": False,
+            }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch("builder_brief.podcast_funnel.fetch_transcript", side_effect=_fake_fetch):
+                attached = attach_step1_transcripts(survivors, cache_dir=Path(tmp), max_workers=3)
+
+        self.assertEqual([ep["video_id"] for ep in attached], [f"concVid{i:04d}" for i in range(5)])
+        self.assertTrue(attached[2]["transcript_unavailable"])
+        self.assertIn("captions blocked", attached[2]["transcript_error"])
+        for ok_idx in (0, 1, 3, 4):
+            self.assertFalse(attached[ok_idx]["transcript_unavailable"])
+            self.assertIn(f"concVid{ok_idx:04d}", attached[ok_idx]["transcript"])
+
 
 if __name__ == "__main__":
     unittest.main()

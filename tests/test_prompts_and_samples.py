@@ -100,18 +100,18 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             for tag in _FORBIDDEN_HTML_TAGS:
                 self.assertNotIn(tag, lowered, f"{label} must not contain raw HTML {tag!r}")
 
-        expected_vid = "xA1bC2dE3fG"
+        expected_vid = "Ghu6Od2nCuA"
         self.assertIn(f"https://youtu.be/{expected_vid}", deep_sample)
         ok, errors = verify_deep_nav_markdown(
             deep_sample,
             video_id=expected_vid,
-            duration_seconds=3600,
+            duration_seconds=9229,
         )
         self.assertTrue(ok, msg=f"verify_deep_nav_markdown failed: {errors}")
         self.assertEqual(errors, [])
 
         chapter_headings = re.findall(
-            rf"^##\s+\[\d{{2}}:\d{{2}}\]\(https://youtu\.be/{expected_vid}\?t=\d+\)\s+.+$",
+            rf"^##\s+\[(?:\d+:)?\d{{2}}:\d{{2}}\]\(https://youtu\.be/{expected_vid}\?t=\d+\)\s+.+$",
             deep_sample,
             flags=re.MULTILINE,
         )
@@ -154,8 +154,16 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
         self.assertIn("README.md", zh_readme)
         for fname, text in (("README.md", en_readme), ("README.zh-CN.md", zh_readme)):
             self.assertIn("actions/workflows/ci.yml/badge.svg", text, fname)
+            self.assertIn("actions/workflows/generate-feeds.yml/badge.svg", text, fname)
             self.assertIn("License-MIT", text, fname)
             self.assertIn("Python-3.9", text, fname)
+            for asset_name in (
+                "docs/assets/sample-x-digest.webp",
+                "docs/assets/sample-podcast-weekly.webp",
+                "docs/assets/sample-podcast-deep-nav.webp",
+            ):
+                self.assertIn(asset_name, text, f"{fname} missing {asset_name}")
+                self.assertTrue((REPO_ROOT / asset_name).is_file(), f"Missing preview asset {asset_name}")
             self.assertIn("X List", text, fname)
             self.assertIn("YouTube", text, fname)
         self.assertIn("personal", en_readme.lower())

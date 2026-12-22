@@ -22,6 +22,7 @@ from builder_brief.io_utils import (
     DEFAULT_BROWSER_UA,
     DEFAULT_LOCAL_RETENTION_DAYS,
     get_thread_session,
+    parallel_map,
     prune_transcript_cache,
     redact_secrets,
     tz_now,
@@ -37,6 +38,7 @@ from builder_brief.youtube_transcript import (
 
 PODCAST_PER_CHANNEL_CAP = 5
 STEP1_TOTAL_CHAR_BUDGET = 120_000
+STEP1_TRANSCRIPT_MAX_WORKERS = 3
 
 QUALITY_FLOOR = 0.75
 SAMPLE_RETENTION_DAYS = 45
@@ -1679,17 +1681,16 @@ def attach_step1_transcripts(
     cache_retention_days: int = DEFAULT_LOCAL_RETENTION_DAYS,
     prune_cache: bool = True,
     now: datetime | None = None,
+    max_workers: int = STEP1_TRANSCRIPT_MAX_WORKERS,
 ) -> list[dict[str, Any]]:
-    """Fetch & cache full verified transcripts locally, then budget Step-1 excerpts within total_char_budget."""
+    """Fetch & cache full verified transcripts locally (with polite bounded concurrency), then budget Step-1 excerpts."""
     cache_path = Path(cache_dir)
     cache_path.mkdir(parents=True, exist_ok=True)
     if prune_cache:
         prune_transcript_cache(cache_path, retention_days=cache_retention_days, now=now)
 
-    prepared: list[dict[str, Any]] = []
-    full_texts: dict[int, str] = {}
-
-    for idx, ep in enumerate(survivors):
+    def _fetch_episode(item: tuple[int, Any]) -> tuple[int, dict[str, Any], str | None]:
+        idx, ep = item
         out_ep = copy.deepcopy(ep) if isinstance(ep, dict) else {}
         vid = str(out_ep.get("video_id") or "").strip() or (extract_video_id(str(out_ep.get("url") or "")) or "")
         if not vid:
@@ -1699,8 +1700,7 @@ def attach_step1_transcripts(
             out_ep["transcript_budgeted"] = False
             out_ep["transcript_unavailable"] = True
             out_ep["transcript_error"] = "missing video_id"
-            prepared.append(out_ep)
-            continue
+            return idx, out_ep, None
 
         try:
             res = _call_fetch_transcript(
@@ -1720,11 +1720,9 @@ def attach_step1_transcripts(
             out_ep["transcript_budgeted"] = False
             out_ep["transcript_unavailable"] = True
             out_ep["transcript_error"] = _clean_error(exc, paid_api_key)
-            prepared.append(out_ep)
-            continue
+            return idx, out_ep, None
 
         full_text = str(res.get("transcript") or "")
-        full_texts[idx] = full_text
         if not out_ep.get("chapters") and isinstance(res.get("chapters"), list):
             out_ep["chapters"] = list(res["chapters"])
         if not out_ep.get("duration_seconds") and res.get("duration_seconds"):
@@ -1736,7 +1734,40 @@ def attach_step1_transcripts(
         out_ep["transcript_total_chars"] = len(full_text)
         out_ep["transcript_unavailable"] = False
         out_ep["transcript_error"] = ""
+        return idx, out_ep, full_text
+
+    indexed_survivors = list(enumerate(survivors))
+    eff_workers = max(1, min(int(max_workers or 1), len(indexed_survivors))) if indexed_survivors else 1
+    if eff_workers <= 1:
+        fetched_results = [_fetch_episode(pair) for pair in indexed_survivors]
+    else:
+        raw_results = parallel_map(
+            _fetch_episode,
+            indexed_survivors,
+            max_workers=eff_workers,
+            total_timeout=180.0,
+            default=None,
+        )
+        fetched_results = []
+        for (idx, ep), res_item in zip(indexed_survivors, raw_results):
+            if res_item is not None:
+                fetched_results.append(res_item)
+            else:
+                out_ep = copy.deepcopy(ep) if isinstance(ep, dict) else {}
+                out_ep["transcript"] = ""
+                out_ep["transcript_chars"] = 0
+                out_ep["transcript_total_chars"] = 0
+                out_ep["transcript_budgeted"] = False
+                out_ep["transcript_unavailable"] = True
+                out_ep["transcript_error"] = "transcript fetch timed out or failed"
+                fetched_results.append((idx, out_ep, None))
+
+    prepared: list[dict[str, Any]] = []
+    full_texts: dict[int, str] = {}
+    for idx, out_ep, full_text in fetched_results:
         prepared.append(out_ep)
+        if full_text is not None:
+            full_texts[idx] = full_text
 
     budget = max(0, int(total_char_budget))
     total_chars = sum(len(text) for text in full_texts.values())

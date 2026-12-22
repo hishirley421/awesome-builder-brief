@@ -617,7 +617,7 @@ class DrafterAndCliTests(unittest.TestCase):
         from builder_brief import cli
 
         parser = cli.build_parser()
-        # Ensure all 13 subcommands parse cleanly
+        # Ensure all 16 subcommands parse cleanly
         sample_invocations = [
             ["prepare-x", "--live", "--window", "weekly", "--out", "x.json"],
             ["record-x", "draft.md", "--archive"],
@@ -633,6 +633,10 @@ class DrafterAndCliTests(unittest.TestCase):
             ["feed-build", "--out-dir", "_feeds_out", "--prev-feeds-dir", "_prev", "--state-in", "state.json"],
             ["demo", "podcast-week"],
             ["doctor", "--online"],
+            ["config", "show"],
+            ["config", "set", "language", "zh"],
+            ["add-channel", "@lexfridman", "--channel-id", "UCSHZKyawb77ixDdsGog4iWA", "--category", "mixed"],
+            ["mute-channel", "@a16z", "--unmute"],
         ]
         for argv in sample_invocations:
             ns = parser.parse_args(argv)
@@ -867,6 +871,64 @@ class DrafterAndCliTests(unittest.TestCase):
             self.assertNotIn(secret_sd, buf_main_err.getvalue())
             self.assertNotIn(secret_xb, buf_main_err.getvalue())
             self.assertIn("***", buf_main_err.getvalue())
+
+            # config show/set, add-channel, mute-channel, and doctor YouTube Captions Note
+            cfg_u_dir = tmp_path / "cfg_cli_home"
+            buf_set = io.StringIO()
+            with contextlib.redirect_stdout(buf_set):
+                rc_set = cli.main(["config", "set", "language", "bilingual", "--user-dir", str(cfg_u_dir)])
+            self.assertEqual(rc_set, 0)
+            self.assertEqual(json.loads(buf_set.getvalue())["value"], "bilingual")
+
+            buf_show = io.StringIO()
+            with contextlib.redirect_stdout(buf_show):
+                rc_show = cli.main(["config", "show", "--user-dir", str(cfg_u_dir)])
+            self.assertEqual(rc_show, 0)
+            self.assertEqual(json.loads(buf_show.getvalue())["language"], "bilingual")
+
+            buf_bad_set = io.StringIO()
+            with contextlib.redirect_stderr(buf_bad_set):
+                rc_bad_set = cli.main(["config", "set", "podcast.schedule_time", "99:99", "--user-dir", str(cfg_u_dir)])
+            self.assertEqual(rc_bad_set, 1)
+            self.assertIn("HH:MM", buf_bad_set.getvalue())
+
+            buf_add = io.StringIO()
+            with patch("builder_brief.cli.resolve_channel_handle", return_value="UCResolvedCli000000001"):
+                with contextlib.redirect_stdout(buf_add):
+                    rc_add = cli.main(
+                        ["add-channel", "@NewBuilderPod", "--name", "New Builder Pod", "--category", "talk", "--user-dir", str(cfg_u_dir)]
+                    )
+            self.assertEqual(rc_add, 0)
+            added_obj = json.loads(buf_add.getvalue())["added"]
+            self.assertEqual(added_obj["channel_id"], "UCResolvedCli000000001")
+            self.assertEqual(added_obj["category"], "talk")
+
+            buf_mute = io.StringIO()
+            with contextlib.redirect_stdout(buf_mute):
+                rc_mute = cli.main(["mute-channel", "@a16z", "--user-dir", str(cfg_u_dir)])
+            self.assertEqual(rc_mute, 0)
+            self.assertTrue(json.loads(buf_mute.getvalue())["muted"])
+
+            buf_unmute = io.StringIO()
+            with contextlib.redirect_stdout(buf_unmute):
+                rc_unmute = cli.main(["mute-channel", "@a16z", "--unmute", "--user-dir", str(cfg_u_dir)])
+            self.assertEqual(rc_unmute, 0)
+            self.assertFalse(json.loads(buf_unmute.getvalue())["muted"])
+
+            # doctor prints YouTube Captions Note when neither HTTPS_PROXY nor YOUTUBE_TRANSCRIPT_API_KEY is set,
+            # and omits it once HTTPS_PROXY is configured
+            proc_hint = subprocess.run(
+                [sys.executable, "-m", "builder_brief", "doctor", "--user-dir", str(cfg_u_dir)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=clean_env,
+                check=False,
+            )
+            self.assertEqual(proc_hint.returncode, 0, msg=proc_hint.stderr)
+            self.assertIn("YouTube Captions Note:", proc_hint.stdout)
+            self.assertNotIn("YouTube Captions Note:", proc_doc.stdout)
 
 
 if __name__ == "__main__":
