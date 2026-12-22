@@ -1033,7 +1033,7 @@ def prepare_podcast_week_payload(
         else tz_today(tz_name)
     )
 
-    stats = {
+    stats: dict[str, Any] = {
         **stage2_stats,
         **extra_stats,
         "mode": mode,
@@ -1041,6 +1041,11 @@ def prepare_podcast_week_payload(
         "transcripts_available": sum(1 for ep in episodes if not ep.get("transcript_unavailable")),
         "transcripts_unavailable": sum(1 for ep in episodes if ep.get("transcript_unavailable")),
     }
+    if stats["transcripts_unavailable"] > 0 and not resolved_paid_tx_key and not (os.environ.get("HTTPS_PROXY") or "").strip():
+        stats["transcript_hint"] = (
+            "Some free YouTube captions failed; on cloud/VPS IPs set HTTPS_PROXY or "
+            "YOUTUBE_TRANSCRIPT_API_KEY in ~/.awesome-builder-brief/.env for reliable fallback."
+        )
 
     return {
         "kind": "podcast-week",

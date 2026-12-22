@@ -20,6 +20,43 @@ CENTRAL_FEED_BASE = "https://raw.githubusercontent.com/shirleyisdoingrightthings
 DEFAULT_X_LIST_ID = "2122626655709729074"
 
 _ENV_LINE_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
+_HHMM_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+_LIST_ID_URL_RE = re.compile(r"/lists/(\d+)")
+
+_ENUM_SPECS: dict[str, tuple[str, ...]] = {
+    "platform": ("openclaw", "claude-code", "antigravity", "cursor", "codex", "other"),
+    "language": ("en", "zh", "bilingual"),
+    "x.mode": ("central_feed", "byok"),
+    "x.frequency": ("daily", "weekly", "on_demand", "off"),
+    "podcast.mode": ("central_feed", "byok"),
+    "podcast.frequency": ("weekly", "biweekly", "on_demand", "off"),
+    "delivery.mode": ("in_chat", "openclaw", "local_file", "custom_command", "mcp_guided"),
+}
+_BOOL_KEYS = frozenset({"onboarding_complete", "x.enabled", "podcast.enabled"})
+_INT_MIN_SPECS: dict[str, int] = {
+    "x.window_hours": 1,
+    "x.per_account_cap": 1,
+    "podcast.per_channel_cap": 1,
+    "delivery.retention_days": 0,
+}
+_HHMM_KEYS = frozenset({"x.schedule_time", "podcast.schedule_time"})
+_NULLABLE_STR_KEYS = frozenset({"x.weekly_day", "podcast.weekly_day", "delivery.local_dir", "delivery.command"})
+_NONEMPTY_STR_KEYS = frozenset({"timezone", "x.list_id"})
+_FREE_STR_KEYS = frozenset({"delivery.notes"})
+_VALID_CHANNEL_CATEGORIES = ("podcast", "talk", "mixed", "vendor_filtered")
+_VALID_WEEKDAYS = frozenset({"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"})
+
+SETTABLE_CONFIG_KEYS = tuple(
+    sorted(
+        set(_ENUM_SPECS)
+        | _BOOL_KEYS
+        | set(_INT_MIN_SPECS)
+        | _HHMM_KEYS
+        | _NULLABLE_STR_KEYS
+        | _NONEMPTY_STR_KEYS
+        | _FREE_STR_KEYS
+    )
+)
 
 
 def _default_repo_root() -> Path:
@@ -236,3 +273,176 @@ def load_prompts(
 ) -> dict[str, str]:
     """Load multiple prompts by name using user_dir overrides first."""
     return {name: resolve_prompt(name, user_dir=user_dir, repo_root=repo_root) for name in names}
+
+
+def _parse_bool_str(raw: str, key: str) -> bool:
+    low = raw.strip().lower()
+    if low in ("true", "1", "yes", "on"):
+        return True
+    if low in ("false", "0", "no", "off"):
+        return False
+    raise ValueError(f"Invalid boolean for {key}: {raw!r} (expected true/false)")
+
+
+def _coerce_config_value(key: str, raw_value: str) -> Any:
+    raw = str(raw_value)
+    stripped = raw.strip()
+    if key in _ENUM_SPECS:
+        allowed = _ENUM_SPECS[key]
+        low = stripped.lower()
+        if low not in allowed:
+            raise ValueError(f"Invalid value for {key}: {raw!r} (expected one of: {', '.join(allowed)})")
+        return low
+    if key in _BOOL_KEYS:
+        return _parse_bool_str(stripped, key)
+    if key in _INT_MIN_SPECS:
+        min_v = _INT_MIN_SPECS[key]
+        try:
+            ival = int(stripped)
+        except ValueError as exc:
+            raise ValueError(f"Invalid integer for {key}: {raw!r}") from exc
+        if ival < min_v:
+            raise ValueError(f"Value for {key} must be >= {min_v} (got {ival})")
+        return ival
+    if key in _HHMM_KEYS:
+        if not _HHMM_RE.match(stripped):
+            raise ValueError(f"Invalid HH:MM time for {key}: {raw!r} (expected 00:00–23:59)")
+        return stripped
+    if key in _NULLABLE_STR_KEYS:
+        if stripped.lower() in ("null", "none", ""):
+            return None
+        if key.endswith(".weekly_day"):
+            low_day = stripped.lower()
+            if low_day not in _VALID_WEEKDAYS:
+                raise ValueError(
+                    f"Invalid weekday for {key}: {raw!r} (expected one of: {', '.join(sorted(_VALID_WEEKDAYS))} or null)"
+                )
+            return low_day
+        return stripped
+    if key in _NONEMPTY_STR_KEYS:
+        if not stripped:
+            raise ValueError(f"Value for {key} must not be empty")
+        if key == "x.list_id":
+            m = _LIST_ID_URL_RE.search(stripped)
+            if m:
+                return m.group(1)
+        return stripped
+    if key in _FREE_STR_KEYS:
+        return raw
+    raise ValueError(f"Unsupported config key {key!r} (supported: {', '.join(SETTABLE_CONFIG_KEYS)})")
+
+
+def set_config_value(
+    key: str,
+    raw_value: str,
+    *,
+    user_dir: Path | None = None,
+) -> tuple[dict[str, Any], Any, Path]:
+    """Validate, coerce, and atomically persist a single dot-path setting in config.json."""
+    clean_key = (key or "").strip()
+    coerced = _coerce_config_value(clean_key, raw_value)
+    cfg = load_config(user_dir)
+    if "." in clean_key:
+        section, field = clean_key.split(".", 1)
+        cfg.setdefault(section, {})[field] = coerced
+    else:
+        cfg[clean_key] = coerced
+    saved_path = save_config(cfg, user_dir)
+    return cfg, coerced, saved_path
+
+
+def _normalize_handle(raw: str) -> str:
+    cleaned = (raw or "").strip().rstrip("/")
+    if "/@" in cleaned:
+        cleaned = cleaned.split("/@", 1)[1].split("/", 1)[0].split("?", 1)[0]
+    cleaned = cleaned.lstrip("@").strip()
+    if not cleaned:
+        raise ValueError(f"Invalid YouTube handle: {raw!r}")
+    return f"@{cleaned}"
+
+
+def add_custom_youtube_channel(
+    handle_or_url: str,
+    *,
+    channel_id: str,
+    name: str = "",
+    category: str = "podcast",
+    weight: float = 1.0,
+    light_ai_filter: bool = False,
+    user_dir: Path | None = None,
+) -> tuple[dict[str, Any], dict[str, Any], Path]:
+    """Atomically upsert a resolved YouTube channel into podcast.custom_channels."""
+    handle = _normalize_handle(handle_or_url)
+    cid = (channel_id or "").strip()
+    if not cid:
+        raise ValueError("channel_id must not be empty")
+    cat = (category or "podcast").strip().lower()
+    if cat not in _VALID_CHANNEL_CATEGORIES:
+        raise ValueError(f"Invalid category {category!r} (expected one of: {', '.join(_VALID_CHANNEL_CATEGORIES)})")
+    wt = float(weight)
+    if wt < 0.1:
+        raise ValueError(f"weight must be >= 0.1 (got {wt})")
+
+    cfg = load_config(user_dir)
+    p_cfg = cfg.setdefault("podcast", {})
+    custom: list[dict[str, Any]] = [c for c in (p_cfg.get("custom_channels") or []) if isinstance(c, dict)]
+
+    entry: dict[str, Any] = {
+        "handle": handle,
+        "channel_id": cid,
+        "name": (name or "").strip() or handle.lstrip("@"),
+        "category": cat,
+        "weight": wt,
+    }
+    if light_ai_filter:
+        entry["light_ai_filter"] = True
+
+    h_low = handle.lstrip("@").lower()
+    replaced = False
+    for idx, cur in enumerate(custom):
+        cur_h = str(cur.get("handle") or "").lstrip("@").strip().lower()
+        cur_cid = str(cur.get("channel_id") or "").strip()
+        if cur_h == h_low or (cur_cid and cur_cid == cid):
+            custom[idx] = entry
+            replaced = True
+            break
+    if not replaced:
+        custom.append(entry)
+    p_cfg["custom_channels"] = custom
+
+    disabled = [
+        h for h in (p_cfg.get("disabled_starter_handles") or [])
+        if str(h).lstrip("@").strip().lower() != h_low
+    ]
+    p_cfg["disabled_starter_handles"] = disabled
+    p_cfg["enabled"] = True
+
+    saved_path = save_config(cfg, user_dir)
+    return cfg, entry, saved_path
+
+
+def set_channel_muted(
+    handle_or_url: str,
+    *,
+    muted: bool = True,
+    user_dir: Path | None = None,
+) -> tuple[dict[str, Any], str, Path]:
+    """Mute or unmute a YouTube handle cleanly in user config.json."""
+    handle = _normalize_handle(handle_or_url)
+    h_low = handle.lstrip("@").lower()
+
+    cfg = load_config(user_dir)
+    p_cfg = cfg.setdefault("podcast", {})
+    disabled: list[str] = [str(h) for h in (p_cfg.get("disabled_starter_handles") or []) if str(h).strip()]
+    disabled_filtered = [h for h in disabled if h.lstrip("@").strip().lower() != h_low]
+    if muted:
+        disabled_filtered.append(handle)
+        custom = [
+            c for c in (p_cfg.get("custom_channels") or [])
+            if isinstance(c, dict) and str(c.get("handle") or "").lstrip("@").strip().lower() != h_low
+        ]
+        p_cfg["custom_channels"] = custom
+    p_cfg["disabled_starter_handles"] = disabled_filtered
+
+    saved_path = save_config(cfg, user_dir)
+    return cfg, handle, saved_path

@@ -660,6 +660,101 @@ class IoAndConfigTests(unittest.TestCase):
             self.assertTrue(fresh_rel_hist.exists())
             self.assertFalse(old_rel_hist.exists())
 
+    def test_set_config_value_add_channel_and_mute_channel_validation(self) -> None:
+        from builder_brief import config
+
+        with tempfile.TemporaryDirectory() as tmp:
+            u_dir = Path(tmp) / "user"
+
+            # Valid schema-checked updates across enums, bools, ints, HH:MM, nullable weekday, and X List URL
+            cfg, val, saved = config.set_config_value("language", "ZH", user_dir=u_dir)
+            self.assertEqual(val, "zh")
+            self.assertEqual(saved, u_dir / "config.json")
+            self.assertEqual(cfg["language"], "zh")
+
+            cfg, val, _ = config.set_config_value("x.enabled", "false", user_dir=u_dir)
+            self.assertIs(val, False)
+            self.assertIs(cfg["x"]["enabled"], False)
+
+            cfg, val, _ = config.set_config_value("x.list_id", "https://x.com/i/lists/9988776655?s=20", user_dir=u_dir)
+            self.assertEqual(val, "9988776655")
+            self.assertEqual(cfg["x"]["list_id"], "9988776655")
+
+            cfg, val, _ = config.set_config_value("podcast.schedule_time", "10:00", user_dir=u_dir)
+            self.assertEqual(val, "10:00")
+
+            cfg, val, _ = config.set_config_value("podcast.weekly_day", "Saturday", user_dir=u_dir)
+            self.assertEqual(val, "saturday")
+
+            cfg, val, _ = config.set_config_value("podcast.weekly_day", "null", user_dir=u_dir)
+            self.assertIsNone(val)
+
+            cfg, val, _ = config.set_config_value("delivery.retention_days", "0", user_dir=u_dir)
+            self.assertEqual(val, 0)
+
+            snapshot_before = (u_dir / "config.json").read_text(encoding="utf-8")
+
+            # Invalid keys/values must fail loudly without modifying config.json
+            for bad_k, bad_v in (
+                ("language", "klingon"),
+                ("x.enabled", "maybe"),
+                ("x.schedule_time", "25:99"),
+                ("podcast.weekly_day", "funday"),
+                ("delivery.retention_days", "-1"),
+                ("podcast.per_channel_cap", "0"),
+                ("x.nonexistent_field", "1"),
+            ):
+                with self.subTest(bad_key=bad_k, bad_val=bad_v):
+                    with self.assertRaises(ValueError):
+                        config.set_config_value(bad_k, bad_v, user_dir=u_dir)
+
+            self.assertEqual((u_dir / "config.json").read_text(encoding="utf-8"), snapshot_before)
+
+            # add_custom_youtube_channel normalizes URL/handle, upserts cleanly, and unmutes
+            cfg, muted_h, _ = config.set_channel_muted("@TestPod", muted=True, user_dir=u_dir)
+            self.assertEqual(muted_h, "@TestPod")
+            self.assertIn("@TestPod", cfg["podcast"]["disabled_starter_handles"])
+
+            cfg, entry, _ = config.add_custom_youtube_channel(
+                "https://www.youtube.com/@TestPod/videos",
+                channel_id="UCTestPod00000000000001",
+                name="Test Builder Pod",
+                category="talk",
+                weight=1.4,
+                light_ai_filter=True,
+                user_dir=u_dir,
+            )
+            self.assertEqual(entry["handle"], "@TestPod")
+            self.assertEqual(entry["channel_id"], "UCTestPod00000000000001")
+            self.assertTrue(entry["light_ai_filter"])
+            self.assertEqual(len(cfg["podcast"]["custom_channels"]), 1)
+            self.assertNotIn("@TestPod", cfg["podcast"]["disabled_starter_handles"])
+
+            # Upsert replaces existing entry rather than duplicating
+            cfg, entry2, _ = config.add_custom_youtube_channel(
+                "@testpod",
+                channel_id="UCTestPod00000000000001",
+                name="Updated Pod",
+                category="podcast",
+                weight=1.2,
+                user_dir=u_dir,
+            )
+            self.assertEqual(len(cfg["podcast"]["custom_channels"]), 1)
+            self.assertEqual(entry2["name"], "Updated Pod")
+
+            # Muting removes custom channel and records disabled handle; unmuting removes disabled handle
+            cfg, _, _ = config.set_channel_muted("testpod", muted=True, user_dir=u_dir)
+            self.assertEqual(cfg["podcast"]["custom_channels"], [])
+            self.assertIn("@testpod", cfg["podcast"]["disabled_starter_handles"])
+
+            cfg, _, _ = config.set_channel_muted("@TestPod", muted=False, user_dir=u_dir)
+            self.assertEqual(cfg["podcast"]["disabled_starter_handles"], [])
+
+            with self.assertRaises(ValueError):
+                config.add_custom_youtube_channel("@bad", channel_id="UC1", category="invalid", user_dir=u_dir)
+            with self.assertRaises(ValueError):
+                config.add_custom_youtube_channel("@bad", channel_id="UC1", weight=0.0, user_dir=u_dir)
+
 
 if __name__ == "__main__":
     unittest.main()

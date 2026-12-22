@@ -1,0 +1,49 @@
+name: Recommend a Builder Source
+description: Suggest a frontier AI builder on X, a technical YouTube podcast channel, or an engineering blog RSS feed for the starter roster.
+title: "[Source] "
+labels: ["source-suggestion"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        We curate **first-hand AI builders, researchers, and engineering leaders** rather than hype aggregators or engagement farmers.
+  - type: dropdown
+    id: source_type
+    attributes:
+      label: Source Type
+      options:
+        - X Builder Account
+        - YouTube Podcast / Technical Talk Channel
+        - Engineering Blog RSS / Atom Feed
+    validations:
+      required: true
+  - type: input
+    id: handle_or_url
+    attributes:
+      label: Handle or URL
+      placeholder: "@handle, https://x.com/..., https://www.youtube.com/@..., or RSS feed URL"
+    validations:
+      required: true
+  - type: textarea
+    id: rationale
+    attributes:
+      label: Why is this a high-signal builder source?
+      description: Share what they build or ship, and link 1–2 recent examples of deep technical posts or episodes.
+      placeholder: |
+        - What they build / lead:
+        - 1–2 recent high-signal posts or episodes:
+    validations:
+      required: true
+  - type: dropdown
+    id: filter_hint
+    attributes:
+      label: Channel Filter Hint (YouTube only)
+      description: Does this channel publish non-AI topics or short promotional clips that should be filtered?
+      options:
+        - N/A (not a YouTube channel)
+        - Pure AI / engineering podcast (drop <15m clips)
+        - Technical talks (exempt from 15m floor, drop <3m Shorts)
+        - Mixed channel (needs AI/builder topic filter)
+        - Vendor channel (needs promo/tutorial filter)
+    validations:
+      required: false

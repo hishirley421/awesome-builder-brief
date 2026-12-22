@@ -80,7 +80,10 @@ When running on `crontab`, `launchd`, or CI without an interactive agent session
 | `brief sync-roster [--list-id ID] [--members-json FILE]` | Sync clickable X List and YouTube starter rosters inside README marker blocks |
 | `brief feed-build --out-dir DIR [--prev-feeds-dir DIR] [--state-in FILE] [--allow-partial-x] [--summary-out FILE]` | Maintainer GitHub Actions builder for rolling central feed snapshots (decouples X failures from YouTube when `--allow-partial-x` is set) |
 | `brief demo [x\|podcast-week\|yt]` | Print bundled offline sample Markdown briefs (`0` network, `0` keys) |
-| `brief doctor [--online]` | Inspect Python version, config validity, timezone, optional keys, and feed reachability |
+| `brief doctor [--online]` | Inspect Python version, config validity, timezone, optional keys, retention window, and feed reachability |
+| `brief config <show\|set KEY VALUE>` | Print or atomically update a schema-validated dot-path setting in `~/.awesome-builder-brief/config.json` |
+| `brief add-channel <@handle> [--category ...] [--name ...]` | Resolve a YouTube `@handle`/URL to `UC...` and upsert it into `podcast.custom_channels` |
+| `brief mute-channel <@handle> [--unmute]` | Mute or unmute a YouTube handle cleanly in `~/.awesome-builder-brief/config.json` |
 
 ---
 

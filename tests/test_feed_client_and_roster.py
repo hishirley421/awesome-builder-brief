@@ -1334,6 +1334,76 @@ class FeedClientAndRosterTests(unittest.TestCase):
             pool = json.loads((out_dir / "feed-podcasts-pool.json").read_text(encoding="utf-8"))
             self.assertEqual(len(pool["videos"]), 1)
 
+    def test_prepare_podcast_week_emits_transcript_hint_only_when_unconfigured_unavailable(self) -> None:
+        import os
+        from builder_brief.config import default_config, load_starter_sources
+        from builder_brief.feed_client import prepare_podcast_week_payload
+        from builder_brief.youtube_transcript import TranscriptError
+
+        now = datetime(2026, 12, 21, 12, 0, 0, tzinfo=timezone.utc)
+        starter = load_starter_sources()
+        ep = _make_podcast_video(
+            "hint_ep_001",
+            "dwarkeshpatel",
+            "UCXl4i9dYBrFOabk0xGmbkRA",
+            "Dwarkesh Patel",
+            "Frontier Scaling Podcast",
+            published_dt=now - timedelta(days=1),
+            duration_seconds=3600,
+            views=120_000,
+        )
+        pool_doc = {
+            "generated_at": now.isoformat(),
+            "window_days": 14,
+            "channels": starter["youtube_channels"],
+            "videos": [ep],
+            "stats": {"channels_polled": 1},
+        }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo_root = root / "repo"
+            _write_temp_prompts(repo_root)
+            u_dir = root / "user"
+            cfg = default_config()
+
+            # 1. Unavailable + no proxy/paid key -> emits transcript_hint
+            sess = MagicMock()
+            sess.get.return_value = _make_http_resp(200, json_data=pool_doc)
+            with patch.dict(os.environ, {}, clear=True), patch(
+                "builder_brief.feed_client.get_thread_session", return_value=sess
+            ), patch(
+                "builder_brief.podcast_funnel.fetch_transcript",
+                side_effect=TranscriptError("YouTube blocked IP"),
+            ):
+                p_hint = prepare_podcast_week_payload(
+                    cfg,
+                    user_dir=u_dir,
+                    repo_root=repo_root,
+                    feed_base_url="https://feeds.example.test/feeds",
+                    now=now,
+                )
+            self.assertEqual(p_hint["stats"]["transcripts_unavailable"], 1)
+            self.assertIn("HTTPS_PROXY", p_hint["stats"].get("transcript_hint", ""))
+
+            # 2. Same failure with paid_api_key configured -> omits transcript_hint
+            sess.get.return_value = _make_http_resp(200, json_data=pool_doc)
+            with patch.dict(os.environ, {}, clear=True), patch(
+                "builder_brief.feed_client.get_thread_session", return_value=sess
+            ), patch(
+                "builder_brief.podcast_funnel.fetch_transcript",
+                side_effect=TranscriptError("paid timeout"),
+            ):
+                p_paid = prepare_podcast_week_payload(
+                    cfg,
+                    user_dir=u_dir,
+                    repo_root=repo_root,
+                    feed_base_url="https://feeds.example.test/feeds",
+                    paid_transcript_api_key="paid_key_123",
+                    now=now,
+                )
+            self.assertNotIn("transcript_hint", p_paid["stats"])
+
 
 if __name__ == "__main__":
     unittest.main()

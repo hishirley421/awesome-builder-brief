@@ -1,6 +1,7 @@
 # Awesome Builder Brief
 
 [![CI](https://github.com/shirleyisdoingrightthings/awesome-builder-brief/actions/workflows/ci.yml/badge.svg)](https://github.com/shirleyisdoingrightthings/awesome-builder-brief/actions/workflows/ci.yml)
+[![Central Feeds](https://github.com/shirleyisdoingrightthings/awesome-builder-brief/actions/workflows/generate-feeds.yml/badge.svg)](https://github.com/shirleyisdoingrightthings/awesome-builder-brief/actions/workflows/generate-feeds.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB.svg)](https://www.python.org/)
 
@@ -25,6 +26,16 @@ flowchart LR
 ```
 
 - Preview bundled samples: [X Deep Debates](./samples/sample-x-digest.md) · [Weekly Podcast Shortlist](./samples/sample-podcast-weekly.md) · [Verified Episode Deep-Nav](./samples/sample-podcast-deep-nav.md)
+
+<details>
+<summary><strong>Visual Preview — Kami Paper Edition (click to expand; click any sheet for full size)</strong></summary>
+
+| Mode 1 · X Deep Debates | Mode 2 Step 1 · Podcast Shortlist | Mode 2 Step 2 · Verified Deep-Nav |
+| :---: | :---: | :---: |
+| ![X Deep Debates preview](./docs/assets/sample-x-digest.webp) | ![Weekly Podcast Shortlist preview](./docs/assets/sample-podcast-weekly.webp) | ![Verified Episode Deep-Nav preview](./docs/assets/sample-podcast-deep-nav.webp) |
+
+</details>
+
 - Want full verbatim transcripts or illustrated long-form publications? See [`youtube-transcript-scraper-and-summary`](https://github.com/shirleyisdoingrightthings/youtube-transcript-scraper-and-summary).
 
 ---

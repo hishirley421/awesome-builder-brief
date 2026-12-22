@@ -1,6 +1,7 @@
 # Awesome Builder Brief
 
 [![CI](https://github.com/shirleyisdoingrightthings/awesome-builder-brief/actions/workflows/ci.yml/badge.svg)](https://github.com/shirleyisdoingrightthings/awesome-builder-brief/actions/workflows/ci.yml)
+[![Central Feeds](https://github.com/shirleyisdoingrightthings/awesome-builder-brief/actions/workflows/generate-feeds.yml/badge.svg)](https://github.com/shirleyisdoingrightthings/awesome-builder-brief/actions/workflows/generate-feeds.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB.svg)](https://www.python.org/)
 
@@ -25,6 +26,16 @@ flowchart LR
 ```
 
 - 离线示例预览：[X 深度讨论](./samples/sample-x-digest.md) · [每周播客精选](./samples/sample-podcast-weekly.md) · [单集时间戳导读](./samples/sample-podcast-deep-nav.md)
+
+<details>
+<summary><strong>视觉预览 — Kami 纸张排版示例（点击展开，单击任意纸张可查看高清原图）</strong></summary>
+
+| 模式一 · X 深度讨论 | 模式二 Step 1 · 播客精选 | 模式二 Step 2 · 单集时间戳导读 |
+| :---: | :---: | :---: |
+| ![X 深度讨论预览](./docs/assets/sample-x-digest.webp) | ![每周播客精选预览](./docs/assets/sample-podcast-weekly.webp) | ![单集时间戳导读预览](./docs/assets/sample-podcast-deep-nav.webp) |
+
+</details>
+
 - 如需完整逐字稿或图文精读出版级工作流，可查看配套仓库：[`youtube-transcript-scraper-and-summary`](https://github.com/shirleyisdoingrightthings/youtube-transcript-scraper-and-summary)。
 
 ---
