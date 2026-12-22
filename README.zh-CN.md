@@ -25,14 +25,14 @@ flowchart LR
     XD & S1 & S2 --> OUT["纯标准 Markdown<br/>对话 · 本地 · 任意 Hook"]
 ```
 
-- 离线示例预览：[X 深度讨论](./samples/sample-x-digest.md) · [每周播客精选](./samples/sample-podcast-weekly.md) · [单集时间戳导读](./samples/sample-podcast-deep-nav.md)
+- 离线示例预览：[X 深度讨论](./samples/sample-x-digest.zh-CN.md) · [每周播客精选](./samples/sample-podcast-weekly.zh-CN.md) · [单集时间戳导读](./samples/sample-podcast-deep-nav.zh-CN.md)
 
 <details>
 <summary><strong>视觉预览 — Kami 纸张排版示例（点击展开）</strong></summary>
 
 | 模式一 · X 深度讨论 | 模式二 Step 1 · 播客精选 | 模式二 Step 2 · 单集时间戳导读 |
 | :---: | :---: | :---: |
-| ![X 深度讨论预览](./docs/assets/sample-x-digest.webp) | ![每周播客精选预览](./docs/assets/sample-podcast-weekly.webp) | ![单集时间戳导读预览](./docs/assets/sample-podcast-deep-nav.webp) |
+| ![X 深度讨论预览](./docs/assets/sample-x-digest-zh.webp) | ![每周播客精选预览](./docs/assets/sample-podcast-weekly-zh.webp) | ![单集时间戳导读预览](./docs/assets/sample-podcast-deep-nav-zh.webp) |
 
 </details>
 
