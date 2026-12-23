@@ -33,7 +33,7 @@ Dense, natural editorial prose unpacking the concrete technical mechanism, real 
 - Include **4–8 chapter headings** (minimum 3 required by the Layer-3 verifier).
 - For episodes 1 hour or longer, timestamps >= 3600s format as `[H:MM:SS](https://youtu.be/<VID>?t=<S>)`.
 - Optionally end with a single-line cross-link for readers who want full verbatim transcripts or illustrated publication workflows:
-  `Need a full verbatim transcript or illustrated deep-dive edition? Explore [youtube-transcript-scraper-and-summary](https://github.com/shirleyisdoingrightthings/youtube-transcript-scraper-and-summary).`
+  `Need a full verbatim transcript or illustrated deep-dive edition? Explore [youtube-transcript-scraper-and-summary](https://github.com/hishirley421/youtube-transcript-scraper-and-summary).`
 
 ## 3. Layer-2 Verification Rules (Mandatory Audit Before Output)
 

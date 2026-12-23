@@ -1,7 +1,7 @@
 # Awesome Builder Brief
 
-[![CI](https://github.com/shirleyisdoingrightthings/awesome-builder-brief/actions/workflows/ci.yml/badge.svg)](https://github.com/shirleyisdoingrightthings/awesome-builder-brief/actions/workflows/ci.yml)
-[![Central Feeds](https://github.com/shirleyisdoingrightthings/awesome-builder-brief/actions/workflows/generate-feeds.yml/badge.svg)](https://github.com/shirleyisdoingrightthings/awesome-builder-brief/actions/workflows/generate-feeds.yml)
+[![CI](https://github.com/hishirley421/awesome-builder-brief/actions/workflows/ci.yml/badge.svg)](https://github.com/hishirley421/awesome-builder-brief/actions/workflows/ci.yml)
+[![Central Feeds](https://github.com/hishirley421/awesome-builder-brief/actions/workflows/generate-feeds.yml/badge.svg)](https://github.com/hishirley421/awesome-builder-brief/actions/workflows/generate-feeds.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB.svg)](https://www.python.org/)
 
@@ -36,7 +36,7 @@ flowchart LR
 
 </details>
 
-- Want full verbatim transcripts or illustrated long-form publications? See [`youtube-transcript-scraper-and-summary`](https://github.com/shirleyisdoingrightthings/youtube-transcript-scraper-and-summary).
+- Want full verbatim transcripts or illustrated long-form publications? See [`youtube-transcript-scraper-and-summary`](https://github.com/hishirley421/youtube-transcript-scraper-and-summary).
 
 ---
 
@@ -47,13 +47,13 @@ flowchart LR
 Paste this into Claude Code, Codex, Cursor, Antigravity, or OpenClaw:
 
 ```text
-Clone https://github.com/shirleyisdoingrightthings/awesome-builder-brief.git (into my skills folder if applicable), read SKILL.md, set up a local .venv with `pip install -e .`, ask me for my preferred frequency (daily/weekly), language (en/zh/bilingual), sources (0-key starter feed or my own X List / YouTube channels), and delivery destination, then run my first digest.
+Clone https://github.com/hishirley421/awesome-builder-brief.git (into my skills folder if applicable), read SKILL.md, set up a local .venv with `pip install -e .`, ask me for my preferred frequency (daily/weekly), language (en/zh/bilingual), sources (0-key starter feed or my own X List / YouTube channels), and delivery destination, then run my first digest.
 ```
 
 ### Option B — Quick Local CLI Preview
 
 ```bash
-git clone https://github.com/shirleyisdoingrightthings/awesome-builder-brief.git
+git clone https://github.com/hishirley421/awesome-builder-brief.git
 cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
 .venv/bin/brief demo x && .venv/bin/brief doctor --online
 ```
