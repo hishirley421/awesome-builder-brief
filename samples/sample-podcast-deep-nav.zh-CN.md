@@ -47,4 +47,4 @@ Claude Code 工位旁挂着一幅金木框装裱的 Rich Sutton 五段式《Bitt
 
 尽管常开玩笑要干掉 Claude Code，Cherny 坦言只要模型仍通过 API 提供服务，某种极简 Harness 就会长期存在并越做越薄。现阶段他们大量借助 Claude 编写 Lean 形式化证明，把“绝不能发生”或“必须恒成立”的系统不变量交给类型系统做确定性验证——即便他判断未来模型精度继续拉满后，这层验证脚手架也会逐步弱化。本节最硬核的案例来自 Lesse：面对超高并发 Serving 层的极致效率瓶颈，平台组在全员零 Rust 经验的前提下选择直接上 Rust，在持续服务全球线上流量的同时整套替换底层实现，由 Claude 负责生成代码并向多语言老兵讲解 Rust 细微陷阱，最终拿下约 70% CPU 降幅、80% 内存降幅与 20% 延迟降幅——如今团队讨论未来直接让 Claude 写汇编甚至驱动 FPGA，已经越来越不像一句玩笑。
 
-需要完整逐字稿或图文精读出版级工作流？可查看 [youtube-transcript-scraper-and-summary](https://github.com/shirleyisdoingrightthings/youtube-transcript-scraper-and-summary)。
+需要完整逐字稿或图文精读出版级工作流？可查看 [youtube-transcript-scraper-and-summary](https://github.com/hishirley421/youtube-transcript-scraper-and-summary)。

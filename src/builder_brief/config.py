@@ -16,7 +16,7 @@ from builder_brief.io_utils import atomic_json_write, prune_user_local_artifacts
 DEFAULT_USER_DIR = Path.home() / ".awesome-builder-brief"
 DEFAULT_LOCAL_DIR = "~/.awesome-builder-brief/digests"
 DEFAULT_LOCAL_RETENTION_DAYS = 7
-CENTRAL_FEED_BASE = "https://raw.githubusercontent.com/shirleyisdoingrightthings/awesome-builder-brief/feeds"
+CENTRAL_FEED_BASE = "https://raw.githubusercontent.com/hishirley421/awesome-builder-brief/feeds"
 DEFAULT_X_LIST_ID = "2122626655709729074"
 
 _ENV_LINE_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$")

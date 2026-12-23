@@ -1,7 +1,7 @@
 # Awesome Builder Brief
 
-[![CI](https://github.com/shirleyisdoingrightthings/awesome-builder-brief/actions/workflows/ci.yml/badge.svg)](https://github.com/shirleyisdoingrightthings/awesome-builder-brief/actions/workflows/ci.yml)
-[![Central Feeds](https://github.com/shirleyisdoingrightthings/awesome-builder-brief/actions/workflows/generate-feeds.yml/badge.svg)](https://github.com/shirleyisdoingrightthings/awesome-builder-brief/actions/workflows/generate-feeds.yml)
+[![CI](https://github.com/hishirley421/awesome-builder-brief/actions/workflows/ci.yml/badge.svg)](https://github.com/hishirley421/awesome-builder-brief/actions/workflows/ci.yml)
+[![Central Feeds](https://github.com/hishirley421/awesome-builder-brief/actions/workflows/generate-feeds.yml/badge.svg)](https://github.com/hishirley421/awesome-builder-brief/actions/workflows/generate-feeds.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB.svg)](https://www.python.org/)
 
@@ -36,7 +36,7 @@ flowchart LR
 
 </details>
 
-- 如需完整逐字稿或图文精读出版级工作流，可查看配套仓库：[`youtube-transcript-scraper-and-summary`](https://github.com/shirleyisdoingrightthings/youtube-transcript-scraper-and-summary)。
+- 如需完整逐字稿或图文精读出版级工作流，可查看配套仓库：[`youtube-transcript-scraper-and-summary`](https://github.com/hishirley421/youtube-transcript-scraper-and-summary)。
 
 ---
 
@@ -47,13 +47,13 @@ flowchart LR
 复制下面这段话发给 Claude Code、Codex、Cursor、Antigravity 或 OpenClaw：
 
 ```text
-帮我克隆 https://github.com/shirleyisdoingrightthings/awesome-builder-brief.git（如支持请放到我的 skills 目录），阅读 SKILL.md，建好本地 .venv 并执行 `pip install -e .`，然后先问我想要的更新频率（每日/每周）、语言（英/中/双语）、信源（先用 0-Key 默认公共源还是换成我自己的 X List / YouTube 频道）以及推送方式，帮我跑通第一份简报。
+帮我克隆 https://github.com/hishirley421/awesome-builder-brief.git（如支持请放到我的 skills 目录），阅读 SKILL.md，建好本地 .venv 并执行 `pip install -e .`，然后先问我想要的更新频率（每日/每周）、语言（英/中/双语）、信源（先用 0-Key 默认公共源还是换成我自己的 X List / YouTube 频道）以及推送方式，帮我跑通第一份简报。
 ```
 
 ### 方式 B — 本地终端 3 行体验离线示例
 
 ```bash
-git clone https://github.com/shirleyisdoingrightthings/awesome-builder-brief.git
+git clone https://github.com/hishirley421/awesome-builder-brief.git
 cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
 .venv/bin/brief demo x && .venv/bin/brief doctor --online
 ```

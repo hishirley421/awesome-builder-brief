@@ -27,7 +27,7 @@ from builder_brief.verify_digest import verify_deep_nav_markdown  # noqa: E402
 from check_repo_hygiene import check_repo  # noqa: E402
 
 _FORBIDDEN_HTML_TAGS = ("<b>", "</b>", "<a href=", "<br>", "<br/>", "<i>", "<code>")
-_COMPANION_REPO_URL = "https://github.com/shirleyisdoingrightthings/youtube-transcript-scraper-and-summary"
+_COMPANION_REPO_URL = "https://github.com/hishirley421/youtube-transcript-scraper-and-summary"
 
 
 def _extract_marker_body(text: str, start_marker: str, end_marker: str) -> str:
