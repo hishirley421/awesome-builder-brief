@@ -10,6 +10,7 @@ from datetime import datetime
 from importlib import resources
 from pathlib import Path
 from typing import Any, Sequence
+from urllib.parse import urlsplit
 
 from builder_brief.io_utils import atomic_json_write, prune_user_local_artifacts
 
@@ -30,20 +31,25 @@ _ENUM_SPECS: dict[str, tuple[str, ...]] = {
     "x.frequency": ("daily", "weekly", "on_demand", "off"),
     "podcast.mode": ("central_feed", "byok"),
     "podcast.frequency": ("weekly", "biweekly", "on_demand", "off"),
+    "blog.mode": ("central_feed", "byok"),
+    "blog.frequency": ("daily", "every_3_days", "weekly", "on_demand", "off"),
     "delivery.mode": ("in_chat", "openclaw", "local_file", "custom_command", "mcp_guided"),
 }
-_BOOL_KEYS = frozenset({"onboarding_complete", "x.enabled", "podcast.enabled"})
+_BOOL_KEYS = frozenset({"onboarding_complete", "x.enabled", "podcast.enabled", "blog.enabled"})
 _INT_MIN_SPECS: dict[str, int] = {
     "x.window_hours": 1,
     "x.per_account_cap": 1,
     "podcast.per_channel_cap": 1,
+    "blog.window_days": 1,
+    "blog.per_blog_cap": 1,
     "delivery.retention_days": 0,
 }
-_HHMM_KEYS = frozenset({"x.schedule_time", "podcast.schedule_time"})
-_NULLABLE_STR_KEYS = frozenset({"x.weekly_day", "podcast.weekly_day", "delivery.local_dir", "delivery.command"})
+_HHMM_KEYS = frozenset({"x.schedule_time", "podcast.schedule_time", "blog.schedule_time"})
+_NULLABLE_STR_KEYS = frozenset({"x.weekly_day", "podcast.weekly_day", "blog.weekly_day", "delivery.local_dir", "delivery.command"})
 _NONEMPTY_STR_KEYS = frozenset({"timezone", "x.list_id"})
 _FREE_STR_KEYS = frozenset({"delivery.notes"})
 _VALID_CHANNEL_CATEGORIES = ("podcast", "talk", "mixed", "vendor_filtered")
+_VALID_BLOG_CATEGORIES = ("builder", "lab")
 _VALID_WEEKDAYS = frozenset({"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"})
 
 SETTABLE_CONFIG_KEYS = tuple(
@@ -101,6 +107,17 @@ def default_config() -> dict[str, Any]:
             "custom_channels": [],
             "disabled_starter_handles": [],
             "extra_guests": [],
+        },
+        "blog": {
+            "enabled": True,
+            "mode": "central_feed",
+            "frequency": "weekly",
+            "schedule_time": "10:00",
+            "weekly_day": "saturday",
+            "window_days": 7,
+            "per_blog_cap": 3,
+            "custom_blogs": [],
+            "disabled_starter_ids": [],
         },
         "delivery": {
             "mode": "in_chat",
@@ -345,6 +362,10 @@ def set_config_value(
     if "." in clean_key:
         section, field = clean_key.split(".", 1)
         cfg.setdefault(section, {})[field] = coerced
+        if clean_key == "blog.frequency":
+            freq_days = {"daily": 1, "every_3_days": 3, "weekly": 7}.get(str(coerced))
+            if freq_days is not None:
+                cfg["blog"]["window_days"] = freq_days
     else:
         cfg[clean_key] = coerced
     saved_path = save_config(cfg, user_dir)
@@ -446,3 +467,113 @@ def set_channel_muted(
 
     saved_path = save_config(cfg, user_dir)
     return cfg, handle, saved_path
+
+
+def _normalize_blog_id(raw: str) -> str:
+    cleaned = re.sub(r"[^a-z0-9_-]+", "_", (raw or "").strip().lower()).strip("_")
+    if not cleaned:
+        raise ValueError(f"Invalid blog id: {raw!r}")
+    return cleaned
+
+
+def _derive_blog_defaults(feed_url: str) -> tuple[str, str, str]:
+    parsed = urlsplit(feed_url)
+    host = (parsed.hostname or "").strip().lower()
+    for prefix in ("www.", "blog.", "feeds.", "feed.", "magazine."):
+        if host.startswith(prefix) and len(host) > len(prefix):
+            host = host[len(prefix) :]
+            break
+    root_label = host.split(".", 1)[0] if host else "blog"
+    slug = _normalize_blog_id(root_label)
+    display_name = host or slug
+    scheme = parsed.scheme.lower() or "https"
+    netloc = parsed.netloc
+    site_url = f"{scheme}://{netloc}/" if netloc else ""
+    return slug, display_name, site_url
+
+
+def add_custom_blog(
+    feed_url: str,
+    *,
+    name: str = "",
+    site_url: str = "",
+    category: str = "builder",
+    blog_id: str = "",
+    prefer_official_path: bool = False,
+    user_dir: Path | None = None,
+) -> tuple[dict[str, Any], dict[str, Any], Path]:
+    """Atomically upsert a custom RSS/Atom blog into blog.custom_blogs (offline-first)."""
+    clean_url = (feed_url or "").strip()
+    parsed = urlsplit(clean_url)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+        raise ValueError(f"Invalid blog feed URL (expected http/https with hostname): {feed_url!r}")
+    cat = (category or "builder").strip().lower()
+    if cat not in _VALID_BLOG_CATEGORIES:
+        raise ValueError(f"Invalid blog category {category!r} (expected one of: {', '.join(_VALID_BLOG_CATEGORIES)})")
+
+    default_id, default_name, default_site = _derive_blog_defaults(clean_url)
+    eff_id = _normalize_blog_id(blog_id) if (blog_id or "").strip() else default_id
+    eff_name = (name or "").strip() or default_name
+    eff_site = (site_url or "").strip() or default_site
+
+    cfg = load_config(user_dir)
+    b_cfg = cfg.setdefault("blog", {})
+    custom: list[dict[str, Any]] = [b for b in (b_cfg.get("custom_blogs") or []) if isinstance(b, dict)]
+
+    entry: dict[str, Any] = {
+        "id": eff_id,
+        "name": eff_name,
+        "feed_url": clean_url,
+        "site_url": eff_site,
+        "category": cat,
+    }
+    if prefer_official_path:
+        entry["prefer_official_path"] = True
+
+    replaced = False
+    for idx, cur in enumerate(custom):
+        cur_id = str(cur.get("id") or "").strip().lower()
+        cur_url = str(cur.get("feed_url") or "").strip().rstrip("/").lower()
+        if cur_id == eff_id or (cur_url and cur_url == clean_url.rstrip("/").lower()):
+            custom[idx] = entry
+            replaced = True
+            break
+    if not replaced:
+        custom.append(entry)
+    b_cfg["custom_blogs"] = custom
+
+    disabled = [
+        bid for bid in (b_cfg.get("disabled_starter_ids") or [])
+        if str(bid).strip().lower() != eff_id
+    ]
+    b_cfg["disabled_starter_ids"] = disabled
+    b_cfg["enabled"] = True
+
+    saved_path = save_config(cfg, user_dir)
+    return cfg, entry, saved_path
+
+
+def set_blog_muted(
+    blog_id: str,
+    *,
+    muted: bool = True,
+    user_dir: Path | None = None,
+) -> tuple[dict[str, Any], str, Path]:
+    """Mute or unmute a blog ID cleanly in user config.json."""
+    eff_id = _normalize_blog_id(blog_id)
+
+    cfg = load_config(user_dir)
+    b_cfg = cfg.setdefault("blog", {})
+    disabled: list[str] = [str(bid).strip() for bid in (b_cfg.get("disabled_starter_ids") or []) if str(bid).strip()]
+    disabled_filtered = [bid for bid in disabled if bid.lower() != eff_id]
+    if muted:
+        disabled_filtered.append(eff_id)
+        custom = [
+            b for b in (b_cfg.get("custom_blogs") or [])
+            if isinstance(b, dict) and str(b.get("id") or "").strip().lower() != eff_id
+        ]
+        b_cfg["custom_blogs"] = custom
+    b_cfg["disabled_starter_ids"] = disabled_filtered
+
+    saved_path = save_config(cfg, user_dir)
+    return cfg, eff_id, saved_path

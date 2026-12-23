@@ -930,6 +930,182 @@ class DrafterAndCliTests(unittest.TestCase):
             self.assertIn("YouTube Captions Note:", proc_hint.stdout)
             self.assertNotIn("YouTube Captions Note:", proc_doc.stdout)
 
+    def test_blog_cli_commands_and_run_auto_blog_state_gate(self) -> None:
+        from builder_brief import cli, drafter
+
+        parser = cli.build_parser()
+        for argv in (
+            ["prepare-blogs", "--live", "--days", "7", "--out", "b.json"],
+            ["record-blogs", "draft.md", "--archive"],
+            ["fetch-blog", "https://borischerny.com/ai/2026/12/21/software-singularity.html", "--out", "bd.json"],
+            ["add-blog", "https://borischerny.com/feed.xml", "--name", "Boris Cherny", "--category", "builder"],
+            ["mute-blog", "huggingface", "--unmute"],
+            ["demo", "blog"],
+            ["demo", "blog-deep"],
+            ["draft", "--kind", "blog", "--input", "b.json"],
+            ["draft", "--kind", "blog-deep", "--input", "bd.json"],
+            ["auto", "blog", "--live"],
+            ["auto", "blog-deep", "--url", "https://borischerny.com/ai/2026/12/21/software-singularity.html"],
+        ):
+            ns = parser.parse_args(argv)
+            self.assertEqual(ns.command, argv[0])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            u_dir = tmp_path / "u"
+            fake_repo = tmp_path / "repo"
+            (fake_repo / "samples").mkdir(parents=True)
+            (fake_repo / "samples" / "sample-blog-weekly.md").write_text("# Sample Blog Weekly\n", encoding="utf-8")
+            (fake_repo / "samples" / "sample-blog-deep-dive.md").write_text("# Sample Blog Deep\n", encoding="utf-8")
+
+            # demo blog and demo blog-deep
+            out_b = io.StringIO()
+            with contextlib.redirect_stdout(out_b):
+                self.assertEqual(cli.main(["demo", "blog", "--repo-root", str(fake_repo)]), 0)
+            self.assertIn("# Sample Blog Weekly", out_b.getvalue())
+
+            out_bd = io.StringIO()
+            with contextlib.redirect_stdout(out_bd):
+                self.assertEqual(cli.main(["demo", "blog-deep", "--repo-root", str(fake_repo)]), 0)
+            self.assertIn("# Sample Blog Deep", out_bd.getvalue())
+
+            # add-blog (offline default) + mute-blog
+            buf_add = io.StringIO()
+            with contextlib.redirect_stdout(buf_add):
+                rc_add = cli.main(["add-blog", "https://example.org/rss.xml", "--user-dir", str(u_dir)])
+            self.assertEqual(rc_add, 0)
+            self.assertEqual(json.loads(buf_add.getvalue())["added"]["feed_url"], "https://example.org/rss.xml")
+
+            buf_mute = io.StringIO()
+            with contextlib.redirect_stdout(buf_mute):
+                rc_mute = cli.main(["mute-blog", "example", "--user-dir", str(u_dir)])
+            self.assertEqual(rc_mute, 0)
+            self.assertTrue(json.loads(buf_mute.getvalue())["muted"])
+
+            # run_auto("blog") commits blog_sent_urls ONLY when delivery hook succeeds
+            blog_payload = {
+                "kind": "blog",
+                "mode": "central_feed",
+                "window_days": 7,
+                "date": "2026-12-23",
+                "language": "en",
+                "items": [],
+                "context_text": "ctx",
+                "prompts": {"blog-weekly": "# Blog Weekly"},
+                "config": {},
+            }
+            draft_md = (
+                "# Builder Blog Shortlist · 2026-12-23 (7d)\n\n"
+                "### 1. [Boris Cherny: Software Singularity](https://borischerny.com/ai/2026/12/21/software-singularity.html)\n"
+            )
+            with patch("builder_brief.drafter.prepare_blogs_payload", return_value=blog_payload), patch(
+                "builder_brief.drafter.draft_from_payload", return_value=draft_md
+            ), patch(
+                "builder_brief.drafter.dispatch_delivery_hook",
+                return_value={"saved_path": None, "archives_pruned": 0, "hook_ran": True, "hook_returncode": 1},
+            ):
+                with contextlib.redirect_stderr(io.StringIO()):
+                    rc_fail = drafter.run_auto("blog", user_dir=u_dir)
+            self.assertNotEqual(rc_fail, 0)
+            self.assertFalse((u_dir / "state" / "blog_sent_urls.json").exists())
+
+            with patch("builder_brief.drafter.prepare_blogs_payload", return_value=blog_payload), patch(
+                "builder_brief.drafter.draft_from_payload", return_value=draft_md
+            ), patch(
+                "builder_brief.drafter.dispatch_delivery_hook",
+                return_value={"saved_path": None, "archives_pruned": 0, "hook_ran": True, "hook_returncode": 0},
+            ):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    rc_ok = drafter.run_auto("blog", user_dir=u_dir)
+            self.assertEqual(rc_ok, 0)
+            self.assertTrue((u_dir / "state" / "blog_sent_urls.json").exists())
+
+            # Anthropic REST default max_tokens is bumped to 8192
+            captured_bodies: list[dict] = []
+
+            def _fake_post(_url, headers=None, json=None, timeout=None):
+                captured_bodies.append(json or {})
+                resp = MagicMock(status_code=200)
+                resp.json.return_value = {"content": [{"type": "text", "text": "# Draft"}]}
+                return resp
+
+            sess_mock = MagicMock()
+            sess_mock.post.side_effect = _fake_post
+            with patch("builder_brief.drafter.get_thread_session", return_value=sess_mock):
+                drafter.draft_from_payload(
+                    "blog",
+                    blog_payload,
+                    env={"LLM_API_KEY": "dummy-anthropic-test-key", "LLM_PROVIDER": "anthropic"},
+                )
+            self.assertEqual(captured_bodies[0]["max_tokens"], 8192)
+
+    def test_run_auto_blog_deep_non_ascii_title_uses_url_hash_slug(self) -> None:
+        from builder_brief import config, drafter
+
+        with tempfile.TemporaryDirectory() as tmp:
+            u_dir = Path(tmp)
+            out_dir = u_dir / "digests"
+            cfg = config.default_config()
+            cfg["delivery"]["local_dir"] = str(out_dir)
+            config.save_config(cfg, u_dir)
+
+            url_a = "https://example.com/zh-post-a"
+            url_b = "https://example.com/zh-post-b"
+            payloads = {
+                url_a: {"url": url_a, "title": "深入理解大语言模型推理优化", "content": "正文A" * 500, "prompts": {}},
+                url_b: {"url": url_b, "title": "多智能体协作架构实践总结", "content": "正文B" * 500, "prompts": {}},
+            }
+
+            with patch(
+                "builder_brief.drafter.prepare_blog_deep_payload",
+                side_effect=lambda u, **kw: payloads[u],
+            ), patch(
+                "builder_brief.drafter.draft_from_payload",
+                side_effect=lambda _t, p, **kw: f"# {p['title']}\n\nBody for {p['url']}",
+            ):
+                rc_a = drafter.run_auto("blog-deep", url=url_a, user_dir=u_dir, repo_root=REPO_ROOT)
+                rc_b = drafter.run_auto("blog-deep", url=url_b, user_dir=u_dir, repo_root=REPO_ROOT)
+
+            self.assertEqual(rc_a, 0)
+            self.assertEqual(rc_b, 0)
+            saved_files = sorted((out_dir / "blog-deep-dive").glob("*.md"))
+            self.assertEqual(len(saved_files), 2)
+            self.assertNotEqual(saved_files[0].name, saved_files[1].name)
+
+    def test_prepare_blog_deep_payload_skips_central_feed_fetch_on_cache_hit(self) -> None:
+        from builder_brief import blog_fetcher, config, drafter
+
+        with tempfile.TemporaryDirectory() as tmp:
+            u_dir = Path(tmp)
+            cfg = config.default_config()
+            config.save_config(cfg, u_dir)
+            url = "https://example.com/cached-deep-dive"
+            cache_dir = u_dir / "cache" / "blogs"
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            cache_path = blog_fetcher._blog_cache_path(cache_dir, url)
+            cache_path.write_text(
+                json.dumps(
+                    {
+                        "url": url,
+                        "title": "Cached Essay",
+                        "blog_name": "Example Blog",
+                        "published_at": "2026-12-21T00:00:00+00:00",
+                        "content": "Full cached article text. " * 80,
+                        "char_count": 2080,
+                        "excerpt_only": False,
+                        "excerpt_reason": "",
+                        "source": "live_html",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with patch("builder_brief.drafter._http_get_json") as mock_get:
+                payload = drafter.prepare_blog_deep_payload(url, user_dir=u_dir, repo_root=REPO_ROOT)
+
+            mock_get.assert_not_called()
+            self.assertTrue(payload["cached"])
+            self.assertEqual(payload["title"], "Cached Essay")
+
 
 if __name__ == "__main__":
     unittest.main()

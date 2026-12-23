@@ -200,6 +200,105 @@
         }
       }
     },
+    "blog": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "mode",
+        "frequency",
+        "schedule_time",
+        "weekly_day",
+        "window_days",
+        "per_blog_cap",
+        "custom_blogs",
+        "disabled_starter_ids"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "central_feed",
+            "byok"
+          ]
+        },
+        "frequency": {
+          "type": "string",
+          "enum": [
+            "daily",
+            "every_3_days",
+            "weekly",
+            "on_demand",
+            "off"
+          ]
+        },
+        "schedule_time": {
+          "type": "string",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+        },
+        "weekly_day": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "window_days": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "per_blog_cap": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "custom_blogs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "feed_url"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "feed_url": {
+                "type": "string",
+                "minLength": 1
+              },
+              "site_url": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string",
+                "enum": [
+                  "builder",
+                  "lab"
+                ]
+              },
+              "prefer_official_path": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "disabled_starter_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
     "delivery": {
       "type": "object",
       "additionalProperties": false,

@@ -499,13 +499,13 @@ class IoAndConfigTests(unittest.TestCase):
 
             # retention_days=0 disables all pruning
             zero_res = io_utils.prune_user_local_artifacts(u_dir, retention_days=0, tz_name="UTC", now=fixed_now)
-            self.assertEqual(zero_res, {"digests_pruned": 0, "transcripts_pruned": 0})
+            self.assertEqual(zero_res, {"digests_pruned": 0, "transcripts_pruned": 0, "blogs_pruned": 0})
             self.assertTrue(old_x.exists())
             self.assertTrue(old_tx.exists())
 
             # retention_days=7 prunes expired managed digests and expired transcript copies only
             res = io_utils.prune_user_local_artifacts(u_dir, retention_days=7, tz_name="UTC", now=fixed_now)
-            self.assertEqual(res, {"digests_pruned": 3, "transcripts_pruned": 1})
+            self.assertEqual(res, {"digests_pruned": 3, "transcripts_pruned": 1, "blogs_pruned": 0})
 
             self.assertFalse(old_x.exists())
             self.assertFalse(old_pw.exists())
@@ -754,6 +754,140 @@ class IoAndConfigTests(unittest.TestCase):
                 config.add_custom_youtube_channel("@bad", channel_id="UC1", category="invalid", user_dir=u_dir)
             with self.assertRaises(ValueError):
                 config.add_custom_youtube_channel("@bad", channel_id="UC1", weight=0.0, user_dir=u_dir)
+
+    def test_blog_config_defaults_legacy_v1_compat_set_add_and_mute(self) -> None:
+        from builder_brief import config
+
+        defaults = config.default_config()
+        self.assertIn("blog", defaults)
+        self.assertEqual(defaults["blog"]["enabled"], True)
+        self.assertEqual(defaults["blog"]["mode"], "central_feed")
+        self.assertEqual(defaults["blog"]["frequency"], "weekly")
+        self.assertEqual(defaults["blog"]["schedule_time"], "10:00")
+        self.assertEqual(defaults["blog"]["weekly_day"], "saturday")
+        self.assertEqual(defaults["blog"]["window_days"], 7)
+        self.assertEqual(defaults["blog"]["per_blog_cap"], 3)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            u_dir = Path(tmp) / "user"
+            u_dir.mkdir(parents=True)
+
+            # Legacy v1.0.0 config.json lacking "blog" must merge defaults cleanly
+            legacy_cfg = {k: v for k, v in defaults.items() if k != "blog"}
+            legacy_cfg["language"] = "zh"
+            (u_dir / "config.json").write_text(json.dumps(legacy_cfg), encoding="utf-8")
+            loaded = config.load_config(u_dir)
+            self.assertEqual(loaded["language"], "zh")
+            self.assertEqual(loaded["blog"]["frequency"], "weekly")
+            self.assertEqual(loaded["blog"]["per_blog_cap"], 3)
+
+            # Schema-validated dot-path updates for blog.*
+            cfg, val, _ = config.set_config_value("blog.frequency", "every_3_days", user_dir=u_dir)
+            self.assertEqual(val, "every_3_days")
+            self.assertEqual(cfg["blog"]["frequency"], "every_3_days")
+
+            cfg, val, _ = config.set_config_value("blog.per_blog_cap", "5", user_dir=u_dir)
+            self.assertEqual(val, 5)
+
+            cfg, val, _ = config.set_config_value("blog.mode", "byok", user_dir=u_dir)
+            self.assertEqual(val, "byok")
+
+            cfg, val, _ = config.set_config_value("blog.window_days", "14", user_dir=u_dir)
+            self.assertEqual(val, 14)
+
+            for bad_k, bad_v in (
+                ("blog.frequency", "hourly"),
+                ("blog.mode", "invalid"),
+                ("blog.per_blog_cap", "0"),
+                ("blog.window_days", "0"),
+                ("blog.schedule_time", "99:00"),
+                ("blog.weekly_day", "funday"),
+            ):
+                with self.subTest(bad_k=bad_k, bad_v=bad_v):
+                    with self.assertRaises(ValueError):
+                        config.set_config_value(bad_k, bad_v, user_dir=u_dir)
+
+            # Offline-first add_custom_blog derives clean id/name/site_url and unmutes prior mute
+            cfg, muted_id, _ = config.set_blog_muted("borischerny", muted=True, user_dir=u_dir)
+            self.assertEqual(muted_id, "borischerny")
+            self.assertIn("borischerny", cfg["blog"]["disabled_starter_ids"])
+
+            cfg, entry, _ = config.add_custom_blog(
+                "https://borischerny.com/feed.xml",
+                user_dir=u_dir,
+            )
+            self.assertEqual(entry["id"], "borischerny")
+            self.assertEqual(entry["feed_url"], "https://borischerny.com/feed.xml")
+            self.assertEqual(entry["site_url"], "https://borischerny.com/")
+            self.assertEqual(entry["category"], "builder")
+            self.assertNotIn("borischerny", cfg["blog"]["disabled_starter_ids"])
+
+            # Upsert updates existing custom blog instead of duplicating
+            cfg, entry2, _ = config.add_custom_blog(
+                "https://borischerny.com/feed.xml",
+                name="Boris Cherny Blog",
+                category="lab",
+                blog_id="borischerny",
+                user_dir=u_dir,
+            )
+            self.assertEqual(len(cfg["blog"]["custom_blogs"]), 1)
+            self.assertEqual(entry2["name"], "Boris Cherny Blog")
+            self.assertEqual(entry2["category"], "lab")
+
+            # Muting removes custom blog and adds to disabled_starter_ids; unmuting reverses
+            cfg, _, _ = config.set_blog_muted("borischerny", muted=True, user_dir=u_dir)
+            self.assertEqual(cfg["blog"]["custom_blogs"], [])
+            self.assertIn("borischerny", cfg["blog"]["disabled_starter_ids"])
+
+            cfg, _, _ = config.set_blog_muted("borischerny", muted=False, user_dir=u_dir)
+            self.assertEqual(cfg["blog"]["disabled_starter_ids"], [])
+
+            with self.assertRaises(ValueError):
+                config.add_custom_blog("ftp://bad.example/feed.xml", user_dir=u_dir)
+            with self.assertRaises(ValueError):
+                config.add_custom_blog("https://good.example/feed.xml", category="invalid", user_dir=u_dir)
+
+            # Updating blog.frequency syncs blog.window_days cleanly while allowing explicit override after
+            cfg_daily, _, _ = config.set_config_value("blog.frequency", "daily", user_dir=u_dir)
+            self.assertEqual(cfg_daily["blog"]["window_days"], 1)
+            cfg_3d, _, _ = config.set_config_value("blog.frequency", "every_3_days", user_dir=u_dir)
+            self.assertEqual(cfg_3d["blog"]["window_days"], 3)
+            cfg_custom_win, _, _ = config.set_config_value("blog.window_days", "14", user_dir=u_dir)
+            self.assertEqual(cfg_custom_win["blog"]["window_days"], 14)
+
+    def test_fetch_public_article_text_prefers_longer_paragraphs_over_short_jsonld_teaser(self) -> None:
+        from builder_brief import io_utils
+
+        short_teaser = "Short teaser text inside JSON-LD articleBody exceeding 180 characters. " * 4
+        long_paragraphs = "".join(
+            f"<p>Full engineering paragraph #{i} with concrete architecture benchmarks and profiling data.</p>"
+            for i in range(40)
+        )
+        html_doc = (
+            '<html><head><script type="application/ld+json">'
+            + json.dumps({"@type": "Article", "articleBody": short_teaser})
+            + "</script></head><body><article>"
+            + long_paragraphs
+            + "</article></body></html>"
+        ).encode("utf-8")
+
+        resp = MagicMock()
+        resp.status_code = 200
+        resp.headers = {"Content-Type": "text/html; charset=utf-8"}
+        resp.encoding = "utf-8"
+        resp.iter_content.return_value = [html_doc]
+        resp.close = MagicMock()
+
+        sess = MagicMock()
+        sess.get.return_value = resp
+
+        with patch("builder_brief.io_utils.validate_public_url", return_value=(True, "")), patch(
+            "builder_brief.io_utils.get_thread_session", return_value=sess
+        ):
+            text = io_utils.fetch_public_article_text("https://example.com/post")
+
+        self.assertGreater(len(text), 2000)
+        self.assertIn("Full engineering paragraph #39", text)
 
 
 if __name__ == "__main__":

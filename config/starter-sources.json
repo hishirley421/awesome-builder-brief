@@ -156,5 +156,112 @@
     "Guillermo Rauch",
     "Barry Zhang",
     "Erik Schluntz"
+  ],
+  "blogs": [
+    {
+      "id": "anthropic_research",
+      "name": "Anthropic Research",
+      "feed_url": "https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_anthropic_research.xml",
+      "site_url": "https://www.anthropic.com/research",
+      "category": "lab",
+      "filter_rule": "Community XML mirror; SSRF-safe HTML fetch for full article body"
+    },
+    {
+      "id": "huggingface",
+      "name": "Hugging Face Blog",
+      "feed_url": "https://huggingface.co/blog/feed.xml",
+      "site_url": "https://huggingface.co/blog",
+      "category": "lab",
+      "prefer_official_path": true,
+      "filter_rule": "Prefer official `/blog/<slug>` research essays ahead of partner posts; HTML fetch for full body"
+    },
+    {
+      "id": "langchain",
+      "name": "LangChain Blog",
+      "feed_url": "https://www.langchain.com/blog/rss.xml",
+      "site_url": "https://www.langchain.com/blog",
+      "category": "lab",
+      "filter_rule": "CMS burst-timestamp & blank-title guard; HTML fetch for full body"
+    },
+    {
+      "id": "karpathy",
+      "name": "Andrej Karpathy",
+      "feed_url": "https://karpathy.bearblog.dev/feed/",
+      "site_url": "https://karpathy.bearblog.dev/",
+      "category": "builder"
+    },
+    {
+      "id": "borischerny",
+      "name": "Boris Cherny",
+      "feed_url": "https://borischerny.com/feed.xml",
+      "site_url": "https://borischerny.com/",
+      "category": "builder"
+    },
+    {
+      "id": "lilianweng",
+      "name": "Lilian Weng (Lil'Log)",
+      "feed_url": "https://lilianweng.github.io/index.xml",
+      "site_url": "https://lilianweng.github.io/",
+      "category": "builder"
+    },
+    {
+      "id": "simonwillison",
+      "name": "Simon Willison",
+      "feed_url": "https://simonwillison.net/atom/entries/",
+      "site_url": "https://simonwillison.net/",
+      "category": "builder",
+      "filter_rule": "Long-form essays feed (/atom/entries/) excluding high-volume linkblog"
+    },
+    {
+      "id": "sebastianraschka",
+      "name": "Sebastian Raschka (Ahead of AI)",
+      "feed_url": "https://magazine.sebastianraschka.com/feed",
+      "site_url": "https://magazine.sebastianraschka.com/",
+      "category": "builder",
+      "filter_rule": "Substack same-title dedup & explicit paywall excerpt tagging"
+    },
+    {
+      "id": "nathanlambert",
+      "name": "Nathan Lambert (Interconnects)",
+      "feed_url": "https://www.interconnects.ai/feed",
+      "site_url": "https://www.interconnects.ai/",
+      "category": "builder",
+      "filter_rule": "Full RSS feed with explicit paywall excerpt tagging"
+    },
+    {
+      "id": "chiphuyen",
+      "name": "Chip Huyen",
+      "feed_url": "https://huyenchip.com/feed.xml",
+      "site_url": "https://huyenchip.com/blog/",
+      "category": "builder"
+    },
+    {
+      "id": "eugeneyan",
+      "name": "Eugene Yan",
+      "feed_url": "https://eugeneyan.com/rss/",
+      "site_url": "https://eugeneyan.com/",
+      "category": "builder"
+    },
+    {
+      "id": "hamelhusain",
+      "name": "Hamel Husain",
+      "feed_url": "https://hamel.dev/index.xml",
+      "site_url": "https://hamel.dev/",
+      "category": "builder"
+    },
+    {
+      "id": "arminronacher",
+      "name": "Armin Ronacher (Lucumr)",
+      "feed_url": "https://lucumr.pocoo.org/feed.atom",
+      "site_url": "https://lucumr.pocoo.org/",
+      "category": "builder"
+    },
+    {
+      "id": "mitchellhashimoto",
+      "name": "Mitchell Hashimoto",
+      "feed_url": "https://mitchellh.com/feed.xml",
+      "site_url": "https://mitchellh.com/writing",
+      "category": "builder"
+    }
   ]
 }

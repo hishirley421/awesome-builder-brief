@@ -26,6 +26,8 @@ def _write_temp_prompts(repo_root: Path) -> None:
     prompts_dir.mkdir(parents=True, exist_ok=True)
     (prompts_dir / "x-digest.md").write_text("# X Digest Prompt\nStandard Markdown rules.\n", encoding="utf-8")
     (prompts_dir / "podcast-weekly.md").write_text("# Podcast Weekly Prompt\nZero creator stats.\n", encoding="utf-8")
+    (prompts_dir / "blog-weekly.md").write_text("# Blog Weekly Prompt\nPaywall honesty.\n", encoding="utf-8")
+    (prompts_dir / "blog-deep-dive.md").write_text("# Blog Deep Dive Prompt\nFull-text grounding.\n", encoding="utf-8")
     (prompts_dir / "translate.md").write_text("# Translate Prompt\nSupport en/zh/bilingual.\n", encoding="utf-8")
 
 
@@ -822,11 +824,13 @@ class FeedClientAndRosterTests(unittest.TestCase):
                     return None
                 return f"UC_RESOLVED_{clean}"
 
+            _ok_blog_stats = {"blogs_polled": 14, "blogs_succeeded": 14, "blogs_failed_count": 0, "failed_blogs": []}
             with contextlib.ExitStack() as stack:
                 stack.enter_context(patch("builder_brief.feed_client.fetch_x_list", return_value=(daily_x_rows, daily_x_stats)))
                 mock_resolve = stack.enter_context(patch("builder_brief.podcast_funnel.resolve_channel_handle", side_effect=_fake_resolve))
                 mock_poll_fn = stack.enter_context(patch("builder_brief.feed_client.poll_channels_rss", side_effect=_fake_poll))
                 mock_enrich = stack.enter_context(patch("builder_brief.feed_client.enrich_videos_metadata", side_effect=_fake_enrich))
+                stack.enter_context(patch("builder_brief.feed_client.poll_blogs_live", return_value=([], _ok_blog_stats)))
                 summary = build_central_feeds(
                     out_dir,
                     x_api_key="x_key",
@@ -863,6 +867,7 @@ class FeedClientAndRosterTests(unittest.TestCase):
                 mock_resolve_2 = stack.enter_context(patch("builder_brief.podcast_funnel.resolve_channel_handle", return_value=None))
                 stack.enter_context(patch("builder_brief.feed_client.poll_channels_rss", side_effect=_fake_poll))
                 stack.enter_context(patch("builder_brief.feed_client.enrich_videos_metadata", side_effect=_fake_enrich))
+                stack.enter_context(patch("builder_brief.feed_client.poll_blogs_live", return_value=([], _ok_blog_stats)))
                 summary_2 = build_central_feeds(
                     out_dir_2,
                     x_api_key="x_key",
@@ -904,6 +909,7 @@ class FeedClientAndRosterTests(unittest.TestCase):
                 stack.enter_context(patch("builder_brief.podcast_funnel.resolve_channel_handle", side_effect=_fake_resolve))
                 stack.enter_context(patch("builder_brief.feed_client.poll_channels_rss", side_effect=_fake_poll))
                 stack.enter_context(patch("builder_brief.feed_client.enrich_videos_metadata", side_effect=_fake_enrich))
+                stack.enter_context(patch("builder_brief.feed_client.poll_blogs_live", return_value=([], _ok_blog_stats)))
                 summary_404 = build_central_feeds(
                     out_dir_404,
                     x_api_key="x_key",
@@ -914,7 +920,7 @@ class FeedClientAndRosterTests(unittest.TestCase):
                     repo_root=repo_fixture,
                 )
             self.assertEqual(summary_404["x_weekly_count"], 1)
-            self.assertEqual(session_404.get.call_count, 2)
+            self.assertEqual(session_404.get.call_count, 3)
 
     def test_byok_podcast_resolves_channel_ids_and_persists_enriched_metadata_in_sqlite(self) -> None:
         import sqlite3
@@ -1189,6 +1195,12 @@ class FeedClientAndRosterTests(unittest.TestCase):
                 stack.enter_context(patch("builder_brief.podcast_funnel.resolve_channel_handle", return_value="UCresolved"))
                 stack.enter_context(patch("builder_brief.feed_client.poll_channels_rss", side_effect=_fake_poll))
                 stack.enter_context(patch("builder_brief.feed_client.enrich_videos_metadata", side_effect=lambda vids, **kw: vids))
+                stack.enter_context(
+                    patch(
+                        "builder_brief.feed_client.poll_blogs_live",
+                        return_value=([], {"blogs_polled": 14, "blogs_succeeded": 14, "blogs_failed_count": 0, "failed_blogs": []}),
+                    )
+                )
                 summary = build_central_feeds(
                     out_dir,
                     x_api_key=secret_x_key,
@@ -1318,7 +1330,10 @@ class FeedClientAndRosterTests(unittest.TestCase):
 
             with patch("builder_brief.podcast_funnel.resolve_channel_handle", return_value="UCresolved"), patch(
                 "builder_brief.feed_client.poll_channels_rss", side_effect=_fake_poll
-            ), patch("builder_brief.feed_client.enrich_videos_metadata", side_effect=lambda vids, **kw: vids):
+            ), patch("builder_brief.feed_client.enrich_videos_metadata", side_effect=lambda vids, **kw: vids), patch(
+                "builder_brief.feed_client.poll_blogs_live",
+                return_value=([], {"blogs_polled": 14, "blogs_succeeded": 14, "blogs_failed_count": 0, "failed_blogs": []}),
+            ):
                 summary = build_central_feeds(
                     out_dir,
                     x_api_key="",
@@ -1403,6 +1418,311 @@ class FeedClientAndRosterTests(unittest.TestCase):
                     now=now,
                 )
             self.assertNotIn("transcript_hint", p_paid["stats"])
+
+    def test_build_central_feeds_builds_feed_blogs_with_partial_and_total_failure_resilience(self) -> None:
+        from builder_brief.config import DEFAULT_X_LIST_ID
+        from builder_brief.feed_client import build_central_feeds
+
+        now = datetime(2026, 12, 23, 10, 0, tzinfo=timezone.utc)
+        fresh_post = {
+            "blog_id": "borischerny",
+            "blog_name": "Boris Cherny",
+            "category": "builder",
+            "title": "Software Singularity",
+            "url": "https://borischerny.com/ai/2026/12/21/software-singularity.html",
+            "published_at": "2026-12-21T00:00:00+00:00",
+            "content": "Full essay content " * 100,
+            "content_chars": 1900,
+            "excerpt_only": False,
+            "excerpt_reason": "",
+        }
+        prev_failed_blog_post = {
+            "blog_id": "huggingface",
+            "blog_name": "Hugging Face Blog",
+            "category": "lab",
+            "title": "SmolSwarm Carried Forward",
+            "url": "https://huggingface.co/blog/smolswarm",
+            "published_at": "2026-12-17T00:00:00+00:00",
+            "content": "Previous snapshot full text " * 80,
+            "content_chars": 2240,
+            "excerpt_only": False,
+            "excerpt_reason": "",
+        }
+        stale_prev_post = {
+            "blog_id": "huggingface",
+            "blog_name": "Hugging Face Blog",
+            "category": "lab",
+            "title": "Expired Old Post",
+            "url": "https://huggingface.co/blog/old-expired",
+            "published_at": "2026-11-01T00:00:00+00:00",
+            "content": "Old text " * 80,
+            "content_chars": 720,
+            "excerpt_only": True,
+            "excerpt_reason": "short",
+        }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prev_dir = root / "prev"
+            out_partial = root / "out_partial"
+            out_error = root / "out_error"
+            prev_dir.mkdir(parents=True)
+            (prev_dir / "feed-blogs.json").write_text(
+                json.dumps({"generated_at": (now - timedelta(days=1)).isoformat(), "items": [prev_failed_blog_post, stale_prev_post]}),
+                encoding="utf-8",
+            )
+
+            def _fake_poll_yt(channels, state=None, now=None):
+                return {"version": 1, "updated_at": now.isoformat(), "videos": {}}, {"channels_polled": len(channels)}
+
+            # Partial failure: borischerny succeeded, huggingface failed -> carry forward fresh <=14d huggingface item
+            partial_stats = {
+                "blogs_polled": 2,
+                "blogs_succeeded": 1,
+                "blogs_failed_count": 1,
+                "failed_blogs": ["huggingface"],
+                "errors": {"huggingface": "timeout"},
+            }
+            with patch("builder_brief.feed_client.fetch_x_list", return_value=([], {"scanned": 0})), patch(
+                "builder_brief.feed_client.poll_channels_rss", side_effect=_fake_poll_yt
+            ), patch("builder_brief.feed_client.enrich_videos_metadata", return_value=[]), patch(
+                "builder_brief.feed_client.poll_blogs_live", return_value=([fresh_post], partial_stats)
+            ):
+                summary = build_central_feeds(
+                    out_partial,
+                    x_api_key="x_key",
+                    x_list_id=DEFAULT_X_LIST_ID,
+                    prev_feeds_dir=prev_dir,
+                    now=now,
+                )
+
+            self.assertEqual(summary["blogs_status"], "partial")
+            self.assertEqual(summary["blogs_failed"], ["huggingface"])
+            blogs_doc = json.loads((out_partial / "feed-blogs.json").read_text(encoding="utf-8"))
+            urls = {p["url"] for p in blogs_doc["items"]}
+            self.assertIn(fresh_post["url"], urls)
+            self.assertIn(prev_failed_blog_post["url"], urls)
+            self.assertNotIn(stale_prev_post["url"], urls)
+
+            # Total failure: 0 blogs succeeded -> preserve previous feed-blogs.json and mark blogs_status="error"
+            error_stats = {
+                "blogs_polled": 14,
+                "blogs_succeeded": 0,
+                "blogs_failed_count": 14,
+                "failed_blogs": ["borischerny", "huggingface"],
+                "errors": {"borischerny": "down"},
+            }
+            with patch("builder_brief.feed_client.fetch_x_list", return_value=([], {"scanned": 0})), patch(
+                "builder_brief.feed_client.poll_channels_rss", side_effect=_fake_poll_yt
+            ), patch("builder_brief.feed_client.enrich_videos_metadata", return_value=[]), patch(
+                "builder_brief.feed_client.poll_blogs_live", return_value=([], error_stats)
+            ):
+                err_summary = build_central_feeds(
+                    out_error,
+                    x_api_key="x_key",
+                    x_list_id=DEFAULT_X_LIST_ID,
+                    prev_feeds_dir=prev_dir,
+                    now=now,
+                )
+            self.assertEqual(err_summary["blogs_status"], "error")
+            preserved_doc = json.loads((out_error / "feed-blogs.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(preserved_doc["items"]), 2)
+
+    def test_prepare_blogs_payload_merges_central_and_custom_and_roster_syncs_blog_markers(self) -> None:
+        from builder_brief.blog_fetcher import record_blog_digest
+        from builder_brief.config import default_config
+        from builder_brief.feed_client import prepare_blogs_payload
+        from builder_brief.roster_sync import BLOG_ROSTER_END, BLOG_ROSTER_START, sync_readme_rosters
+
+        now = datetime(2026, 12, 23, 10, 0, tzinfo=timezone.utc)
+        feed_doc = {
+            "generated_at": now.isoformat(),
+            "items": [
+                {
+                    "blog_id": "borischerny",
+                    "blog_name": "Boris Cherny",
+                    "category": "builder",
+                    "title": "Software Singularity",
+                    "url": "https://borischerny.com/ai/2026/12/21/software-singularity.html",
+                    "published_at": "2026-12-21T00:00:00+00:00",
+                    "content": "Full body " * 200,
+                    "excerpt_only": False,
+                    "excerpt_reason": "",
+                },
+                {
+                    "blog_id": "huggingface",
+                    "blog_name": "Hugging Face Blog",
+                    "category": "lab",
+                    "title": "Muted HF Post",
+                    "url": "https://huggingface.co/blog/smolswarm",
+                    "published_at": "2026-12-17T00:00:00+00:00",
+                    "content": "HF body " * 200,
+                    "excerpt_only": False,
+                    "excerpt_reason": "",
+                },
+            ],
+        }
+        custom_post = {
+            "blog_id": "myblog",
+            "blog_name": "My Custom Blog",
+            "category": "builder",
+            "title": "Custom Engineering Essay",
+            "url": "https://myblog.example/post-1",
+            "published_at": "2026-12-22T00:00:00+00:00",
+            "content": "Custom body " * 200,
+            "excerpt_only": False,
+            "excerpt_reason": "",
+        }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo_root = root / "repo"
+            _write_temp_prompts(repo_root)
+            u_dir = root / "user"
+
+            cfg = default_config()
+            cfg["blog"]["disabled_starter_ids"] = ["huggingface"]
+            cfg["blog"]["custom_blogs"] = [
+                {"id": "myblog", "name": "My Custom Blog", "feed_url": "https://myblog.example/rss.xml", "category": "builder"}
+            ]
+
+            sess = MagicMock()
+            sess.get.return_value = _make_http_resp(200, json_data=feed_doc)
+
+            with patch("builder_brief.feed_client.get_thread_session", return_value=sess), patch(
+                "builder_brief.feed_client.poll_blogs_live",
+                return_value=([custom_post], {"blogs_polled": 1, "blogs_succeeded": 1, "blogs_failed_count": 0}),
+            ):
+                p1 = prepare_blogs_payload(
+                    cfg,
+                    user_dir=u_dir,
+                    repo_root=repo_root,
+                    feed_base_url="https://feeds.example.test/feeds",
+                    now=now,
+                )
+                # Strictly read-only: calling a second time returns identical items
+                p2 = prepare_blogs_payload(
+                    cfg,
+                    user_dir=u_dir,
+                    repo_root=repo_root,
+                    feed_base_url="https://feeds.example.test/feeds",
+                    now=now,
+                )
+
+            self.assertEqual(p1["kind"], "blog")
+            self.assertEqual([i["blog_id"] for i in p1["items"]], ["myblog", "borischerny"])
+            self.assertEqual(len(p2["items"]), 2)
+            self.assertFalse((u_dir / "state" / "blog_sent_urls.json").exists())
+
+            # After record_blog_digest commits Boris's URL, next prepare_blogs filters it out
+            record_blog_digest(
+                "### 1. [Boris Cherny: Software Singularity](https://borischerny.com/ai/2026/12/21/software-singularity.html)\n",
+                u_dir / "state",
+                now=now,
+            )
+            with patch("builder_brief.feed_client.get_thread_session", return_value=sess), patch(
+                "builder_brief.feed_client.poll_blogs_live",
+                return_value=([custom_post], {"blogs_polled": 1, "blogs_succeeded": 1, "blogs_failed_count": 0}),
+            ):
+                p3 = prepare_blogs_payload(
+                    cfg,
+                    user_dir=u_dir,
+                    repo_root=repo_root,
+                    feed_base_url="https://feeds.example.test/feeds",
+                    now=now,
+                )
+            self.assertEqual([i["blog_id"] for i in p3["items"]], ["myblog"])
+
+            # Roster sync updates ROSTER:BLOG markers cleanly
+            readme = repo_root / "README.md"
+            readme.write_text(
+                f"# Demo\n\n{BLOG_ROSTER_START}\nold\n{BLOG_ROSTER_END}\n",
+                encoding="utf-8",
+            )
+            updated = sync_readme_rosters(repo_root)
+            self.assertIn(readme, updated)
+            rendered = readme.read_text(encoding="utf-8")
+            self.assertIn("Boris Cherny", rendered)
+            self.assertIn("https://www.langchain.com/blog/rss.xml", rendered)
+
+    def test_prepare_blogs_excludes_overridden_starter_id_and_honors_explicit_window_days(self) -> None:
+        from builder_brief.feed_client import prepare_blogs_payload
+
+        repo_root = Path(__file__).resolve().parents[1]
+        fixed_now = datetime(2026, 12, 23, 10, 0, tzinfo=timezone.utc)
+        central_feed = {
+            "generated_at": "2026-12-23T06:00:00Z",
+            "items": [
+                {
+                    "blog_id": "anthropic_research",
+                    "blog_name": "Anthropic Research",
+                    "category": "lab",
+                    "title": "Starter Central Post (Should Be Overridden)",
+                    "url": "https://www.anthropic.com/research/old-mirror",
+                    "published_at": "2026-12-21T12:00:00Z",
+                    "content": "Central starter body. " * 100,
+                },
+                {
+                    "blog_id": "borischerny",
+                    "blog_name": "Boris Cherny",
+                    "category": "builder",
+                    "title": "Ten Day Old Essay",
+                    "url": "https://borischerny.com/ai/2026/12/13/older.html",
+                    "published_at": "2026-12-13T12:00:00Z",
+                    "content": "Ten-day-old deep engineering essay. " * 100,
+                },
+            ],
+        }
+        custom_replacement = [
+            {
+                "blog_id": "anthropic_research",
+                "blog_name": "Anthropic Custom Mirror",
+                "category": "lab",
+                "title": "Custom Mirror Post",
+                "url": "https://mirror.example/anthropic/custom-post",
+                "published_at": "2026-12-22T12:00:00Z",
+                "content": "Custom mirror full body. " * 100,
+                "content_chars": 2500,
+                "excerpt_only": False,
+                "excerpt_reason": "",
+            }
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            u_dir = Path(tmp)
+            cfg = {
+                "timezone": "UTC",
+                "language": "en",
+                "blog": {
+                    "enabled": True,
+                    "mode": "central_feed",
+                    "frequency": "weekly",
+                    "window_days": 14,
+                    "custom_blogs": [
+                        {
+                            "id": "anthropic_research",
+                            "name": "Anthropic Custom Mirror",
+                            "feed_url": "https://mirror.example/feed.xml",
+                            "category": "lab",
+                        }
+                    ],
+                },
+            }
+            with patch("builder_brief.feed_client._http_get_json", return_value=central_feed), patch(
+                "builder_brief.feed_client.poll_blogs_live",
+                return_value=(custom_replacement, {"blogs_polled": 1, "blogs_succeeded": 1, "blogs_failed_count": 0}),
+            ):
+                payload = prepare_blogs_payload(
+                    cfg=cfg,
+                    user_dir=u_dir,
+                    repo_root=repo_root,
+                    now=fixed_now,
+                )
+
+        urls = {item["url"] for item in payload["items"]}
+        self.assertEqual(payload["window_days"], 14)
+        self.assertIn("https://borischerny.com/ai/2026/12/13/older.html", urls)
+        self.assertIn("https://mirror.example/anthropic/custom-post", urls)
+        self.assertNotIn("https://www.anthropic.com/research/old-mirror", urls)
 
 
 if __name__ == "__main__":

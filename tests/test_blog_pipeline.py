@@ -1,0 +1,514 @@
+from __future__ import annotations
+
+import os
+import socket
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+
+class BlogPipelineTests(unittest.TestCase):
+    def test_parse_feed_xml_handles_rss_atom_relative_links_and_control_chars(self) -> None:
+        from builder_brief.blog_fetcher import parse_feed_xml
+
+        rss_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">'
+            "<channel><title>Builder\x08 Blog</title><link>https://builder.example/</link>"
+            "<item><title>KV Cache Tricks\x0c</title>"
+            "<link>https://builder.example/posts/kv-cache</link>"
+            "<pubDate>Mon, 21 Dec 2026 10:00:00 GMT</pubDate>"
+            "<description>Short blurb</description>"
+            "<content:encoded><![CDATA[<p>Full body with <b>details</b> and numbers.</p>]]></content:encoded>"
+            "</item>"
+            "<item><title></title>"
+            "<link>https://builder.example/posts/evaluation-at-expedia-group</link>"
+            "<pubDate>Mon, 21 Dec 2026 09:00:00 GMT</pubDate>"
+            "<description>Fallback title test</description>"
+            "</item>"
+            "</channel></rss>"
+        )
+        meta, items = parse_feed_xml(rss_xml, base_url="https://builder.example/rss.xml")
+        self.assertEqual(meta["title"], "Builder Blog")
+        self.assertEqual(meta["site_url"], "https://builder.example/")
+        self.assertEqual(len(items), 2)
+        self.assertEqual(items[0]["title"], "KV Cache Tricks")
+        self.assertIn("Full body with details and numbers.", items[0]["rss_text"])
+        self.assertEqual(items[1]["title"], "Evaluation At Expedia Group")
+
+        atom_xml = (
+            '<?xml version="1.0" encoding="utf-8"?>'
+            '<feed xmlns="http://www.w3.org/2005/Atom">'
+            "<title>Atom Builder</title>"
+            '<link rel="alternate" href="https://atom.example/"/>'
+            "<entry>"
+            "<title>Relative Link Entry</title>"
+            '<link rel="alternate" href="/posts/relative-entry"/>'
+            "<published>2026-12-21T12:00:00Z</published>"
+            "<content type=\"html\">&lt;p&gt;Atom content body.&lt;/p&gt;</content>"
+            "</entry></feed>"
+        )
+        atom_meta, atom_items = parse_feed_xml(atom_xml, base_url="https://atom.example/feed.atom")
+        self.assertEqual(atom_meta["title"], "Atom Builder")
+        self.assertEqual(len(atom_items), 1)
+        self.assertEqual(atom_items[0]["url"], "https://atom.example/posts/relative-entry")
+        self.assertIn("Atom content body.", atom_items[0]["rss_text"])
+
+    def test_fetch_blog_feed_blocks_ssrf_redirect_to_loopback(self) -> None:
+        from builder_brief import blog_fetcher, io_utils
+
+        def _dns_record(ip: str) -> tuple:
+            return (socket.AF_INET, socket.SOCK_STREAM, 0, "", (ip, 443))
+
+        sess = MagicMock()
+        hop1 = MagicMock(status_code=302, headers={"Location": "http://127.0.0.1/secret.xml"})
+        hop1.iter_content.return_value = iter(())
+        sess.get.return_value = hop1
+
+        blog = {"id": "evil", "name": "Evil Feed", "feed_url": "https://public.example/rss.xml", "category": "builder"}
+        with patch.object(io_utils.socket, "getaddrinfo", return_value=[_dns_record("93.184.216.34")]), patch.object(
+            blog_fetcher, "get_thread_session", return_value=sess
+        ):
+            with self.assertRaises(RuntimeError):
+                blog_fetcher.fetch_blog_feed(blog)
+        self.assertEqual(sess.get.call_count, 1)
+        self.assertIs(sess.get.call_args.kwargs.get("allow_redirects"), False)
+
+    def test_filter_and_rank_dedups_substack_guards_cms_burst_and_prioritizes_official_hf_and_builders(self) -> None:
+        from builder_brief.blog_fetcher import filter_and_rank_blog_posts
+
+        now = datetime(2026, 12, 23, 3, 0, tzinfo=timezone.utc)
+        blogs_by_id = {
+            "sebastianraschka": {"id": "sebastianraschka", "name": "Sebastian Raschka", "category": "builder"},
+            "langchain": {"id": "langchain", "name": "LangChain Blog", "category": "lab"},
+            "huggingface": {
+                "id": "huggingface",
+                "name": "Hugging Face Blog",
+                "category": "lab",
+                "prefer_official_path": True,
+            },
+        }
+        items = [
+            # Substack duplicate title: short cross-post (newer) vs full essay (older) -> keep full essay!
+            {
+                "blog_id": "sebastianraschka",
+                "blog_name": "Sebastian Raschka",
+                "category": "builder",
+                "title": "Looped Transformers, Qwen4 on the DGX Spark",
+                "url": "https://magazine.sebastianraschka.com/p/looped-short-c1d704e3",
+                "published_at": "2026-12-21T22:53:28+00:00",
+                "rss_text": "Short companion summary " * 20,
+            },
+            {
+                "blog_id": "sebastianraschka",
+                "blog_name": "Sebastian Raschka",
+                "category": "builder",
+                "title": "Looped Transformers, Qwen4 on the DGX Spark",
+                "url": "https://magazine.sebastianraschka.com/p/roundup-looped-transformers-qwen4",
+                "published_at": "2026-12-19T12:51:30+00:00",
+                "rss_text": "Full deep engineering essay body " * 200,
+            },
+            # LangChain: 2 genuine new posts + 6 Webflow bulk-migration posts sharing exact same second
+            {
+                "blog_id": "langchain",
+                "blog_name": "LangChain Blog",
+                "category": "lab",
+                "title": "Building Persistent Agents",
+                "url": "https://www.langchain.com/blog/building-persistent-agents",
+                "published_at": "2026-12-23T00:58:55+00:00",
+                "rss_text": "Persistent agents overview " * 10,
+            },
+            {
+                "blog_id": "langchain",
+                "blog_name": "LangChain Blog",
+                "category": "lab",
+                "title": "Patterns for Building Persistent Agents",
+                "url": "https://www.langchain.com/blog/patterns-for-building-persistent-agents",
+                "published_at": "2026-12-21T17:50:40+00:00",
+                "rss_text": "Patterns overview " * 10,
+            },
+            *[
+                {
+                    "blog_id": "langchain",
+                    "blog_name": "LangChain Blog",
+                    "category": "lab",
+                    "title": f"Backfilled Post {i}",
+                    "url": f"https://www.langchain.com/blog/backfill-{i}",
+                    "published_at": "2026-12-20T21:47:18+00:00",
+                    "rss_text": "Migrated content",
+                }
+                for i in range(6)
+            ],
+            # Hugging Face: 2 newer partner posts (/blog/<org>/<slug>) + 3 official posts (/blog/<slug>)
+            {
+                "blog_id": "huggingface",
+                "blog_name": "Hugging Face Blog",
+                "category": "lab",
+                "title": "Partner Post A",
+                "url": "https://huggingface.co/blog/vendorA/post-a",
+                "published_at": "2026-12-22T18:00:00+00:00",
+                "rss_text": "",
+            },
+            {
+                "blog_id": "huggingface",
+                "blog_name": "Hugging Face Blog",
+                "category": "lab",
+                "title": "Partner Post B",
+                "url": "https://huggingface.co/blog/vendorB/post-b",
+                "published_at": "2026-12-22T17:00:00+00:00",
+                "rss_text": "",
+            },
+            {
+                "blog_id": "huggingface",
+                "blog_name": "Hugging Face Blog",
+                "category": "lab",
+                "title": "Official HF 1",
+                "url": "https://huggingface.co/blog/qwen4-harness-adapters",
+                "published_at": "2026-12-18T10:00:00+00:00",
+                "rss_text": "",
+            },
+            {
+                "blog_id": "huggingface",
+                "blog_name": "Hugging Face Blog",
+                "category": "lab",
+                "title": "Official HF 2",
+                "url": "https://huggingface.co/blog/smolswarm",
+                "published_at": "2026-12-17T10:00:00+00:00",
+                "rss_text": "",
+            },
+            {
+                "blog_id": "huggingface",
+                "blog_name": "Hugging Face Blog",
+                "category": "lab",
+                "title": "Official HF 3",
+                "url": "https://huggingface.co/blog/mapping-evaluation-ecosystem",
+                "published_at": "2026-12-17T09:00:00+00:00",
+                "rss_text": "",
+            },
+        ]
+
+        survivors, stats = filter_and_rank_blog_posts(
+            items,
+            blogs_by_id=blogs_by_id,
+            window_days=7,
+            per_blog_cap=3,
+            now=now,
+        )
+        # 1 Raschka (deduped) + 2 LangChain (burst dropped) + 3 Official HF (prioritized over partner posts) = 6
+        self.assertEqual(len(survivors), 6)
+        self.assertEqual(stats["dropped_title_dup"], 1)
+        self.assertEqual(stats["dropped_burst"], 6)
+
+        # Independent builder ranked ahead of lab posts
+        self.assertEqual(survivors[0]["blog_id"], "sebastianraschka")
+        self.assertIn("roundup-looped-transformers-qwen4", survivors[0]["url"])
+
+        hf_urls = [p["url"] for p in survivors if p["blog_id"] == "huggingface"]
+        self.assertEqual(
+            hf_urls,
+            [
+                "https://huggingface.co/blog/qwen4-harness-adapters",
+                "https://huggingface.co/blog/smolswarm",
+                "https://huggingface.co/blog/mapping-evaluation-ecosystem",
+            ],
+        )
+
+    def test_enrichment_paywall_detection_and_context_formatting(self) -> None:
+        from builder_brief import blog_fetcher
+
+        posts = [
+            {
+                "blog_id": "anthropic_research",
+                "blog_name": "Anthropic Research",
+                "category": "lab",
+                "title": "FlashProve Efficiency",
+                "url": "https://www.anthropic.com/research/progress-on-flashprove",
+                "published_at": "2026-12-17T00:00:00+00:00",
+                "rss_text": "Short RSS abstract.",
+            },
+            {
+                "blog_id": "sebastianraschka",
+                "blog_name": "Sebastian Raschka",
+                "category": "builder",
+                "title": "Is It Still Worth Learning to Code?",
+                "url": "https://magazine.sebastianraschka.com/p/worth-coding",
+                "published_at": "2026-12-21T23:10:40+00:00",
+                "rss_text": "Short preview paragraph. This post is for paid subscribers only.",
+            },
+        ]
+
+        def _fake_fetch(url: str, **_kwargs) -> str:
+            if "flashprove" in url:
+                return "FlashProve cryptographic proof benchmarks and memory bounds. " * 40
+            return "Short preview paragraph. This post is for paid subscribers only."
+
+        with patch.object(blog_fetcher, "fetch_public_article_text", side_effect=_fake_fetch):
+            enriched = blog_fetcher.enrich_blog_posts(posts, max_chars=12000)
+
+        self.assertFalse(enriched[0]["excerpt_only"])
+        self.assertGreater(len(enriched[0]["content"]), 1200)
+        self.assertTrue(enriched[1]["excerpt_only"])
+        self.assertTrue(enriched[1]["excerpt_reason"])
+
+        ctx = blog_fetcher.format_blog_context(
+            enriched,
+            {"mode": "central_feed", "window_days": 7, "blogs_polled": 14},
+            recent_headlines=[{"date": "2026-12-16", "title": "Old Headline"}],
+        )
+        self.assertIn("[Paywalled / Excerpt Only:", ctx)
+        self.assertIn("RECENT_HEADLINES_BEGIN", ctx)
+        self.assertIn("Old Headline", ctx)
+        self.assertIn("FlashProve cryptographic proof benchmarks", ctx)
+
+    def test_blog_state_is_read_only_until_record_blog_digest_and_prunes_archives(self) -> None:
+        from builder_brief.blog_fetcher import load_blog_state, record_blog_digest
+
+        fixed_now = datetime(2026, 12, 23, 10, 0, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state_dir = root / "state"
+            arch_dir = root / "digests" / "blog-weekly"
+            arch_dir.mkdir(parents=True)
+            stale_file = arch_dir / "2020-W01.md"
+            stale_file.write_text("# stale\n", encoding="utf-8")
+
+            # Read-only load on empty dir creates no state files
+            sent0, heads0 = load_blog_state(state_dir, tz_name="UTC", now=fixed_now)
+            self.assertEqual(sent0, set())
+            self.assertEqual(heads0, [])
+            self.assertFalse((state_dir / "blog_sent_urls.json").exists())
+
+            draft = (
+                "# Builder Blog Shortlist · 2026-12-23 (7d)\n\n"
+                "## Weekly Overview\n\n"
+                "| # | Blog | Post | Published | One-Line Focus |\n"
+                "| :--- | :--- | :--- | :--- | :--- |\n"
+                "| 1 | Boris Cherny | [We are entering the software singularity](https://borischerny.com/ai/2026/12/21/software-singularity.html) | 2026-12-21 | Singularity thesis |\n\n"
+                "## Article Briefs\n\n"
+                "### 1. [Boris Cherny: We are entering the software singularity](https://borischerny.com/ai/2026/12/21/software-singularity.html)\n\n"
+                "**30-Second Summary:** Concrete summary.\n"
+            )
+            summary = record_blog_digest(
+                draft,
+                state_dir,
+                tz_name="UTC",
+                archive_dir=arch_dir,
+                retention_days=7,
+                now=fixed_now,
+            )
+            self.assertGreaterEqual(summary["urls_recorded"], 1)
+            self.assertGreaterEqual(summary["headlines_recorded"], 1)
+            self.assertFalse(stale_file.exists())
+
+            # Immediately visible within 30d window
+            sent1, heads1 = load_blog_state(state_dir, tz_name="UTC", now=fixed_now + timedelta(days=10))
+            self.assertIn("https://borischerny.com/ai/2026/12/21/software-singularity.html", sent1)
+            self.assertEqual(len(heads1), 1)
+
+            # Headlines expire after 14d; URLs expire after 30d
+            sent2, heads2 = load_blog_state(state_dir, tz_name="UTC", now=fixed_now + timedelta(days=20))
+            self.assertIn("https://borischerny.com/ai/2026/12/21/software-singularity.html", sent2)
+            self.assertEqual(heads2, [])
+
+            sent3, _ = load_blog_state(state_dir, tz_name="UTC", now=fixed_now + timedelta(days=35))
+            self.assertEqual(sent3, set())
+
+    def test_fetch_blog_article_caches_falls_back_to_central_feed_and_prunes_cache(self) -> None:
+        from builder_brief import blog_fetcher, io_utils
+
+        fixed_now = datetime(2026, 12, 23, 10, 0, tzinfo=timezone.utc)
+        target_url = "https://www.anthropic.com/research/will-claude-discover-dark-matter"
+        feed_items = [
+            {
+                "blog_id": "anthropic_research",
+                "blog_name": "Anthropic Research",
+                "title": "Will Claude discover dark matter?",
+                "url": target_url,
+                "published_at": "2026-12-22T00:00:00+00:00",
+                "content": "Cal Axion LC dark matter search accelerated by Claude. " * 40,
+                "excerpt_only": False,
+                "excerpt_reason": "",
+            }
+        ]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_dir = Path(tmp) / "cache" / "blogs"
+            # Live fetch returns empty (simulating macOS TUN fake-IP SSRF block) -> central feed fallback succeeds!
+            with patch.object(blog_fetcher, "fetch_public_article_text", return_value=""):
+                res1 = blog_fetcher.fetch_blog_article(
+                    target_url,
+                    cache_dir=cache_dir,
+                    feed_items=feed_items,
+                    now=fixed_now,
+                )
+            self.assertEqual(res1["source"], "central_feed")
+            self.assertFalse(res1["cached"])
+            self.assertFalse(res1["excerpt_only"])
+            self.assertIn("Cal Axion LC", res1["content"])
+
+            # Second call hits disk cache cleanly without needing feed_items or live fetch
+            with patch.object(blog_fetcher, "fetch_public_article_text", side_effect=AssertionError("should use cache")):
+                res2 = blog_fetcher.fetch_blog_article(
+                    target_url,
+                    cache_dir=cache_dir,
+                    feed_items=[],
+                    now=fixed_now + timedelta(days=1),
+                )
+            self.assertTrue(res2["cached"])
+            self.assertIn("Cal Axion LC", res2["content"])
+
+            # Prune expired blog cache entries (>7d) safely
+            stale = cache_dir / "deadbeef01234567.json"
+            stale.write_text("{}", encoding="utf-8")
+            old_ts = (fixed_now - timedelta(days=10)).timestamp()
+            os.utime(stale, (old_ts, old_ts))
+            pruned = io_utils.prune_blog_cache(cache_dir, retention_days=7, now=fixed_now)
+            self.assertEqual(pruned, 1)
+            self.assertFalse(stale.exists())
+
+    def test_parse_feed_xml_rejects_doctype_and_entity_declarations(self) -> None:
+        from builder_brief import blog_fetcher
+
+        dtd_xml = """<?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE lolz [
+          <!ENTITY lol "lol">
+          <!ENTITY lol2 "&lol;&lol;">
+        ]>
+        <rss version="2.0"><channel><item><title>&lol2;</title><link>https://example.com/a</link></item></channel></rss>
+        """
+        with self.assertRaises(ValueError):
+            blog_fetcher.parse_feed_xml(dtd_xml)
+
+    def test_parse_feed_xml_handles_atom_xhtml_nested_elements(self) -> None:
+        from builder_brief import blog_fetcher
+
+        atom_xhtml = """<?xml version="1.0" encoding="utf-8"?>
+        <feed xmlns="http://www.w3.org/2005/Atom">
+          <title>XHTML Lab</title>
+          <entry>
+            <title type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml">Nested <em>XHTML</em> Title</div></title>
+            <link rel="alternate" href="https://example.com/xhtml-post" />
+            <published>2026-12-21T10:00:00Z</published>
+            <content type="xhtml">
+              <div xmlns="http://www.w3.org/1999/xhtml">
+                <p>First paragraph of a standards-compliant Atom XHTML essay.</p>
+                <p>Second paragraph with real engineering benchmarks.</p>
+              </div>
+            </content>
+          </entry>
+        </feed>
+        """
+        _meta, entries = blog_fetcher.parse_feed_xml(atom_xhtml)
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["title"], "Nested XHTML Title")
+        self.assertIn("First paragraph", entries[0]["rss_text"])
+        self.assertIn("Second paragraph", entries[0]["rss_text"])
+
+    def test_enrich_blog_posts_preserves_timed_out_post_instead_of_dropping(self) -> None:
+        from builder_brief import blog_fetcher
+
+        posts = [
+            {"blog_id": "a", "title": "Kept 1", "url": "https://example.com/1", "rss_text": "Short preview 1"},
+            {"blog_id": "b", "title": "Timed Out 2", "url": "https://example.com/2", "rss_text": "Short preview 2"},
+        ]
+        with patch(
+            "builder_brief.blog_fetcher.parallel_map",
+            return_value=[
+                {**posts[0], "content": "Full body " * 200, "content_chars": 2000, "excerpt_only": False, "excerpt_reason": ""},
+                None,
+            ],
+        ):
+            enriched = blog_fetcher.enrich_blog_posts(posts)
+
+        self.assertEqual(len(enriched), 2)
+        self.assertTrue(all(isinstance(item, dict) for item in enriched))
+        self.assertEqual(enriched[1]["url"], "https://example.com/2")
+        self.assertTrue(enriched[1]["excerpt_only"])
+        self.assertEqual(enriched[1]["content"], "Short preview 2")
+
+    def test_detect_excerpt_only_flags_trailing_paywall_beyond_2500_chars_and_avoids_broad_false_positive(self) -> None:
+        from builder_brief import blog_fetcher
+        long_substack_preview = ("Intro paragraph about LLM systems and kernels. " * 70) + (
+            "\n\nThis post is for paid subscribers only. Subscribe to continue reading."
+        )
+        self.assertGreater(len(long_substack_preview), 2500)
+        flagged, reason = blog_fetcher.detect_excerpt_only(long_substack_preview)
+        self.assertTrue(flagged)
+        self.assertIn("paid", reason.lower())
+
+        free_essay_with_reference = (
+            "Full open essay discussing compiler passes and benchmarks. " * 35
+            + "For background notes, continue reading on our GitHub wiki."
+        )
+        flagged_free, _ = blog_fetcher.detect_excerpt_only(free_essay_with_reference)
+        self.assertFalse(flagged_free)
+
+    def test_fetch_public_xml_rejects_oversized_feed_and_honors_charset(self) -> None:
+        from builder_brief import blog_fetcher
+
+        # 1) Oversized stream raises explicit RuntimeError instead of silently truncating XML
+        big_resp = MagicMock()
+        big_resp.status_code = 200
+        big_resp.headers = {"Content-Type": "application/xml; charset=utf-8"}
+        big_resp.iter_content.return_value = [b"<rss>" + b"x" * 600, b"y" * 600]
+        big_resp.close = MagicMock()
+        sess = MagicMock()
+        sess.get.return_value = big_resp
+        with patch("builder_brief.blog_fetcher.validate_public_url", return_value=(True, "")), patch(
+            "builder_brief.blog_fetcher.get_thread_session", return_value=sess
+        ):
+            with self.assertRaisesRegex(RuntimeError, "max size"):
+                blog_fetcher._fetch_public_xml("https://example.com/big.xml", max_bytes=1024)
+
+        # 2) Non-UTF-8 Latin-1 feed decoded via response charset cleanly
+        latin1_xml = '<?xml version="1.0" encoding="ISO-8859-1"?><rss><channel><title>Caf\xe9</title></channel></rss>'.encode(
+            "iso-8859-1"
+        )
+        l1_resp = MagicMock()
+        l1_resp.status_code = 200
+        l1_resp.headers = {"Content-Type": "application/xml; charset=iso-8859-1"}
+        l1_resp.encoding = "iso-8859-1"
+        l1_resp.iter_content.return_value = [latin1_xml]
+        l1_resp.close = MagicMock()
+        sess.get.return_value = l1_resp
+        with patch("builder_brief.blog_fetcher.validate_public_url", return_value=(True, "")), patch(
+            "builder_brief.blog_fetcher.get_thread_session", return_value=sess
+        ):
+            decoded, _final = blog_fetcher._fetch_public_xml("https://example.com/latin1.xml")
+        self.assertIn("Café", decoded)
+
+    def test_all_burst_fallback_sorts_deterministically_and_partial_cache_normalizes_keys(self) -> None:
+        from builder_brief import blog_fetcher
+
+        fixed_now = datetime(2026, 12, 23, 10, 0, tzinfo=timezone.utc)
+        same_ts = "2026-12-20T21:47:18+00:00"
+        burst_items = [
+            {"blog_id": "lc", "blog_name": "LC", "category": "lab", "title": f"Post {i}", "url": f"https://lc.example/{i}", "published_at": same_ts, "rss_text": "x" * length}
+            for i, length in enumerate((100, 3000, 500, 2500, 200, 1500))
+        ]
+        kept, _stats = blog_fetcher.filter_and_rank_blog_posts(
+            burst_items,
+            blogs_by_id={"lc": {"id": "lc", "name": "LC", "category": "lab"}},
+            window_days=7,
+            per_blog_cap=3,
+            now=fixed_now,
+        )
+        self.assertEqual({item["url"] for item in kept}, {"https://lc.example/1", "https://lc.example/3"})
+
+        # Partial cache JSON missing optional keys still returns a normalized complete dict
+        with tempfile.TemporaryDirectory() as tmp:
+            c_dir = Path(tmp)
+            target_url = "https://example.com/partial-cache"
+            cache_path = blog_fetcher._blog_cache_path(c_dir, target_url)
+            cache_path.write_text('{"content": "Cached body text here."}', encoding="utf-8")
+            doc = blog_fetcher.fetch_blog_article(target_url, cache_dir=c_dir, now=fixed_now)
+            for req_key in ("url", "title", "blog_name", "published_at", "content", "char_count", "excerpt_only", "excerpt_reason", "source"):
+                self.assertIn(req_key, doc)
+            self.assertTrue(doc["cached"])
+            self.assertFalse(hasattr(blog_fetcher, "_HTML_TITLE_RE"))
+
+
+if __name__ == "__main__":
+    unittest.main()

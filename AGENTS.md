@@ -11,7 +11,8 @@
 
 ## 2. Pipeline State, Concurrency & Security Gates
 
-- **Read-only `prepare-x` / post-draft `record-x`**: `brief prepare-x` MUST remain strictly read-only on `x_sent_urls.json` (7-day) and `x_recent_headlines.json` (5-day) in both `central_feed` and `byok` modes. Commit dedup state via `brief record-x` (or at the end of `brief auto x`) only after drafting and any `delivery.command` hook succeed.
+- **Read-only `prepare-x` & `prepare-blogs` / post-draft `record-*`**: `brief prepare-x` (`x_sent_urls.json` 7d / `x_recent_headlines.json` 5d) and `brief prepare-blogs` (`blog_sent_urls.json` 30d / `blog_recent_headlines.json` 14d) MUST remain strictly read-only in both `central_feed` and `byok` modes. Commit dedup state via `brief record-x` / `brief record-blogs` (or at the end of `brief auto`) only after drafting and any `delivery.command` hook succeed.
+- **Paywall honesty & Blog RSS hygiene (`blog_fetcher.py`)**: Parse RSS 2.0 / Atom 1.0 using stdlib `xml.etree.ElementTree` only (SSRF-validated redirects, `<= 4 MB`), guard CMS bulk-migration timestamp bursts (`>= 5` identical timestamps), dedup same-title Substack cross-posts keeping longest body, cap per blog (`per_blog_cap = 3`, preferring official `/blog/<slug>` on hubs like Hugging Face), and tag `< 1,200`-char or paywalled excerpts as `[Paywalled / Excerpt Only]` so drafters never extrapolate paywalled content.
 - **Atomic locked state writes**: Guard shared JSON state mutations through `atomic_json_write` / `atomic_json_update` (`fcntl.flock` / `msvcrt.locking` + `os.replace`) in `src/builder_brief/io_utils.py`.
 - **Zero creator analytics leak**: `feed_client.py` (`_strip_creator_analytics`) strips `views`, `likes`, `comments`, `score`, `rel_adj`, `eng_bonus`, `channel_weight`, `guest_mult`, `channel_baseline`, `mature_count`, `true_velocity`, and `samples` before Step-1 podcast drafting. Never expose creator vanity metrics in reader digests.
 - **SSRF-safe external blog fetching**: Route public article scraping through `fetch_public_article_text` (`io_utils.py`), validating both the initial host and every redirect hop against loopback, private, link-local, multicast, and reserved IPs with bounded response sizes.
@@ -28,7 +29,7 @@
 
 ## 4. Public Repo Hygiene & Pre-Push Verification Gate
 
-- **Starter roster marker sync**: Keep `config/starter-sources.json`, `README.md`, and `README.zh-CN.md` synchronized via `<!-- ROSTER:X:START/END -->` and `<!-- ROSTER:YT:START/END -->` (`brief sync-roster`). Ensure bundled assets under `config/`, `prompts/`, and `samples/` stay included in `setup.py` / `MANIFEST.in`.
+- **Starter roster marker sync**: Keep `config/starter-sources.json`, `README.md`, and `README.zh-CN.md` synchronized via `<!-- ROSTER:X:START/END -->`, `<!-- ROSTER:YT:START/END -->`, and `<!-- ROSTER:BLOG:START/END -->` (`brief sync-roster`). Ensure bundled assets under `config/`, `prompts/`, and `samples/` stay included in `setup.py` / `MANIFEST.in`.
 - **Never commit** `.env`, local caches/logs, real tokens, broken relative Markdown links, or absolute personal home directory paths.
 - **Run all offline checks before every push**:
   1. `PYTHONPATH=src python3 -m unittest discover -s tests -v` (100% offline, all tests passing)

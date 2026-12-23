@@ -134,10 +134,11 @@ _ARTICLE_ALLOWED_CT = ("text/html", "application/xhtml+xml", "text/plain")
 _MAX_REDIRECT_HOPS = 5
 
 DEFAULT_LOCAL_RETENTION_DAYS = 7
-_MANAGED_DIGEST_SUBDIRS = ("x", "podcast-weekly", "podcast-deep-nav")
+_MANAGED_DIGEST_SUBDIRS = ("x", "podcast-weekly", "podcast-deep-nav", "blog-weekly", "blog-deep-dive")
 _DIGEST_DATE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:-[A-Za-z0-9_-]+)?\.(?:md|txt)$")
 _DIGEST_WEEK_RE = re.compile(r"^(\d{4})-W(\d{2})(?:-[A-Za-z0-9_-]+)?\.(?:md|txt)$")
 _TRANSCRIPT_CACHE_RE = re.compile(r"^[A-Za-z0-9_-]{11}\.json$")
+_BLOG_CACHE_RE = re.compile(r"^[0-9a-f]{16}\.json$")
 
 
 def _get_thread_lock(path: Path) -> threading.Lock:
@@ -796,7 +797,7 @@ def fetch_public_article_text(
         text = _ARTICLE_WS_RE.sub(" ", raw).strip()
     else:
         text = _article_from_jsonld(raw)
-        if len(text) < min_chars:
+        if len(text) < max(min_chars, 1200):
             alt = _article_from_paragraphs(raw)
             if len(alt) > len(text):
                 text = alt
@@ -914,6 +915,41 @@ def prune_transcript_cache(
     return pruned
 
 
+def prune_blog_cache(
+    cache_dir: Path | str,
+    *,
+    retention_days: int = DEFAULT_LOCAL_RETENTION_DAYS,
+    now: datetime | None = None,
+) -> int:
+    """Delete expired cached blog article JSON copies (> retention_days)."""
+    if retention_days <= 0:
+        return 0
+    root = Path(cache_dir)
+    if not root.is_dir() or root.is_symlink():
+        return 0
+
+    now_utc = _normalize_now_dt(now, tz_name="UTC")
+    cutoff_ts = (now_utc - timedelta(days=int(retention_days))).timestamp()
+
+    pruned = 0
+    try:
+        entries = list(root.iterdir())
+    except OSError:
+        return 0
+    for entry in entries:
+        try:
+            if entry.is_symlink() or not entry.is_file():
+                continue
+            if not _BLOG_CACHE_RE.match(entry.name):
+                continue
+            if entry.stat().st_mtime < cutoff_ts:
+                entry.unlink()
+                pruned += 1
+        except OSError:
+            continue
+    return pruned
+
+
 def prune_user_local_artifacts(
     user_dir: Path | str,
     *,
@@ -922,9 +958,9 @@ def prune_user_local_artifacts(
     tz_name: str = "UTC",
     now: datetime | None = None,
 ) -> dict[str, int]:
-    """Sweep expired local digest archives and cached transcript copies (> retention_days)."""
+    """Sweep expired local digest archives, cached transcripts, and cached blog copies (> retention_days)."""
     if retention_days <= 0:
-        return {"digests_pruned": 0, "transcripts_pruned": 0}
+        return {"digests_pruned": 0, "transcripts_pruned": 0, "blogs_pruned": 0}
     u_dir = Path(user_dir).expanduser()
     digests_dirs: list[Path] = [u_dir / "digests"]
     seen: set[str] = {str((u_dir / "digests").resolve())}
@@ -947,7 +983,13 @@ def prune_user_local_artifacts(
         retention_days=retention_days,
         now=now,
     )
+    blogs_pruned = prune_blog_cache(
+        u_dir / "cache" / "blogs",
+        retention_days=retention_days,
+        now=now,
+    )
     return {
         "digests_pruned": digests_pruned,
         "transcripts_pruned": transcripts_pruned,
+        "blogs_pruned": blogs_pruned,
     }

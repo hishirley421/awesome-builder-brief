@@ -14,9 +14,9 @@ Apply these rules according to the configured target `language` (`en`, `zh`, or 
 - **`bilingual` (Paragraph-Interleaved English + Chinese):**
   - **Strictly paragraph-interleaved**: never output a complete English document followed by a complete Chinese document.
   - Render `# Title` and `## Section` headings cleanly (e.g., `# X Deep Debates · 2026-12-16` or `# X Deep Debates / X 深度讨论 · 2026-12-16`).
-  - For X topic items (`### N. [Title](URL)`), keep **one clickable topic heading** containing the bilingual title (`### 1. [English Headline / 中文标题](URL)`) so URLs are not duplicated and post-draft deduplication extracts a single clean headline.
+  - For X and Blog topic items (`### N. [Title](URL)`), keep **one clickable topic heading** containing the bilingual title (`### 1. [English Headline / 中文标题](URL)`) so URLs are not duplicated and post-draft deduplication extracts a single clean headline.
   - Under each heading or inside every bulleted section, emit the **English paragraph (or bullet) first, immediately followed by its idiomatic Chinese counterpart** before moving to the next paragraph or item.
-  - In podcast tables (`## Weekly Overview`), keep column names bilingual or concise English and pair the `One-Line Focus` cleanly (`English summary / 中文精炼概述`) without breaking Markdown table pipes.
+  - In podcast and blog overview tables (`## Weekly Overview`), keep column names bilingual or concise English and pair the `One-Line Focus` cleanly (`English summary / 中文精炼概述`) without breaking Markdown table pipes.
 
 ## 2. Invariants Across All Languages
 
