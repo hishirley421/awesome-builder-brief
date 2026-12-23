@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import re
@@ -15,7 +16,9 @@ from typing import Any, Mapping
 
 import requests
 
+from builder_brief.blog_fetcher import fetch_blog_article, record_blog_digest
 from builder_brief.config import (
+    CENTRAL_FEED_BASE,
     DEFAULT_LOCAL_DIR,
     DEFAULT_USER_DIR,
     apply_user_env,
@@ -24,7 +27,12 @@ from builder_brief.config import (
     prune_configured_local_artifacts,
     resolve_retention_days,
 )
-from builder_brief.feed_client import prepare_podcast_week_payload, prepare_x_payload
+from builder_brief.feed_client import (
+    _http_get_json,
+    prepare_blogs_payload,
+    prepare_podcast_week_payload,
+    prepare_x_payload,
+)
 from builder_brief.io_utils import (
     atomic_write_text,
     get_thread_session,
@@ -37,7 +45,7 @@ from builder_brief.x_fetcher import record_x_digest
 from builder_brief.youtube_transcript import build_chapter_buckets, fetch_transcript
 
 _DEFAULT_LOCAL_DIR = DEFAULT_LOCAL_DIR
-_SUPPORTED_KINDS = frozenset({"x", "podcast-week", "yt"})
+_SUPPORTED_KINDS = frozenset({"x", "podcast-week", "yt", "blog", "blog-deep"})
 _SUPPORTED_PROVIDERS = frozenset({"openai", "gemini", "anthropic"})
 
 _DEFAULT_BASE_URLS = {
@@ -174,6 +182,64 @@ def prepare_yt_payload(
     }
 
 
+def prepare_blog_deep_payload(
+    url: str,
+    *,
+    user_dir: Path | None = None,
+    repo_root: Path | None = None,
+    cfg: dict[str, Any] | None = None,
+    feed_base_url: str | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Fetch a single blog post (cache -> live SSRF HTML -> central feed fallback) for Step-2 Deep-Dive."""
+    u_dir = Path(user_dir) if user_dir is not None else DEFAULT_USER_DIR
+    eff_cfg = copy.deepcopy(cfg) if cfg is not None else load_config(u_dir)
+    language = str(eff_cfg.get("language") or "en")
+    retention_days = resolve_retention_days(eff_cfg)
+    prune_configured_local_artifacts(eff_cfg, user_dir=u_dir, now=now)
+
+    b_mode = str((eff_cfg.get("blog") or {}).get("mode") or "central_feed")
+
+    def _load_central_feed_items() -> list[dict[str, Any]]:
+        if not (b_mode == "central_feed" or feed_base_url):
+            return []
+        try:
+            base_url = (feed_base_url or CENTRAL_FEED_BASE).rstrip("/")
+            feed_doc = _http_get_json(f"{base_url}/feed-blogs.json", allow_404=True, timeout=12.0)
+            if isinstance(feed_doc, dict) and isinstance(feed_doc.get("items"), list):
+                return [i for i in feed_doc["items"] if isinstance(i, dict)]
+        except Exception:
+            return []
+        return []
+
+    article = fetch_blog_article(
+        url,
+        cache_dir=u_dir / "cache" / "blogs",
+        feed_items_loader=_load_central_feed_items,
+        cache_retention_days=retention_days,
+        prune_cache=False,
+        now=now,
+    )
+    prompts = load_prompts(["blog-deep-dive", "translate"], user_dir=u_dir, repo_root=repo_root)
+
+    return {
+        "kind": "blog-deep",
+        "url": article["url"],
+        "title": article["title"],
+        "blog_name": article["blog_name"],
+        "published_at": article["published_at"],
+        "content": article["content"],
+        "char_count": article["char_count"],
+        "excerpt_only": article["excerpt_only"],
+        "excerpt_reason": article["excerpt_reason"],
+        "source": article["source"],
+        "cached": article["cached"],
+        "language": language,
+        "prompts": prompts,
+        "config": eff_cfg,
+    }
+
+
 def _format_podcast_episodes_context(payload: dict[str, Any]) -> str:
     episodes = payload.get("episodes")
     if not isinstance(episodes, list) or not episodes:
@@ -266,6 +332,25 @@ def _format_yt_context(payload: dict[str, Any]) -> str:
     return "\n".join(lines).strip()
 
 
+def _format_blog_deep_context(payload: dict[str, Any]) -> str:
+    lines = [
+        "[Blog Deep-Dive Article Metadata]",
+        f"url: {payload.get('url', '')}",
+        f"title: {payload.get('title', '')}",
+        f"blog_name: {payload.get('blog_name', '')}",
+        f"published_at: {payload.get('published_at', '')}",
+        f"char_count: {payload.get('char_count', 0)}",
+        f"source: {payload.get('source', '')}",
+    ]
+    if payload.get("excerpt_only"):
+        reason = str(payload.get("excerpt_reason") or "Full article text not publicly accessible")
+        lines.append(f"[Paywalled / Excerpt Only: {reason}]")
+    lines.append("")
+    lines.append("[Grounded Article Text]")
+    lines.append(str(payload.get("content") or ""))
+    return "\n".join(lines).strip()
+
+
 def _build_prompts(
     kind: str,
     payload: dict[str, Any],
@@ -303,6 +388,14 @@ def _build_prompts(
         user_prompt = f"[Mode: x]\n\n{ctx}"
     elif eff_kind == "podcast-week":
         user_prompt = f"[Mode: podcast-week]\n\n{_format_podcast_episodes_context(payload)}"
+    elif eff_kind == "blog":
+        ctx = str(payload.get("context_text") or "").strip()
+        if not ctx:
+            fallback_obj = {"items": payload.get("items") or [], "stats": payload.get("stats") or {}}
+            ctx = json.dumps(fallback_obj, ensure_ascii=False, indent=2)
+        user_prompt = f"[Mode: blog]\n\n{ctx}"
+    elif eff_kind == "blog-deep":
+        user_prompt = f"[Mode: blog-deep]\n\n{_format_blog_deep_context(payload)}"
     else:
         user_prompt = f"[Mode: yt]\n\n{_format_yt_context(payload)}"
 
@@ -479,9 +572,9 @@ def _draft_via_rest(
             "Content-Type": "application/json",
         }
         try:
-            max_tokens = max(1, int(cfg_env.get("LLM_MAX_TOKENS") or 4096))
+            max_tokens = max(1, int(cfg_env.get("LLM_MAX_TOKENS") or 8192))
         except ValueError:
-            max_tokens = 4096
+            max_tokens = 8192
         body = {
             "model": model,
             "max_tokens": max_tokens,
@@ -545,6 +638,13 @@ def _resolve_digest_subpath(kind: str, target_id: str, tz_name: str) -> tuple[st
     if kind == "podcast-week":
         iso_year, iso_week, _ = now_dt.isocalendar()
         return "podcast-weekly", f"{iso_year}-W{iso_week:02d}.md"
+    if kind == "blog":
+        iso_year, iso_week, _ = now_dt.isocalendar()
+        return "blog-weekly", f"{iso_year}-W{iso_week:02d}.md"
+    if kind == "blog-deep":
+        safe_id = re.sub(r"[^A-Za-z0-9_-]", "", (target_id or "").strip())[:40]
+        fname = f"{date_str}-{safe_id}.md" if safe_id else f"{date_str}.md"
+        return "blog-deep-dive", fname
     safe_id = re.sub(r"[^A-Za-z0-9_-]", "", (target_id or "").strip())
     fname = f"{date_str}-{safe_id}.md" if safe_id else f"{date_str}.md"
     return "podcast-deep-nav", fname
@@ -689,6 +789,38 @@ def run_auto(
             _emit_error("Draft returned empty output for target 'podcast-week'", eff_env)
             return 1
         target_id = ""
+    elif target_norm == "blog":
+        try:
+            payload = prepare_blogs_payload(cfg, user_dir=u_dir, live=live, repo_root=repo_root)
+            draft_md = draft_from_payload("blog", payload, env=env)
+        except Exception as exc:
+            _emit_error(str(exc).strip() or repr(exc), eff_env)
+            return 1
+        if not draft_md.strip():
+            _emit_error("Draft returned empty output for target 'blog'", eff_env)
+            return 1
+        target_id = ""
+    elif target_norm == "blog-deep":
+        if not url or not str(url).strip():
+            _emit_error("--url is required when running auto blog-deep", eff_env)
+            return 2
+        try:
+            payload = prepare_blog_deep_payload(
+                str(url).strip(),
+                user_dir=u_dir,
+                repo_root=repo_root,
+                cfg=cfg,
+            )
+            draft_md = draft_from_payload("blog-deep", payload, env=env)
+        except Exception as exc:
+            _emit_error(str(exc).strip() or repr(exc), eff_env)
+            return 1
+        if not draft_md.strip():
+            _emit_error("Draft returned empty output for target 'blog-deep'", eff_env)
+            return 1
+        target_id = re.sub(r"[^A-Za-z0-9_-]+", "-", str(payload.get("title") or "").lower()).strip("-")[:32]
+        if not target_id:
+            target_id = hashlib.sha256(str(url).strip().encode("utf-8")).hexdigest()[:10]
     else:
         if not url or not str(url).strip():
             _emit_error("--url is required when running auto yt", eff_env)
@@ -740,6 +872,17 @@ def run_auto(
     if target_norm == "x":
         try:
             record_x_digest(
+                draft_md,
+                u_dir / "state",
+                tz_name=tz_name,
+                retention_days=resolve_retention_days(cfg),
+            )
+        except Exception as exc:
+            _emit_error(str(exc).strip() or repr(exc), eff_env)
+            return 1
+    elif target_norm == "blog":
+        try:
+            record_blog_digest(
                 draft_md,
                 u_dir / "state",
                 tz_name=tz_name,

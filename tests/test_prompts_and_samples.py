@@ -16,10 +16,13 @@ for _p in (str(SRC_DIR), str(SCRIPTS_DIR)):
 
 from builder_brief.config import load_prompts, load_starter_sources, resolve_bundled_text  # noqa: E402
 from builder_brief.roster_sync import (  # noqa: E402
+    BLOG_ROSTER_END,
+    BLOG_ROSTER_START,
     X_ROSTER_END,
     X_ROSTER_START,
     YT_ROSTER_END,
     YT_ROSTER_START,
+    render_blog_roster_markdown,
     render_x_roster_markdown,
     render_youtube_roster_markdown,
 )
@@ -28,6 +31,7 @@ from check_repo_hygiene import check_repo  # noqa: E402
 
 _FORBIDDEN_HTML_TAGS = ("<b>", "</b>", "<a href=", "<br>", "<br/>", "<i>", "<code>")
 _COMPANION_REPO_URL = "https://github.com/hishirley421/youtube-transcript-scraper-and-summary"
+_SOCRATIC_TUTOR_URL = "https://github.com/janestreet/agent_skills/tree/main/socratic-tutor"
 
 
 def _extract_marker_body(text: str, start_marker: str, end_marker: str) -> str:
@@ -42,14 +46,14 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
     def test_all_prompts_load_and_use_pure_markdown_without_feishu_html_whitelist(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             prompts = load_prompts(
-                ["x-digest", "podcast-weekly", "podcast-deep-nav", "translate"],
+                ["x-digest", "podcast-weekly", "podcast-deep-nav", "blog-weekly", "blog-deep-dive", "translate"],
                 user_dir=Path(tmp),
                 repo_root=REPO_ROOT,
             )
 
         self.assertEqual(
             set(prompts.keys()),
-            {"x-digest", "podcast-weekly", "podcast-deep-nav", "translate"},
+            {"x-digest", "podcast-weekly", "podcast-deep-nav", "blog-weekly", "blog-deep-dive", "translate"},
         )
         for name, content in prompts.items():
             self.assertTrue(content.strip(), f"Prompt {name!r} must not be empty")
@@ -81,6 +85,18 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
         self.assertIn(_COMPANION_REPO_URL, deep_prompt)
         self.assertIn("https://youtu.be/", deep_prompt)
 
+        blog_weekly_prompt = prompts["blog-weekly"]
+        self.assertIn("Weekly Overview", blog_weekly_prompt)
+        self.assertIn("Article Briefs", blog_weekly_prompt)
+        self.assertIn("paywall", blog_weekly_prompt.lower())
+        self.assertIn("2,500", blog_weekly_prompt)
+        self.assertIn("3,500", blog_weekly_prompt)
+        self.assertNotIn("Reply with any number", blog_weekly_prompt)
+
+        blog_deep_prompt = prompts["blog-deep-dive"]
+        self.assertIn("paywall", blog_deep_prompt.lower())
+        self.assertNotIn("Want to drill into", blog_deep_prompt)
+
         translate_prompt = prompts["translate"]
         for mode_tok in ("en", "zh", "bilingual"):
             self.assertIn(mode_tok, translate_prompt)
@@ -89,22 +105,49 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
         x_sample = resolve_bundled_text("samples", "sample-x-digest.md", repo_root=REPO_ROOT)
         weekly_sample = resolve_bundled_text("samples", "sample-podcast-weekly.md", repo_root=REPO_ROOT)
         deep_sample = resolve_bundled_text("samples", "sample-podcast-deep-nav.md", repo_root=REPO_ROOT)
+        blog_weekly_sample = resolve_bundled_text("samples", "sample-blog-weekly.md", repo_root=REPO_ROOT)
+        blog_deep_sample = resolve_bundled_text("samples", "sample-blog-deep-dive.md", repo_root=REPO_ROOT)
         x_sample_zh = resolve_bundled_text("samples", "sample-x-digest.zh-CN.md", repo_root=REPO_ROOT)
         weekly_sample_zh = resolve_bundled_text("samples", "sample-podcast-weekly.zh-CN.md", repo_root=REPO_ROOT)
         deep_sample_zh = resolve_bundled_text("samples", "sample-podcast-deep-nav.zh-CN.md", repo_root=REPO_ROOT)
+        blog_weekly_sample_zh = resolve_bundled_text("samples", "sample-blog-weekly.zh-CN.md", repo_root=REPO_ROOT)
+        blog_deep_sample_zh = resolve_bundled_text("samples", "sample-blog-deep-dive.zh-CN.md", repo_root=REPO_ROOT)
 
         for label, sample_text in (
             ("sample-x-digest.md", x_sample),
             ("sample-podcast-weekly.md", weekly_sample),
             ("sample-podcast-deep-nav.md", deep_sample),
+            ("sample-blog-weekly.md", blog_weekly_sample),
+            ("sample-blog-deep-dive.md", blog_deep_sample),
             ("sample-x-digest.zh-CN.md", x_sample_zh),
             ("sample-podcast-weekly.zh-CN.md", weekly_sample_zh),
             ("sample-podcast-deep-nav.zh-CN.md", deep_sample_zh),
+            ("sample-blog-weekly.zh-CN.md", blog_weekly_sample_zh),
+            ("sample-blog-deep-dive.zh-CN.md", blog_deep_sample_zh),
         ):
             self.assertTrue(sample_text.strip(), f"{label} must not be empty")
             lowered = sample_text.lower()
             for tag in _FORBIDDEN_HTML_TAGS:
                 self.assertNotIn(tag, lowered, f"{label} must not contain raw HTML {tag!r}")
+
+        # Verify blog Step 1 & Step 2 contracts (paywall honesty, clean archival doc without embedded chat CTA, generous ceiling)
+        self.assertIn("Paywalled / Excerpt Only", blog_weekly_sample)
+        self.assertNotIn("Reply with any number", blog_weekly_sample)
+        self.assertNotIn("/socratic-tutor", blog_weekly_sample)
+        self.assertLessEqual(len(re.findall(r"[A-Za-z0-9_'-]+", blog_weekly_sample)), 2500)
+        self.assertIn("付费墙", blog_weekly_sample_zh)
+        self.assertNotIn("回复任意编号", blog_weekly_sample_zh)
+        self.assertNotIn("/socratic-tutor", blog_weekly_sample_zh)
+        self.assertLessEqual(len(re.findall(r"[\u4e00-\u9fff]", blog_weekly_sample_zh)), 3500)
+
+        for label, deep_blog in (
+            ("sample-blog-deep-dive.md", blog_deep_sample),
+            ("sample-blog-deep-dive.zh-CN.md", blog_deep_sample_zh),
+        ):
+            self.assertIn("https://borischerny.com/ai/2026/12/21/software-singularity.html", deep_blog, label)
+            self.assertNotIn("/socratic-tutor", deep_blog, label)
+            self.assertNotIn("Want to drill into", deep_blog, label)
+            self.assertNotIn("想针对某个硬核概念", deep_blog, label)
 
         expected_vid = "Ghu6Od2nCuA"
         for deep_label, deep_text in (
@@ -134,6 +177,8 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
         self.assertEqual(list_id, "2122626655709729074")
         channels = list(starter["youtube_channels"])
         self.assertEqual(len(channels), 16)
+        blogs = list(starter["blogs"])
+        self.assertEqual(len(blogs), 14)
 
         roster_file = REPO_ROOT / "config" / "x-starter-roster.json"
         x_members = []
@@ -143,6 +188,7 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
                 x_members = loaded_roster["members"]
         expected_x_block = render_x_roster_markdown(x_members, list_id).strip()
         expected_yt_block = render_youtube_roster_markdown(channels).strip()
+        expected_blog_block = render_blog_roster_markdown(blogs).strip()
 
         en_readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
         zh_readme = (REPO_ROOT / "README.zh-CN.md").read_text(encoding="utf-8")
@@ -152,13 +198,38 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             self.assertIn(X_ROSTER_END, text, fname)
             self.assertIn(YT_ROSTER_START, text, fname)
             self.assertIn(YT_ROSTER_END, text, fname)
+            self.assertIn(BLOG_ROSTER_START, text, fname)
+            self.assertIn(BLOG_ROSTER_END, text, fname)
             self.assertIn(f"https://x.com/i/lists/{list_id}", text, fname)
             self.assertEqual(_extract_marker_body(text, X_ROSTER_START, X_ROSTER_END), expected_x_block, fname)
             self.assertEqual(_extract_marker_body(text, YT_ROSTER_START, YT_ROSTER_END), expected_yt_block, fname)
+            self.assertEqual(_extract_marker_body(text, BLOG_ROSTER_START, BLOG_ROSTER_END), expected_blog_block, fname)
             for ch in channels:
                 handle = str(ch["handle"]).lstrip("@")
                 self.assertIn(f"https://www.youtube.com/@{handle}", text, f"{fname} missing {handle}")
+            for blog in blogs:
+                self.assertIn(str(blog["feed_url"]), text, f"{fname} missing blog feed {blog['id']}")
             self.assertIn(_COMPANION_REPO_URL, text, fname)
+            self.assertIn(_SOCRATIC_TUTOR_URL, text, fname)
+            self.assertNotIn("```mermaid", text, f"{fname} must not contain broken mermaid block")
+            self.assertIn("<picture>", text, fname)
+            self.assertIn("prefers-color-scheme: dark", text, fname)
+            self.assertIn("prefers-color-scheme: light", text, fname)
+            self.assertIn("`/blog/<slug>`", text, f"{fname} must backtick /blog/<slug> so GFM does not strip <slug>")
+
+        for zh_svg_name in ("docs/assets/architecture-zh-light.svg", "docs/assets/architecture-zh-dark.svg"):
+            svg_txt = (REPO_ROOT / zh_svg_name).read_text(encoding="utf-8")
+            self.assertNotIn("投递后异步提交", svg_txt, zh_svg_name)
+            self.assertIn("投递后状态提交", svg_txt, zh_svg_name)
+            # Both core CLI sub-lines ('prepare · draft' and 'verify · record') stay uniform monospace
+            self.assertNotIn('PingFang SC\', \'Noto Sans SC\', \'Microsoft YaHei\', sans-serif" text-anchor="middle">prepare · draft', svg_txt, zh_svg_name)
+        for light_svg_name in ("docs/assets/architecture-light.svg", "docs/assets/architecture-zh-light.svg"):
+            svg_txt = (REPO_ROOT / light_svg_name).read_text(encoding="utf-8")
+            self.assertNotRegex(
+                svg_txt,
+                r'<text\b[^>]*fill="#64748b"',
+                f"{light_svg_name} text labels should meet WCAG AA >= 4.5:1 (#475569)",
+            )
 
         self.assertIn("README.zh-CN.md", en_readme)
         self.assertIn("README.md", zh_readme)
@@ -167,28 +238,40 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
                 "README.md",
                 en_readme,
                 (
+                    "docs/assets/architecture-light.svg",
+                    "docs/assets/architecture-dark.svg",
                     "docs/assets/sample-x-digest.webp",
                     "docs/assets/sample-podcast-weekly.webp",
                     "docs/assets/sample-podcast-deep-nav.webp",
+                    "docs/assets/sample-blog-weekly.webp",
+                    "docs/assets/sample-blog-deep-dive.webp",
                 ),
                 (
                     "samples/sample-x-digest.md",
                     "samples/sample-podcast-weekly.md",
                     "samples/sample-podcast-deep-nav.md",
+                    "samples/sample-blog-weekly.md",
+                    "samples/sample-blog-deep-dive.md",
                 ),
             ),
             (
                 "README.zh-CN.md",
                 zh_readme,
                 (
+                    "docs/assets/architecture-zh-light.svg",
+                    "docs/assets/architecture-zh-dark.svg",
                     "docs/assets/sample-x-digest-zh.webp",
                     "docs/assets/sample-podcast-weekly-zh.webp",
                     "docs/assets/sample-podcast-deep-nav-zh.webp",
+                    "docs/assets/sample-blog-weekly-zh.webp",
+                    "docs/assets/sample-blog-deep-dive-zh.webp",
                 ),
                 (
                     "samples/sample-x-digest.zh-CN.md",
                     "samples/sample-podcast-weekly.zh-CN.md",
                     "samples/sample-podcast-deep-nav.zh-CN.md",
+                    "samples/sample-blog-weekly.zh-CN.md",
+                    "samples/sample-blog-deep-dive.zh-CN.md",
                 ),
             ),
         ):

@@ -41,7 +41,7 @@ jobs:
           set -e
           if [ "$rc" -eq 0 ]; then
             git fetch --depth=1 origin feeds:refs/remotes/origin/feeds
-            for f in feed-x.json feed-x-weekly.json feed-podcast-state.json feed-podcasts-pool.json; do
+            for f in feed-x.json feed-x-weekly.json feed-podcast-state.json feed-podcasts-pool.json feed-blogs.json; do
               if git cat-file -e "refs/remotes/origin/feeds:${f}" 2>/dev/null; then
                 git show "refs/remotes/origin/feeds:${f}" > "_prev_feeds/${f}"
               fi
@@ -78,19 +78,29 @@ jobs:
               git config --add "$key" "$val"
             fi
           done < <(git -C "$PARENT_DIR" config --local --get-regexp '^http\..*\.extraheader$' || true)
-          git add feed-x.json feed-x-weekly.json feed-podcast-state.json feed-podcasts-pool.json
+          git add feed-x.json feed-x-weekly.json feed-podcast-state.json feed-podcasts-pool.json feed-blogs.json
           git commit -m "chore(feeds): update central feeds"
           git push --force origin HEAD:refs/heads/feeds
 
-      - name: Check X feed build status
+      - name: Check feed build status
         run: |
           python - <<'PY'
           import json, sys
           with open("_feed_build_summary.json", encoding="utf-8") as fh:
               summary = json.load(fh)
+          failed = False
           x_status = summary.get("x_status")
           if x_status != "ok":
               x_error = str(summary.get("x_error") or "unknown error").replace("\n", " ")
-              print(f"::error::X feed build failed ({x_status}: {x_error}); YouTube podcast pool was still published.")
+              print(f"::error::X feed build failed ({x_status}: {x_error}); YouTube podcast pool and blogs were still published.")
+              failed = True
+          blogs_status = summary.get("blogs_status")
+          blogs_error = str(summary.get("blogs_error") or "").replace("\n", " ")
+          if blogs_status == "partial":
+              print(f"::warning::Blog RSS feed build had partial failures ({blogs_error}); stale items were carried forward.")
+          elif blogs_status == "error":
+              print(f"::error::Blog RSS feed build failed completely ({blogs_error}); previous feed-blogs.json preserved.")
+              failed = True
+          if failed:
               sys.exit(1)
           PY

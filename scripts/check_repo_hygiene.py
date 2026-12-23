@@ -43,6 +43,8 @@ SKIP_DIRS = {
 }
 
 MD_LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
+HTML_MEDIA_TAG_RE = re.compile(r"<(?:img|source)\b[^>]*>", re.IGNORECASE)
+HTML_MEDIA_ATTR_RE = re.compile(r"""\b(?:src|srcset)\s*=\s*(?:"([^"]+)"|'([^']+)')""", re.IGNORECASE)
 INLINE_CODE_RE = re.compile(r"`[^`]*`")
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
 
@@ -141,37 +143,46 @@ def _strip_fences_and_inline_code(text: str) -> list[tuple[int, str]]:
 def _check_markdown_links(root: Path, md_path: Path, rel: str, text: str) -> list[str]:
     errors: list[str] = []
     root_resolved = root.resolve()
+
+    def _validate_target(lineno: int, raw_target: str) -> None:
+        raw_t = raw_target.strip()
+        if not raw_t:
+            return
+        if raw_t.startswith("<") and ">" in raw_t:
+            target = raw_t[1 : raw_t.index(">")].strip()
+        else:
+            target = raw_t.split()[0].strip()
+
+        lower = target.lower()
+        if (
+            not target
+            or target.startswith("#")
+            or lower.startswith(("http://", "https://", "mailto:", "tel:", "data:"))
+        ):
+            return
+
+        path_part = target.split("#", 1)[0].split("?", 1)[0]
+        if not path_part:
+            return
+
+        resolved = (md_path.parent / path_part).resolve()
+        try:
+            resolved.relative_to(root_resolved)
+        except ValueError:
+            errors.append(f"{rel}:{lineno}: relative link escapes repo root: '{target}'")
+            return
+
+        if not resolved.exists():
+            errors.append(f"{rel}:{lineno}: broken relative link: '{target}'")
+
     for lineno, line in _strip_fences_and_inline_code(text):
         for match in MD_LINK_RE.finditer(line):
-            raw_target = match.group(1).strip()
-            if not raw_target:
-                continue
-            if raw_target.startswith("<") and ">" in raw_target:
-                target = raw_target[1 : raw_target.index(">")].strip()
-            else:
-                target = raw_target.split()[0].strip()
-
-            lower = target.lower()
-            if (
-                not target
-                or target.startswith("#")
-                or lower.startswith(("http://", "https://", "mailto:", "tel:", "data:"))
-            ):
-                continue
-
-            path_part = target.split("#", 1)[0].split("?", 1)[0]
-            if not path_part:
-                continue
-
-            resolved = (md_path.parent / path_part).resolve()
-            try:
-                resolved.relative_to(root_resolved)
-            except ValueError:
-                errors.append(f"{rel}:{lineno}: relative link escapes repo root: '{target}'")
-                continue
-
-            if not resolved.exists():
-                errors.append(f"{rel}:{lineno}: broken relative link: '{target}'")
+            _validate_target(lineno, match.group(1))
+        for tag_match in HTML_MEDIA_TAG_RE.finditer(line):
+            for attr_match in HTML_MEDIA_ATTR_RE.finditer(tag_match.group(0)):
+                raw_attr = attr_match.group(1) if attr_match.group(1) is not None else attr_match.group(2)
+                for candidate in (raw_attr or "").split(","):
+                    _validate_target(lineno, candidate)
     return errors
 
 

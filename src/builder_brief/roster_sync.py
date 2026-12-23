@@ -26,6 +26,8 @@ X_ROSTER_START = "<!-- ROSTER:X:START -->"
 X_ROSTER_END = "<!-- ROSTER:X:END -->"
 YT_ROSTER_START = "<!-- ROSTER:YT:START -->"
 YT_ROSTER_END = "<!-- ROSTER:YT:END -->"
+BLOG_ROSTER_START = "<!-- ROSTER:BLOG:START -->"
+BLOG_ROSTER_END = "<!-- ROSTER:BLOG:END -->"
 
 _LIST_ID_RE = re.compile(r"/lists/(\d+)")
 _RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
@@ -290,6 +292,34 @@ def render_youtube_roster_markdown(channels: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+def _describe_blog_filter_rule(blog: dict[str, Any]) -> str:
+    explicit = str(blog.get("filter_rule") or "").strip()
+    if explicit:
+        return explicit
+    return "Full RSS/Atom text or SSRF-safe HTML fetch; cap `3`/blog"
+
+
+def render_blog_roster_markdown(blogs: list[dict[str, Any]]) -> str:
+    """Render clickable Markdown table for the starter RSS/Atom blogs."""
+    lines = [
+        "| # | Blog | Category | Feed | Filter Rule |",
+        "| :--- | :--- | :--- | :--- | :--- |",
+    ]
+    for idx, blog in enumerate(blogs or [], 1):
+        if not isinstance(blog, dict):
+            continue
+        feed_url = str(blog.get("feed_url") or "").strip()
+        if not feed_url:
+            continue
+        bid = str(blog.get("id") or f"blog_{idx}").strip()
+        name = _escape_md_label(str(blog.get("name") or bid).strip() or bid)
+        site_url = str(blog.get("site_url") or feed_url).strip()
+        cat = str(blog.get("category") or "builder").strip()
+        rule = _escape_md_label(_describe_blog_filter_rule(blog))
+        lines.append(f"| {idx} | [{name}]({site_url}) | `{cat}` | [RSS/Atom]({feed_url}) | {rule} |")
+    return "\n".join(lines)
+
+
 def _replace_marker_block(text: str, start_marker: str, end_marker: str, body: str) -> tuple[str, bool]:
     pattern = re.compile(rf"({re.escape(start_marker)})(.*?)({re.escape(end_marker)})", re.DOTALL)
     matched = False
@@ -336,10 +366,12 @@ def sync_readme_rosters(
         else _parse_list_id((starter.get("x") or {}).get("list_id") or DEFAULT_X_LIST_ID)
     )
     yt_channels = list(starter.get("youtube_channels") or [])
+    starter_blogs = list(starter.get("blogs") or [])
     resolved_members = _load_x_members_for_sync(root, x_members)
 
     x_block = render_x_roster_markdown(resolved_members, eff_list_id)
     yt_block = render_youtube_roster_markdown(yt_channels)
+    blog_block = render_blog_roster_markdown(starter_blogs)
 
     updated_paths: list[Path] = []
     for fname in ("README.md", "README.zh-CN.md"):
@@ -349,7 +381,8 @@ def sync_readme_rosters(
         original = target.read_text(encoding="utf-8")
         new_text, x_matched = _replace_marker_block(original, X_ROSTER_START, X_ROSTER_END, x_block)
         new_text, yt_matched = _replace_marker_block(new_text, YT_ROSTER_START, YT_ROSTER_END, yt_block)
-        if (x_matched or yt_matched) and new_text != original:
+        new_text, blog_matched = _replace_marker_block(new_text, BLOG_ROSTER_START, BLOG_ROSTER_END, blog_block)
+        if (x_matched or yt_matched or blog_matched) and new_text != original:
             atomic_write_text(target, new_text)
             updated_paths.append(target)
 

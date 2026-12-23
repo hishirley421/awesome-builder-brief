@@ -76,9 +76,41 @@ class RepoHygieneTests(unittest.TestCase):
         self.assertIsInstance(guest_watchlist, list)
         self.assertGreater(len(guest_watchlist), 0)
 
+        blogs = data.get("blogs")
+        self.assertIsInstance(blogs, list)
+        self.assertEqual(len(blogs), 14)
+        expected_blog_ids = {
+            "anthropic_research",
+            "huggingface",
+            "langchain",
+            "karpathy",
+            "borischerny",
+            "lilianweng",
+            "simonwillison",
+            "sebastianraschka",
+            "nathanlambert",
+            "chiphuyen",
+            "eugeneyan",
+            "hamelhusain",
+            "arminronacher",
+            "mitchellhashimoto",
+        }
+        self.assertEqual({b["id"] for b in blogs}, expected_blog_ids)
+        blogs_by_id = {b["id"]: b for b in blogs}
+        self.assertTrue(blogs_by_id["huggingface"].get("prefer_official_path"))
+        self.assertEqual(blogs_by_id["langchain"]["feed_url"], "https://www.langchain.com/blog/rss.xml")
+        self.assertEqual(blogs_by_id["borischerny"]["feed_url"], "https://borischerny.com/feed.xml")
+        for blog in blogs:
+            self.assertIn("name", blog)
+            self.assertIn("feed_url", blog)
+            self.assertIn("site_url", blog)
+            self.assertIn(blog["category"], ("lab", "builder"))
+
         schema_path = REPO_ROOT / "config" / "config-schema.json"
         schema = json.loads(schema_path.read_text(encoding="utf-8"))
         self.assertEqual(schema["properties"]["version"]["const"], 1)
+        self.assertIn("blog", schema["properties"])
+        self.assertNotIn("blog", schema["required"])
 
         import builder_brief
         import re
@@ -87,7 +119,7 @@ class RepoHygieneTests(unittest.TestCase):
         ver_match = re.search(r'^version\s*=\s*"([^"]+)"', pyproject_text, flags=re.MULTILINE)
         self.assertIsNotNone(ver_match)
         self.assertEqual(builder_brief.__version__, ver_match.group(1))
-        self.assertEqual(builder_brief.__version__, "1.0.0")
+        self.assertEqual(builder_brief.__version__, "1.1.0")
 
     def test_hygiene_flags_broken_link_secret_home_path_and_llm_sdk(self) -> None:
         from check_repo_hygiene import check_repo
@@ -100,7 +132,10 @@ class RepoHygieneTests(unittest.TestCase):
             (root / "README.md").write_text(
                 "# Demo\n\nSee [missing](docs/does-not-exist.md), ![missing-img](docs/assets/missing.webp), and `"
                 + "/Users/"
-                + "alice/foo`.\n",
+                + "alice/foo`.\n\n"
+                '<picture><source media="(prefers-color-scheme: dark)" srcset="./docs/assets/missing-dark.svg">'
+                '<img alt="arch" src="https://example.com/ok.png" srcset="./docs/assets/missing-srcset.webp 2x"></picture>\n'
+                '<img alt="arch2" src="./docs/assets/missing-light.svg">\n',
                 encoding="utf-8",
             )
             (root / "docs" / "keys.txt").write_text(
@@ -114,9 +149,12 @@ class RepoHygieneTests(unittest.TestCase):
 
             errors = check_repo(root)
             joined = "\n".join(errors)
-            self.assertGreaterEqual(len(errors), 5, msg=joined)
+            self.assertGreaterEqual(len(errors), 8, msg=joined)
             self.assertTrue(any("does-not-exist.md" in e for e in errors), msg=joined)
             self.assertTrue(any("missing.webp" in e for e in errors), msg=joined)
+            self.assertTrue(any("missing-dark.svg" in e for e in errors), msg=joined)
+            self.assertTrue(any("missing-srcset.webp" in e for e in errors), msg=joined)
+            self.assertTrue(any("missing-light.svg" in e for e in errors), msg=joined)
             self.assertTrue(any("secret" in e.lower() or "sk-" in e.lower() for e in errors), msg=joined)
             self.assertTrue(any(("/Users/" + "alice") in e or "home path" in e.lower() for e in errors), msg=joined)
             self.assertTrue(any("openai" in e for e in errors), msg=joined)
@@ -190,10 +228,16 @@ class RepoHygieneTests(unittest.TestCase):
             self.assertIn("builder_brief/config/starter-sources.json", names)
             self.assertIn("builder_brief/config/config-schema.json", names)
             self.assertIn("builder_brief/prompts/x-digest.md", names)
+            self.assertIn("builder_brief/prompts/blog-weekly.md", names)
+            self.assertIn("builder_brief/prompts/blog-deep-dive.md", names)
             self.assertIn("builder_brief/samples/sample-x-digest.md", names)
             self.assertIn("builder_brief/samples/sample-x-digest.zh-CN.md", names)
             self.assertIn("builder_brief/samples/sample-podcast-weekly.zh-CN.md", names)
             self.assertIn("builder_brief/samples/sample-podcast-deep-nav.zh-CN.md", names)
+            self.assertIn("builder_brief/samples/sample-blog-weekly.md", names)
+            self.assertIn("builder_brief/samples/sample-blog-weekly.zh-CN.md", names)
+            self.assertIn("builder_brief/samples/sample-blog-deep-dive.md", names)
+            self.assertIn("builder_brief/samples/sample-blog-deep-dive.zh-CN.md", names)
 
 
 if __name__ == "__main__":

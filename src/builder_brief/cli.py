@@ -10,12 +10,14 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from builder_brief.blog_fetcher import fetch_blog_feed, record_blog_digest
 from builder_brief.config import (
     CENTRAL_FEED_BASE,
     DEFAULT_USER_DIR,
     DEFAULT_X_LIST_ID,
     SETTABLE_CONFIG_KEYS,
     _default_repo_root,
+    add_custom_blog,
     add_custom_youtube_channel,
     apply_user_env,
     load_config,
@@ -23,6 +25,7 @@ from builder_brief.config import (
     load_starter_sources,
     resolve_bundled_text,
     resolve_retention_days,
+    set_blog_muted,
     set_channel_muted,
     set_config_value,
 )
@@ -30,6 +33,7 @@ from builder_brief.drafter import (
     _collect_env_secrets,
     _DEFAULT_LOCAL_DIR,
     draft_from_payload,
+    prepare_blog_deep_payload,
     prepare_yt_payload,
     redact_with_secrets,
     run_auto,
@@ -37,6 +41,7 @@ from builder_brief.drafter import (
 from builder_brief.feed_client import (
     _merge_channel_lists,
     build_central_feeds,
+    prepare_blogs_payload,
     prepare_podcast_week_payload,
     prepare_x_payload,
 )
@@ -59,6 +64,8 @@ _DEMO_SAMPLES = {
     "x": "sample-x-digest.md",
     "podcast-week": "sample-podcast-weekly.md",
     "yt": "sample-podcast-deep-nav.md",
+    "blog": "sample-blog-weekly.md",
+    "blog-deep": "sample-blog-deep-dive.md",
 }
 
 _DOCTOR_DISPLAY_KEYS = (
@@ -386,6 +393,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     language = str(cfg.get("language") or "en")
     x_mode = str((cfg.get("x") or {}).get("mode") or "central_feed")
     p_mode = str((cfg.get("podcast") or {}).get("mode") or "central_feed")
+    b_mode = str((cfg.get("blog") or {}).get("mode") or "central_feed")
     d_mode = str((cfg.get("delivery") or {}).get("mode") or "in_chat")
     retention_days = resolve_retention_days(cfg)
     retention_label = f"{retention_days}d" if retention_days > 0 else "off"
@@ -396,7 +404,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         f"Config: {cfg_status}",
         f"Timezone: {tz_name} ({resolved_tz})",
         f"Language: {language}",
-        f"Modes: x={x_mode} podcast={p_mode} delivery={d_mode}",
+        f"Modes: x={x_mode} podcast={p_mode} blog={b_mode} delivery={d_mode}",
         f"Local Retention: {retention_label} (auto-prune digests & transcript cache)",
         "Optional Keys:",
     ]
@@ -422,6 +430,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         sess = get_thread_session()
         checks = (
             ("central_feed", f"{CENTRAL_FEED_BASE}/feed-x.json"),
+            ("central_blogs", f"{CENTRAL_FEED_BASE}/feed-blogs.json"),
             ("youtube", "https://www.youtube.com/"),
         )
         for label, check_url in checks:
@@ -516,8 +525,99 @@ def _cmd_mute_channel(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_prepare_blogs(args: argparse.Namespace) -> int:
+    u_dir = _resolve_user_dir(args.user_dir)
+    apply_user_env(u_dir)
+    cfg = load_config(u_dir)
+    payload = prepare_blogs_payload(
+        cfg,
+        user_dir=u_dir,
+        live=bool(args.live),
+        days_override=args.days,
+        repo_root=_resolve_repo_root(args.repo_root),
+    )
+    _write_json_output(payload, args.out)
+    return 0
+
+
+def _cmd_record_blogs(args: argparse.Namespace) -> int:
+    u_dir = _resolve_user_dir(args.user_dir)
+    cfg = load_config(u_dir)
+    draft_text = _read_text_input(args.draft_file)
+    tz_name = str(cfg.get("timezone") or "UTC")
+
+    archive_dir: Path | None = None
+    if args.archive:
+        local_dir_raw = str((cfg.get("delivery") or {}).get("local_dir") or "").strip()
+        if not local_dir_raw or (local_dir_raw == _DEFAULT_LOCAL_DIR and args.user_dir):
+            archive_dir = u_dir / "digests" / "blog-weekly"
+        else:
+            archive_dir = Path(local_dir_raw).expanduser() / "blog-weekly"
+
+    summary = record_blog_digest(
+        draft_text,
+        u_dir / "state",
+        tz_name=tz_name,
+        archive_dir=archive_dir,
+        retention_days=resolve_retention_days(cfg),
+    )
+    _write_json_output(summary, None)
+    return 0
+
+
+def _cmd_fetch_blog(args: argparse.Namespace) -> int:
+    u_dir = _resolve_user_dir(args.user_dir)
+    apply_user_env(u_dir)
+    payload = prepare_blog_deep_payload(
+        args.url,
+        user_dir=u_dir,
+        repo_root=_resolve_repo_root(args.repo_root),
+    )
+    _write_json_output(payload, args.out)
+    return 0
+
+
+def _cmd_add_blog(args: argparse.Namespace) -> int:
+    u_dir = _resolve_user_dir(args.user_dir)
+    apply_user_env(u_dir)
+    name = (args.name or "").strip()
+    site_url = (args.site_url or "").strip()
+    if args.probe:
+        meta, _entries = fetch_blog_feed({"id": args.id or "probe", "feed_url": args.feed_url, "category": args.category})
+        if not name and meta.get("title"):
+            name = meta["title"]
+        if not site_url and meta.get("site_url"):
+            site_url = meta["site_url"]
+    _cfg, entry, saved_path = add_custom_blog(
+        args.feed_url,
+        name=name,
+        site_url=site_url,
+        category=args.category,
+        blog_id=args.id or "",
+        prefer_official_path=bool(args.prefer_official_path),
+        user_dir=u_dir,
+    )
+    _write_json_output({"added": entry, "path": str(saved_path)}, None)
+    return 0
+
+
+def _cmd_mute_blog(args: argparse.Namespace) -> int:
+    u_dir = _resolve_user_dir(args.user_dir)
+    muted = not bool(args.unmute)
+    _cfg, bid, saved_path = set_blog_muted(args.blog_id, muted=muted, user_dir=u_dir)
+    _write_json_output(
+        {
+            "blog_id": bid,
+            "muted": muted,
+            "path": str(saved_path),
+        },
+        None,
+    )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
-    """Construct the thin deterministic `brief` CLI parser with all 16 subcommands."""
+    """Construct the thin deterministic `brief` CLI parser with all 21 subcommands."""
     parser = argparse.ArgumentParser(
         prog="brief",
         description="Awesome Builder Brief deterministic pipeline CLI",
@@ -578,7 +678,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # 7. draft
     p_dr = sub.add_parser("draft", help="Headless zero-SDK draft via AGENT_CMD or pure-requests REST")
-    p_dr.add_argument("--kind", required=True, choices=("x", "podcast-week", "yt"), help="Payload kind")
+    p_dr.add_argument("--kind", required=True, choices=("x", "podcast-week", "yt", "blog", "blog-deep"), help="Payload kind")
     p_dr.add_argument("--input", required=True, help="Path to prepared JSON payload (or '-' for stdin)")
     p_dr.add_argument("--out", default=None, help="Write Markdown draft atomically to FILE")
     p_dr.add_argument("--user-dir", default=None, help="Override user directory for .env lookup")
@@ -586,8 +686,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     # 8. auto
     p_au = sub.add_parser("auto", help="Headless end-to-end cron entrypoint")
-    p_au.add_argument("target", choices=("x", "podcast-week", "yt"), help="Pipeline target")
-    p_au.add_argument("--url", default=None, help="YouTube URL or ID (required when target is 'yt')")
+    p_au.add_argument("target", choices=("x", "podcast-week", "yt", "blog", "blog-deep"), help="Pipeline target")
+    p_au.add_argument("--url", default=None, help="Target URL (required when target is 'yt' or 'blog-deep')")
     p_au.add_argument("--live", action="store_true", help="Force live BYOK fetch")
     p_au.add_argument("--user-dir", default=None, help="Override user state directory")
     p_au.add_argument("--repo-root", default=None, help="Override repository root for bundled prompts/sources")
@@ -621,7 +721,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # 12. demo
     p_dm = sub.add_parser("demo", help="Print bundled offline sample Markdown brief")
-    p_dm.add_argument("mode", nargs="?", default="x", choices=("x", "podcast-week", "yt"), help="Sample mode")
+    p_dm.add_argument("mode", nargs="?", default="x", choices=("x", "podcast-week", "yt", "blog", "blog-deep"), help="Sample mode")
     p_dm.add_argument("--repo-root", default=None, help="Override repository root for samples")
     p_dm.set_defaults(handler=_cmd_demo)
 
@@ -665,6 +765,49 @@ def build_parser() -> argparse.ArgumentParser:
     p_mc.add_argument("--unmute", action="store_true", help="Remove handle from disabled_starter_handles")
     p_mc.add_argument("--user-dir", default=None, help="Override user state directory")
     p_mc.set_defaults(handler=_cmd_mute_channel)
+
+    # 17. prepare-blogs
+    p_pb = sub.add_parser("prepare-blogs", help="Prepare Blog RSS shortlist payload (central feed or live RSS)")
+    p_pb.add_argument("--live", action="store_true", help="Force live zero-key local RSS/Atom fetch")
+    p_pb.add_argument("--days", type=int, choices=(1, 3, 7, 14), default=None, help="Override blog window days")
+    p_pb.add_argument("--out", default=None, help="Write JSON payload atomically to FILE")
+    p_pb.add_argument("--user-dir", default=None, help="Override user state directory")
+    p_pb.add_argument("--repo-root", default=None, help="Override repository root for bundled prompts/sources")
+    p_pb.set_defaults(handler=_cmd_prepare_blogs)
+
+    # 18. record-blogs
+    p_rb = sub.add_parser("record-blogs", help="Record published blog URLs (30d) and headlines (14d) post-draft")
+    p_rb.add_argument("draft_file", help="Path to drafted Blog Markdown file (or '-' for stdin)")
+    p_rb.add_argument("--archive", action="store_true", help="Also archive Markdown digest locally")
+    p_rb.add_argument("--user-dir", default=None, help="Override user state directory")
+    p_rb.set_defaults(handler=_cmd_record_blogs)
+
+    # 19. fetch-blog
+    p_fbl = sub.add_parser("fetch-blog", help="Fetch single blog article full text for Step-2 Deep-Dive")
+    p_fbl.add_argument("url", help="Public blog article URL")
+    p_fbl.add_argument("--out", default=None, help="Write JSON payload atomically to FILE")
+    p_fbl.add_argument("--user-dir", default=None, help="Override user state directory")
+    p_fbl.add_argument("--repo-root", default=None, help="Override repository root for bundled prompts")
+    p_fbl.set_defaults(handler=_cmd_fetch_blog)
+
+    # 20. add-blog
+    p_ab = sub.add_parser("add-blog", help="Add a custom RSS/Atom blog feed to config.json (offline-first)")
+    p_ab.add_argument("feed_url", help="RSS 2.0 or Atom 1.0 feed URL")
+    p_ab.add_argument("--name", default="", help="Display name (defaults to feed domain or probed title)")
+    p_ab.add_argument("--site-url", default="", help="Homepage URL (defaults to feed origin or probed link)")
+    p_ab.add_argument("--category", choices=("builder", "lab"), default="builder", help="Blog category")
+    p_ab.add_argument("--id", default="", help="Optional custom slug ID")
+    p_ab.add_argument("--prefer-official-path", action="store_true", help="Prefer 2-segment /blog/<slug> paths when capping")
+    p_ab.add_argument("--probe", action="store_true", help="Live-fetch feed XML to validate and auto-fill title/site")
+    p_ab.add_argument("--user-dir", default=None, help="Override user state directory")
+    p_ab.set_defaults(handler=_cmd_add_blog)
+
+    # 21. mute-blog
+    p_mb = sub.add_parser("mute-blog", help="Mute (or --unmute) a blog ID in config.json")
+    p_mb.add_argument("blog_id", help="Blog ID slug (e.g. huggingface)")
+    p_mb.add_argument("--unmute", action="store_true", help="Remove blog ID from disabled_starter_ids")
+    p_mb.add_argument("--user-dir", default=None, help="Override user state directory")
+    p_mb.set_defaults(handler=_cmd_mute_blog)
 
     return parser
 

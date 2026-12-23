@@ -14,6 +14,15 @@ from typing import Any
 
 import requests
 
+from builder_brief.blog_fetcher import (
+    BLOG_CONTENT_MAX_CHARS,
+    BLOG_POOL_PER_SOURCE_CAP,
+    DEFAULT_BLOG_PER_SOURCE_CAP,
+    filter_and_rank_blog_posts,
+    format_blog_context,
+    load_blog_state,
+    poll_blogs_live,
+)
 from builder_brief.config import (
     CENTRAL_FEED_BASE,
     DEFAULT_USER_DIR,
@@ -64,6 +73,7 @@ _ORIG_RESOLVE_CHANNEL_HANDLE = resolve_channel_handle
 WEEKLY_X_WINDOW_DAYS = 7
 WEEKLY_X_MAX_ITEMS = 30
 PODCAST_POOL_WINDOW_DAYS = 14
+BLOG_POOL_WINDOW_DAYS = 14
 
 _X_STATUS_ID_RE = re.compile(r"/status/(\d+)")
 _LIST_ID_RE = re.compile(r"/lists/(\d+)")
@@ -643,6 +653,94 @@ def build_central_feeds(
     feed_podcasts_pool_path = out_path / "feed-podcasts-pool.json"
     atomic_json_write(feed_podcasts_pool_path, pool_doc)
 
+    # 3. Blog RSS 14-day pre-enriched pool (isolated from X & YouTube; carries forward failed blogs)
+    starter_blogs = [copy.deepcopy(b) for b in (starter.get("blogs") or []) if isinstance(b, dict)]
+    prev_blogs_doc = _load_previous_feed_json(
+        "feed-blogs.json",
+        prev_feeds_dir=prev_feeds_dir,
+        prev_feeds_base_url=prev_feeds_base_url,
+    )
+    blogs_status = "skipped"
+    blogs_error = ""
+    blogs_failed: list[str] = []
+    blog_items_out: list[dict[str, Any]] = []
+    blog_stats_out: dict[str, Any] = {}
+
+    if starter_blogs:
+        try:
+            fresh_blogs, poll_b_stats = poll_blogs_live(
+                starter_blogs,
+                window_days=BLOG_POOL_WINDOW_DAYS,
+                per_blog_cap=BLOG_POOL_PER_SOURCE_CAP,
+                enrich=True,
+                max_chars=BLOG_CONTENT_MAX_CHARS,
+                now=now_utc,
+            )
+            blogs_succeeded = int(poll_b_stats.get("blogs_succeeded") or 0)
+            blogs_failed = list(poll_b_stats.get("failed_blogs") or [])
+            blog_stats_out = dict(poll_b_stats)
+
+            if blogs_succeeded == 0:
+                blogs_status = "error"
+                blogs_error = "All starter blog RSS feeds failed"
+                if isinstance(prev_blogs_doc, dict) and isinstance(prev_blogs_doc.get("items"), list):
+                    blog_items_out = copy.deepcopy(prev_blogs_doc["items"])
+                else:
+                    blog_items_out = []
+            else:
+                failed_set = {bid.lower() for bid in blogs_failed}
+                combined_raw = list(fresh_blogs)
+                carried_forward = 0
+                if failed_set and isinstance(prev_blogs_doc, dict):
+                    cutoff_blogs = now_utc - timedelta(days=BLOG_POOL_WINDOW_DAYS)
+                    for prev_item in prev_blogs_doc.get("items") or []:
+                        if not isinstance(prev_item, dict):
+                            continue
+                        p_bid = str(prev_item.get("blog_id") or "").strip().lower()
+                        if p_bid not in failed_set:
+                            continue
+                        pub_dt = _parse_datetime(prev_item.get("published_at"))
+                        if pub_dt is not None and pub_dt >= cutoff_blogs:
+                            combined_raw.append(copy.deepcopy(prev_item))
+                            carried_forward += 1
+                blogs_by_id = {str(b.get("id") or "").strip().lower(): b for b in starter_blogs}
+                blog_items_out, merge_stats = filter_and_rank_blog_posts(
+                    combined_raw,
+                    blogs_by_id=blogs_by_id,
+                    window_days=BLOG_POOL_WINDOW_DAYS,
+                    per_blog_cap=BLOG_POOL_PER_SOURCE_CAP,
+                    now=now_utc,
+                )
+                blog_stats_out["carried_forward"] = carried_forward
+                blog_stats_out["retained"] = merge_stats["retained"]
+                if blogs_failed:
+                    blogs_status = "partial"
+                    blogs_error = f"{len(blogs_failed)} blog feed(s) failed: {', '.join(blogs_failed)}"
+                else:
+                    blogs_status = "ok"
+        except Exception as exc:
+            blogs_status = "error"
+            blogs_error = redact_secrets(str(exc).strip() or repr(exc))
+            print(f"[WARN] Blog feed build failed: {blogs_error}", file=sys.stderr)
+            if isinstance(prev_blogs_doc, dict) and isinstance(prev_blogs_doc.get("items"), list):
+                blog_items_out = copy.deepcopy(prev_blogs_doc["items"])
+
+    feed_blogs_doc = {
+        "generated_at": now_iso,
+        "window_days": BLOG_POOL_WINDOW_DAYS,
+        "blogs": starter_blogs,
+        "items": blog_items_out,
+        "stats": {
+            **blog_stats_out,
+            "status": blogs_status,
+            "error": blogs_error,
+            "failed_blogs": blogs_failed,
+            "total_items": len(blog_items_out),
+        },
+    }
+    feed_blogs_path = out_path / "feed-blogs.json"
+    atomic_json_write(feed_blogs_path, feed_blogs_doc)
+
     return {
         "generated_at": now_iso,
         "out_dir": str(out_path),
@@ -651,11 +749,16 @@ def build_central_feeds(
             "feed_x_weekly": str(feed_x_weekly_path),
             "feed_podcast_state": str(feed_podcast_state_path),
             "feed_podcasts_pool": str(feed_podcasts_pool_path),
+            "feed_blogs": str(feed_blogs_path),
         },
         "x_provider": resolved_x_provider,
         "x_status": x_status,
         "x_error": x_error,
         "youtube_status": "ok",
+        "blogs_status": blogs_status,
+        "blogs_error": blogs_error,
+        "blogs_failed": blogs_failed,
+        "blog_posts_count": len(blog_items_out),
         "x_daily_count": len(x_rows),
         "x_weekly_count": len(weekly_doc["items"]),
         "podcast_state_count": len(state_videos),
@@ -1052,6 +1155,185 @@ def prepare_podcast_week_payload(
         "language": language,
         "episodes": episodes,
         "stats": stats,
+        "prompts": prompts,
+        "config": eff_cfg,
+    }
+
+
+def _merge_blog_lists(
+    starter_blogs: list[dict[str, Any]],
+    custom_blogs: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    merged: list[dict[str, Any]] = []
+    by_id: dict[str, int] = {}
+    for raw in starter_blogs:
+        if not isinstance(raw, dict):
+            continue
+        item = copy.deepcopy(raw)
+        bid = str(item.get("id") or "").strip().lower()
+        if bid:
+            by_id[bid] = len(merged)
+        merged.append(item)
+    for raw in custom_blogs:
+        if not isinstance(raw, dict):
+            continue
+        item = copy.deepcopy(raw)
+        bid = str(item.get("id") or "").strip().lower()
+        if bid and bid in by_id:
+            merged[by_id[bid]] = item
+        else:
+            if bid:
+                by_id[bid] = len(merged)
+            merged.append(item)
+    return merged
+
+
+def _resolve_blog_window_days(
+    raw_b_cfg: dict[str, Any] | None,
+    eff_b_cfg: dict[str, Any],
+    days_override: int | None,
+) -> int:
+    if days_override is not None:
+        return max(1, int(days_override))
+    if isinstance(raw_b_cfg, dict) and raw_b_cfg.get("window_days") is not None:
+        return max(1, int(raw_b_cfg["window_days"]))
+    freq = str(eff_b_cfg.get("frequency") or "weekly").strip().lower()
+    if freq == "daily":
+        return 1
+    if freq == "every_3_days":
+        return 3
+    if freq == "weekly":
+        return 7
+    return max(1, int(eff_b_cfg.get("window_days") or 7))
+
+
+def prepare_blogs_payload(
+    cfg: dict[str, Any] | None = None,
+    *,
+    user_dir: Path | None = None,
+    live: bool = False,
+    days_override: int | None = None,
+    repo_root: Path | None = None,
+    feed_base_url: str | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Prepare Blog RSS Step-1 shortlist payload (strictly read-only on sent state)."""
+    u_dir = Path(user_dir) if user_dir is not None else DEFAULT_USER_DIR
+    base_cfg = cfg if cfg is not None else load_config(u_dir)
+    eff_cfg = _deep_merge_dicts(default_config(), base_cfg)
+    b_cfg = eff_cfg["blog"]
+
+    tz_name = str(eff_cfg.get("timezone") or "UTC")
+    language = str(eff_cfg.get("language") or "en")
+    prune_configured_local_artifacts(eff_cfg, user_dir=u_dir, now=now)
+
+    raw_b_cfg = base_cfg.get("blog") if isinstance(base_cfg, dict) else None
+    window_days = _resolve_blog_window_days(raw_b_cfg, b_cfg, days_override)
+    per_blog_cap = max(1, int(b_cfg.get("per_blog_cap") or DEFAULT_BLOG_PER_SOURCE_CAP))
+    disabled_ids = {
+        str(bid).strip().lower()
+        for bid in (b_cfg.get("disabled_starter_ids") or [])
+        if str(bid).strip()
+    }
+    custom_blogs = [copy.deepcopy(b) for b in (b_cfg.get("custom_blogs") or []) if isinstance(b, dict)]
+
+    starter = _load_starter_sources_with_fallback(repo_root=repo_root)
+    starter_blogs = [copy.deepcopy(b) for b in (starter.get("blogs") or []) if isinstance(b, dict)]
+    all_blogs = _merge_blog_lists(starter_blogs, custom_blogs)
+    active_blogs = [
+        b for b in all_blogs if str(b.get("id") or "").strip().lower() not in disabled_ids
+    ]
+    blogs_by_id = {str(b.get("id") or "").strip().lower(): b for b in active_blogs}
+
+    now_utc = _normalize_utc_now(now)
+    sent_urls, recent_headlines = load_blog_state(u_dir / "state", tz_name=tz_name, now=now_utc)
+
+    use_live = bool(live or str(b_cfg.get("mode") or "") == "byok")
+    mode = "byok" if use_live else "central_feed"
+
+    if use_live:
+        items, stats = poll_blogs_live(
+            active_blogs,
+            window_days=window_days,
+            per_blog_cap=per_blog_cap,
+            sent_urls=sent_urls,
+            enrich=True,
+            max_chars=BLOG_CONTENT_MAX_CHARS,
+            now=now_utc,
+        )
+        stats["mode"] = mode
+    else:
+        base_url = (feed_base_url or CENTRAL_FEED_BASE).rstrip("/")
+        feed_doc = _http_get_json(f"{base_url}/feed-blogs.json", allow_404=False)
+        assert feed_doc is not None
+        active_custom = [
+            b for b in custom_blogs if str(b.get("id") or "").strip().lower() not in disabled_ids
+        ]
+        override_ids = {
+            str(b.get("id") or "").strip().lower()
+            for b in active_custom
+            if str(b.get("id") or "").strip()
+        }
+        excluded_central_ids = disabled_ids | override_ids
+        raw_central = [
+            copy.deepcopy(item)
+            for item in (feed_doc.get("items") or [])
+            if isinstance(item, dict) and str(item.get("blog_id") or "").strip().lower() not in excluded_central_ids
+        ]
+
+        custom_items: list[dict[str, Any]] = []
+        custom_stats: dict[str, Any] = {}
+        if active_custom:
+            custom_items, custom_stats = poll_blogs_live(
+                active_custom,
+                window_days=window_days,
+                per_blog_cap=per_blog_cap,
+                sent_urls=sent_urls,
+                enrich=True,
+                max_chars=BLOG_CONTENT_MAX_CHARS,
+                now=now_utc,
+            )
+
+        items, filter_stats = filter_and_rank_blog_posts(
+            raw_central + custom_items,
+            blogs_by_id=blogs_by_id,
+            window_days=window_days,
+            per_blog_cap=per_blog_cap,
+            sent_urls=sent_urls,
+            now=now_utc,
+        )
+        feed_stats = dict(feed_doc.get("stats") or {})
+        stats = {
+            **feed_stats,
+            **filter_stats,
+            "mode": mode,
+            "window_days": window_days,
+            "per_blog_cap": per_blog_cap,
+            "blogs_polled": len(active_blogs),
+            "custom_blogs_polled": len(active_custom),
+            "fetched_at": feed_doc.get("generated_at") or now_utc.isoformat(),
+        }
+        if custom_stats.get("failed_blogs"):
+            stats["custom_failed_blogs"] = custom_stats["failed_blogs"]
+
+    context_text = format_blog_context(items, stats, recent_headlines=recent_headlines)
+    prompts = load_prompts(["blog-weekly", "translate"], user_dir=u_dir, repo_root=repo_root)
+    date_str = (
+        now_utc.astimezone(resolve_tz(tz_name)).strftime("%Y-%m-%d")
+        if now is not None
+        else tz_today(tz_name)
+    )
+
+    return {
+        "kind": "blog",
+        "mode": mode,
+        "window_days": window_days,
+        "date": date_str,
+        "language": language,
+        "items": items,
+        "stats": stats,
+        "recent_headlines": recent_headlines,
+        "context_text": context_text,
         "prompts": prompts,
         "config": eff_cfg,
     }

@@ -256,11 +256,11 @@ class WorkflowsAndSkillTests(unittest.TestCase):
         self.assertLessEqual(len(desc), 500)
         self.assertNotIn("I ", desc)
         self.assertNotIn("we ", desc.lower())
-        for workflow_leak in ("prepare-x", "record-x", "verify-yt", "fetch-yt", "5-step"):
+        for workflow_leak in ("prepare-x", "record-x", "verify-yt", "fetch-yt", "prepare-blogs", "record-blogs", "fetch-blog", "5-step"):
             self.assertNotIn(workflow_leak, desc.lower(), f"description must stay trigger-only: {desc!r}")
 
         valid_map = _subparser_choices_and_flags()
-        self.assertEqual(len(valid_map), 16)
+        self.assertEqual(len(valid_map), 21)
 
         # Every `brief <subcmd>` reference anywhere in SKILL.md must be a real CLI subcommand
         cmd_matches = re.findall(r"(?<![A-Za-z0-9_/-])brief\s+([a-z][a-z0-9-]*)", body)
@@ -298,6 +298,11 @@ class WorkflowsAndSkillTests(unittest.TestCase):
             "brief config",
             "brief add-channel",
             "brief mute-channel",
+            "brief prepare-blogs",
+            "brief record-blogs",
+            "brief fetch-blog",
+            "brief add-blog",
+            "brief mute-blog",
         ):
             self.assertIn(required_cmd, body, f"SKILL.md missing mandatory command {required_cmd!r}")
 
@@ -430,8 +435,10 @@ class WorkflowsAndSkillTests(unittest.TestCase):
         self.assertIn('exit "$rc"', feed_runs)
         self.assertIn("git init -b feeds", feed_runs)
         self.assertIn("git push --force origin HEAD:refs/heads/feeds", feed_runs)
-        self.assertIn("Check X feed build status", "\n".join(str(s.get("name") or "") for s in feed_steps))
+        self.assertIn("Check feed build status", "\n".join(str(s.get("name") or "") for s in feed_steps))
         self.assertIn("x_status", feed_runs)
+        self.assertIn("feed-blogs.json", feed_runs)
+        self.assertIn("blogs_status", feed_runs)
         self.assertNotIn("refs/heads/main", feed_runs)
 
         hygiene_errors = check_repo(
