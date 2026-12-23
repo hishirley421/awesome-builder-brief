@@ -17,7 +17,6 @@ SOCIALDATA_BASE = "https://api.socialdata.tools"
 X_API_V2_BASE = "https://api.x.com/2"
 TWITTERAPI_IO_BASE = "https://api.twitterapi.io"
 
-SUPPORTED_X_PROVIDERS = frozenset({"socialdata", "x_api_v2", "twitterapi_io"})
 _PROVIDER_ENV_KEYS = (
     ("socialdata", "SOCIALDATA_API_KEY"),
     ("x_api_v2", "X_BEARER_TOKEN"),

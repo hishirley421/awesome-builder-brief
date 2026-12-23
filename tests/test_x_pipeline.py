@@ -309,7 +309,10 @@ class XPipelineTests(unittest.TestCase):
             self.assertEqual(len(rows), 1)
             return rows, stats
 
-        # 12,000 chars kept completely intact under default 30,000 cap
+        # Default cap is 50,000; 12,000 chars kept completely intact under explicit 30,000 test cap
+        from builder_brief.x_fetcher import DEFAULT_ARTICLE_MAX_CHARS
+
+        self.assertEqual(DEFAULT_ARTICLE_MAX_CHARS, 50000)
         rows_12k, stats_12k = _run_case(body_12k, article_max_chars=30000)
         r12 = rows_12k[0]
         self.assertTrue(r12["has_article"])

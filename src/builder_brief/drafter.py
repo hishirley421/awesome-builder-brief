@@ -558,10 +558,9 @@ def _resolve_local_archive_root(
     mode = str(delivery_cfg.get("mode") or "in_chat").strip().lower()
     local_dir_raw = delivery_cfg.get("local_dir")
     local_dir_str = str(local_dir_raw).strip() if isinstance(local_dir_raw, str) else ""
-    explicit_save = bool(delivery_cfg.get("save_local") or delivery_cfg.get("archive"))
     has_custom_dir = bool(local_dir_str and local_dir_str != _DEFAULT_LOCAL_DIR)
 
-    if mode != "local_file" and not explicit_save and not has_custom_dir:
+    if mode != "local_file" and not has_custom_dir:
         return None
 
     if not local_dir_str or (local_dir_str == _DEFAULT_LOCAL_DIR and user_dir is not None):

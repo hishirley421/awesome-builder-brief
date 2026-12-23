@@ -81,8 +81,13 @@ class RepoHygieneTests(unittest.TestCase):
         self.assertEqual(schema["properties"]["version"]["const"], 1)
 
         import builder_brief
+        import re
 
-        self.assertEqual(builder_brief.__version__, "0.1.0")
+        pyproject_text = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        ver_match = re.search(r'^version\s*=\s*"([^"]+)"', pyproject_text, flags=re.MULTILINE)
+        self.assertIsNotNone(ver_match)
+        self.assertEqual(builder_brief.__version__, ver_match.group(1))
+        self.assertEqual(builder_brief.__version__, "1.0.0")
 
     def test_hygiene_flags_broken_link_secret_home_path_and_llm_sdk(self) -> None:
         from check_repo_hygiene import check_repo
@@ -93,7 +98,9 @@ class RepoHygieneTests(unittest.TestCase):
             (root / "src" / "builder_brief").mkdir(parents=True, exist_ok=True)
 
             (root / "README.md").write_text(
-                "# Demo\n\nSee [missing](docs/does-not-exist.md) and `" + "/Users/" + "alice/foo`.\n",
+                "# Demo\n\nSee [missing](docs/does-not-exist.md), ![missing-img](docs/assets/missing.webp), and `"
+                + "/Users/"
+                + "alice/foo`.\n",
                 encoding="utf-8",
             )
             (root / "docs" / "keys.txt").write_text(
@@ -107,8 +114,9 @@ class RepoHygieneTests(unittest.TestCase):
 
             errors = check_repo(root)
             joined = "\n".join(errors)
-            self.assertGreaterEqual(len(errors), 4, msg=joined)
+            self.assertGreaterEqual(len(errors), 5, msg=joined)
             self.assertTrue(any("does-not-exist.md" in e for e in errors), msg=joined)
+            self.assertTrue(any("missing.webp" in e for e in errors), msg=joined)
             self.assertTrue(any("secret" in e.lower() or "sk-" in e.lower() for e in errors), msg=joined)
             self.assertTrue(any(("/Users/" + "alice") in e or "home path" in e.lower() for e in errors), msg=joined)
             self.assertTrue(any("openai" in e for e in errors), msg=joined)
@@ -147,17 +155,25 @@ class RepoHygieneTests(unittest.TestCase):
             self.assertIn(str(bundled_starter), outputs)
             self.assertFalse((REPO_ROOT / "src" / "builder_brief" / "config").exists())
 
-            # Verify full wheel build bundles config/, prompts/, and samples/ when present
+            # Verify full wheel build bundles real config/, prompts/, and bilingual samples/
             pkg_copy = tmp_path / "repo_copy"
             shutil.copytree(
                 REPO_ROOT,
                 pkg_copy,
-                ignore=shutil.ignore_patterns(".git", ".superpowers", "__pycache__", ".venv", "*.egg-info", "build", "dist"),
+                ignore=shutil.ignore_patterns(
+                    ".git",
+                    ".superpowers",
+                    ".ruff_cache",
+                    ".pytest_cache",
+                    "_feeds_out",
+                    "_prev_feeds",
+                    "__pycache__",
+                    ".venv",
+                    "*.egg-info",
+                    "build",
+                    "dist",
+                ),
             )
-            (pkg_copy / "prompts").mkdir(exist_ok=True)
-            (pkg_copy / "prompts" / "x-digest.md").write_text("# X Digest\n", encoding="utf-8")
-            (pkg_copy / "samples").mkdir(exist_ok=True)
-            (pkg_copy / "samples" / "sample-x-digest.md").write_text("# Sample X Digest\n", encoding="utf-8")
 
             wheel_dir = tmp_path / "dist"
             wheel_dir.mkdir()
@@ -175,6 +191,9 @@ class RepoHygieneTests(unittest.TestCase):
             self.assertIn("builder_brief/config/config-schema.json", names)
             self.assertIn("builder_brief/prompts/x-digest.md", names)
             self.assertIn("builder_brief/samples/sample-x-digest.md", names)
+            self.assertIn("builder_brief/samples/sample-x-digest.zh-CN.md", names)
+            self.assertIn("builder_brief/samples/sample-podcast-weekly.zh-CN.md", names)
+            self.assertIn("builder_brief/samples/sample-podcast-deep-nav.zh-CN.md", names)
 
 
 if __name__ == "__main__":

@@ -75,7 +75,7 @@ Run this onboarding whenever `~/.awesome-builder-brief/config.json` is missing o
    ```
    *(Add `--live` for live BYOK fetch or `--window daily|weekly` to override config.)*
 2. Read the resolved `prompts["x-digest"]` and `prompts["translate"]` inside `/tmp/x_payload.json` (which already prioritize `~/.awesome-builder-brief/prompts/` over [`prompts/x-digest.md`](./prompts/x-digest.md) and [`prompts/translate.md`](./prompts/translate.md)).
-3. Draft **pure standard Markdown** (zero HTML tags such as `<b>`, `<a href>`, or `<br>`; skip repeats from `RECENT_SELF_HEADLINES`; never invent replies when `[Top Community Replies]` is absent) and save to `/tmp/x_digest.md`.
+3. Draft **pure standard Markdown** (zero HTML tags such as `<b>`, `<a href>`, or `<br>`; skip repeats from `RECENT_HEADLINES_BEGIN` / `recent_headlines`; never invent replies when `[Top Community Replies]` is absent) and save to `/tmp/x_digest.md`.
 4. Deliver `/tmp/x_digest.md` to the user's chosen delivery surface.
 5. **MANDATORY POST-DELIVERY COMMIT — run ONLY after delivery succeeds:**
    ```bash

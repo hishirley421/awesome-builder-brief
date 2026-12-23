@@ -42,7 +42,7 @@ SKIP_DIRS = {
     "node_modules",
 }
 
-MD_LINK_RE = re.compile(r"(?<!!)\[[^\]]+\]\(([^)]+)\)")
+MD_LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
 INLINE_CODE_RE = re.compile(r"`[^`]*`")
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
 
@@ -75,7 +75,7 @@ def _discover_files(root: Path) -> list[Path]:
     return discovered
 
 
-def _check_python_imports(py_path: Path, rel: str, text: str) -> list[str]:
+def _check_python_imports(rel: str, text: str) -> list[str]:
     errors: list[str] = []
     try:
         tree = ast.parse(text, filename=rel)
@@ -206,7 +206,7 @@ def check_repo(root: Path, files: list[str] | None = None) -> list[str]:
             continue
 
         if path.suffix == ".py" and (rel.startswith("src/") or rel.startswith("scripts/")):
-            errors.extend(_check_python_imports(path, rel, text))
+            errors.extend(_check_python_imports(rel, text))
 
         errors.extend(_check_secrets_and_paths(rel, text))
 

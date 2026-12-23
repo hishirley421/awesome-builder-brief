@@ -1,5 +1,5 @@
 name: Recommend a Builder Source
-description: Suggest a frontier AI builder on X, a technical YouTube podcast channel, or an engineering blog RSS feed for the starter roster.
+description: Suggest a frontier AI builder on X or a technical YouTube podcast channel for the starter roster (or propose a future blog RSS feed).
 title: "[Source] "
 labels: ["source-suggestion"]
 body:
@@ -14,7 +14,7 @@ body:
       options:
         - X Builder Account
         - YouTube Podcast / Technical Talk Channel
-        - Engineering Blog RSS / Atom Feed
+        - Engineering Blog RSS / Atom Feed (future roadmap)
     validations:
       required: true
   - type: input

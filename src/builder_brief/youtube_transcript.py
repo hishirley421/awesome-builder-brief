@@ -387,8 +387,6 @@ def _fetch_transcript_list(api_cls: Any, video_id: str) -> Any:
         return api_cls.list_transcripts(video_id)
     if has_v1:
         return api_cls().list(video_id)
-    if has_v06:
-        return api_cls.list_transcripts(video_id)
     raise TranscriptError("youtube_transcript_api does not expose list() or list_transcripts()")
 
 

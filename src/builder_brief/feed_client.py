@@ -48,8 +48,6 @@ from builder_brief.podcast_funnel import (
     run_stage2_funnel,
     save_podcast_state,
 )
-
-_ORIG_RESOLVE_CHANNEL_HANDLE = resolve_channel_handle
 from builder_brief.x_fetcher import (
     DEFAULT_ARTICLE_MAX_CHARS,
     DEFAULT_EXT_BLOG_MAX_CHARS,
@@ -60,6 +58,8 @@ from builder_brief.x_fetcher import (
     load_x_state,
 )
 from builder_brief.x_providers import redact_secret_values, resolve_x_credentials
+
+_ORIG_RESOLVE_CHANNEL_HANDLE = resolve_channel_handle
 
 WEEKLY_X_WINDOW_DAYS = 7
 WEEKLY_X_MAX_ITEMS = 30
@@ -964,15 +964,12 @@ def prepare_podcast_week_payload(
         state_videos = dict(state.get("videos") or {}) if isinstance(state.get("videos"), dict) else {}
         cutoff = now_utc - timedelta(days=days)
         recent_videos: list[dict[str, Any]] = []
-        older_videos: list[dict[str, Any]] = []
         for rec in state_videos.values():
             if not isinstance(rec, dict):
                 continue
             pub_dt = _parse_datetime(rec.get("published_at"))
             if pub_dt is not None and pub_dt >= cutoff:
                 recent_videos.append(copy.deepcopy(rec))
-            else:
-                older_videos.append(copy.deepcopy(rec))
 
         resolved_yt_key = _resolve_env_value("YOUTUBE_DATA_API_KEY", user_dir=u_dir, explicit=youtube_api_key)
         enriched_recent = enrich_videos_metadata(recent_videos, api_key=resolved_yt_key)
