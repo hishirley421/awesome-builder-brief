@@ -92,6 +92,7 @@ When running on `crontab`, `launchd`, or CI without an interactive agent session
 - **Editorial Prompts (user-overridable in `~/.awesome-builder-brief/prompts/`)**:
   [`x-digest.md`](../prompts/x-digest.md) · [`podcast-weekly.md`](../prompts/podcast-weekly.md) · [`podcast-deep-nav.md`](../prompts/podcast-deep-nav.md) · [`translate.md`](../prompts/translate.md)
 - **Offline Samples**:
-  [`sample-x-digest.md`](../samples/sample-x-digest.md) · [`sample-podcast-weekly.md`](../samples/sample-podcast-weekly.md) · [`sample-podcast-deep-nav.md`](../samples/sample-podcast-deep-nav.md)
+  - English: [`sample-x-digest.md`](../samples/sample-x-digest.md) · [`sample-podcast-weekly.md`](../samples/sample-podcast-weekly.md) · [`sample-podcast-deep-nav.md`](../samples/sample-podcast-deep-nav.md)
+  - 简体中文: [`sample-x-digest.zh-CN.md`](../samples/sample-x-digest.zh-CN.md) · [`sample-podcast-weekly.zh-CN.md`](../samples/sample-podcast-weekly.zh-CN.md) · [`sample-podcast-deep-nav.zh-CN.md`](../samples/sample-podcast-deep-nav.zh-CN.md)
 - **Config & Agent Specs**:
   [`SKILL.md`](../SKILL.md) · [`starter-sources.json`](../config/starter-sources.json) · [`config-schema.json`](../config/config-schema.json) · [`.env.example`](../.env.example) · [`CLAUDE.md`](../CLAUDE.md) · [`AGENTS.md`](../AGENTS.md)

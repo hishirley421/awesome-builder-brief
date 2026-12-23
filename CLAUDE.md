@@ -2,7 +2,7 @@
 
 Use the two primary specifications in this repository based on your task:
 
-- **User workflows, onboarding, triggers & delivery setup:** Read `` `SKILL.md` `` at the repository root (when running digests, customizing X Lists or YouTube channels, switching `en` / `zh` / `bilingual`, or configuring delivery).
+- **User workflows, onboarding, triggers & delivery setup:** Read [SKILL.md](./SKILL.md) at the repository root (when running digests, customizing X Lists or YouTube channels, switching `en` / `zh` / `bilingual`, or configuring delivery).
 - **Repository architecture, code invariants & verification gates:** Read [AGENTS.md](./AGENTS.md) before modifying Python modules, editorial prompts, configs, or tests.
 
 ## Quick Runtime Notes

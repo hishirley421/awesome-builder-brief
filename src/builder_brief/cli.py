@@ -61,16 +61,6 @@ _DEMO_SAMPLES = {
     "yt": "sample-podcast-deep-nav.md",
 }
 
-_DOCTOR_SECRET_KEYS = (
-    "SOCIALDATA_API_KEY",
-    "X_BEARER_TOKEN",
-    "TWITTERAPI_IO_KEY",
-    "YOUTUBE_DATA_API_KEY",
-    "YOUTUBE_TRANSCRIPT_API_KEY",
-    "LLM_API_KEY",
-    "HTTPS_PROXY",
-)
-
 _DOCTOR_DISPLAY_KEYS = (
     "SOCIALDATA_API_KEY",
     "X_BEARER_TOKEN",
@@ -375,11 +365,6 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         {
             *_collect_env_secrets(parsed_env),
             *_collect_env_secrets(os.environ),
-            *[
-                v.strip()
-                for k, v in eff_env.items()
-                if k in _DOCTOR_SECRET_KEYS and v.strip()
-            ],
         }
     )
 
@@ -460,6 +445,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
                     except Exception:
                         pass
 
+    # Scrub explicit secret values only; generic regex redaction would mask "KEY: set" status lines.
     report = "\n".join(lines)
     for secret in secret_values:
         clean = (secret or "").strip()
@@ -643,7 +629,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_dc = sub.add_parser("doctor", help="Inspect Python, config, timezone, and optional key readiness")
     p_dc.add_argument("--online", action="store_true", help="Check central feed and YouTube connectivity")
     p_dc.add_argument("--user-dir", default=None, help="Override user state directory")
-    p_dc.add_argument("--repo-root", default=None, help="Unused optional root alignment")
     p_dc.set_defaults(handler=_cmd_doctor)
 
     # 14. config

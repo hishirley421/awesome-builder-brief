@@ -6,7 +6,7 @@
 
 - **Python >= 3.9 cross-platform**: Every Python module uses `from __future__ import annotations`; avoid Python 3.10+ syntax (no parenthesized `with (...)` blocks or `X | Y` runtime `isinstance` unions). Support macOS, Linux, and Windows (`PYTHONUTF8=1`, UTF-8 subprocess decoding).
 - **Minimal runtime dependencies**: Runtime depends strictly on `requests`, `youtube-transcript-api`, and the Python standard library. Do not add Node.js, `yt-dlp`, or heavy CLI/ORM frameworks.
-- **Zero LLM SDK lock-in**: Never import `openai`, `anthropic`, `google.genai`, `google.generativeai`, or `litellm` in `src/` or `scripts/` (enforced via AST in `scripts/check_repo_hygiene.py`). Editorial rules live solely in `prompts/*.md` and `` `SKILL.md` ``. Headless drafting (`src/builder_brief/drafter.py`) runs only via `AGENT_CMD` subprocess or pure-`requests` REST.
+- **Zero LLM SDK lock-in**: Never import `openai`, `anthropic`, `google.genai`, `google.generativeai`, or `litellm` in `src/` or `scripts/` (enforced via AST in `scripts/check_repo_hygiene.py`). Editorial rules live solely in `prompts/*.md` and `SKILL.md`. Headless drafting (`src/builder_brief/drafter.py`) runs only via `AGENT_CMD` subprocess or pure-`requests` REST.
 - **Pure standard Markdown IR & zero delivery bloat**: Prompts, samples, and outputs use pure standard Markdown only (never Feishu `<b>` / `<a href=>` / `<br>` HTML tags). Never hardcode Slack, Discord, Telegram, Feishu, Notion, Email, or TUI adapters into core; headless delivery uses `delivery.local_dir` and/or user-configured `delivery.command` (`shell=False`).
 
 ## 2. Pipeline State, Concurrency & Security Gates

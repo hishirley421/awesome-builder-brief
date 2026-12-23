@@ -8,7 +8,11 @@ build/
 .env.*
 !.env.example
 .superpowers/
+.ruff_cache/
+.pytest_cache/
 _feeds_out/
+_prev_feeds/
+_feed_build_summary.json
 .DS_Store
 *.db
 *.sqlite*
