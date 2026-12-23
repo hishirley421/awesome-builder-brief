@@ -97,7 +97,7 @@ Run this onboarding whenever `~/.awesome-builder-brief/config.json` is missing o
    - If the user tracks custom BYOK YouTube channels and wants daily view-velocity curves, offer an optional daily `0`-token `brief poll-podcasts` cron; do not install it without explicit approval.
 2. Follow the resolved `prompts["podcast-weekly"]` and `prompts["translate"]` from `/tmp/podcast_payload.json` (defaults in [`prompts/podcast-weekly.md`](./prompts/podcast-weekly.md)):
    - **Never print or fetch creator analytics** (`views`, `likes`, `comments`, `score`, `channel_baseline`, `true_velocity`).
-   - Include every qualifying survivor, stay strictly within `<= 5` summary sentences and adaptive bullet density (`3–5` for `< 60 min`, `6–8+` for `>= 60 min`), handle `[Transcript Unavailable: ...]` honestly without guessing spoken content, and close with the invitation to reply `#N` or paste any YouTube URL.
+   - Include every qualifying survivor, stay strictly within `<= 5` summary sentences and adaptive bullet density (`3–5` for `< 60 min`, `6–8+` for `>= 60 min`), handle `[Transcript Unavailable: ...]` honestly without guessing spoken content, and keep the Markdown document clean and archival without embedded chat reply prompts.
 3. Deliver to the user's configured surface.
 
 ### Step 2: On-Demand Verified Deep-Nav Article
@@ -128,7 +128,7 @@ Triggered when the user replies `#N` from Step 1 (map `#N` to its YouTube URL) o
    *(Add `--live` for zero-key direct local RSS/Atom polling or `--days 1|3|7|14` to override config.)*
 2. Follow resolved `prompts["blog-weekly"]` and `prompts["translate"]` inside `/tmp/blog_payload.json` (defaults in [`prompts/blog-weekly.md`](./prompts/blog-weekly.md)):
    - Cover **every** qualifying post 1-to-1 across `## Weekly Overview` and `## Article Briefs` (no silent drops; generous soft ceiling ~2,500 EN words / ~3,500 ZH chars).
-   - **Paywall honesty iron rule:** whenever a post carries `[Paywalled / Excerpt Only: ...]`, tell the reader explicitly that full text was behind a paywall or unavailable and never invent or extrapolate paywalled claims.
+   - **Paywall honesty iron rule:** whenever a post carries `[Paywalled / Excerpt Only: ...]`, ground its summary and bullets strictly in the verified visible excerpt without guessing or extrapolating paywalled content, and disclose paywalled items once in `## Sources` (not inside the overview table or `30-Second Summary`).
    - Keep the Markdown document itself clean and archival (end cleanly on `## Sources`; do NOT embed chat reply prompts or `/socratic-tutor` CTAs inside the Markdown body — mention interactive follow-up options outside the document only if chatting directly).
 3. Save draft to `/tmp/blog_digest.md` and deliver to the user's configured surface.
 4. **MANDATORY POST-DELIVERY COMMIT — run ONLY after delivery succeeds:**

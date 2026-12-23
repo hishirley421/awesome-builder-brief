@@ -2,14 +2,14 @@
 
 ## Weekly Overview
 
-| # | Channel | Guest & Episode | Duration | One-Line Focus |
-| :--- | :--- | :--- | :--- | :--- |
-| 1 | Lex Fridman | [Boris Cherny & Katelyn Lesse — Anthropic, Claude Code & the Future of Programming (#507)](https://youtu.be/Ghu6Od2nCuA) | 2h 33m | 100% AI-written Claude Code, Bitter Lesson scaffolding deletion, and live Rust API rewrite |
-| 2 | Latent Space | [Alex Shaw (Manifest) — How Harbor Became the Standard for AI Agent Evals](https://youtu.be/RCHv_id4yJU) | 56m | Containerized RL/eval environments, 600T weekly tokens, and Pareto model selection |
-| 3 | AI Engineer | [Alex Lebedev (PostHog) — Our Agents Shipped 6,000 PRs. Now They Build Features](https://youtu.be/bQp756z71R0) | 58m | Telemetry-to-PR scouts, 15-minute ticket batching, and 3-layer cross-model review isolation |
-| 4 | Latent Space | [Harrison Chase & Julia Schottenstein (LangChain) — The State of Agent Engineering](https://youtu.be/SX1e13JPYvA) | 1h 19m | Ambient agents, Open SWE/Robin, Raven-1 trace scoring, and enterprise governance |
-| 5 | The Pragmatic Engineer | [Angie Jones (AAIF / Goose) — Building AI Agents](https://youtu.be/ASQOSHacnS8) | 1h 23m | Why 95% AI adoption at Block stalled velocity, skills vs. `AGENTS.md`, and red-team lessons |
-| 6 | Lenny's Podcast | [Melvin Johnson (Google DeepMind) — Inside Google's New AI Strategy](https://youtu.be/fWtz2rP38vs) | 1h 15m | Agile Gemini post-training loops, promoting user-pain metrics to tier-1 evals, and UX taste |
+| # | Channel | Title | Duration |
+| :--- | :--- | :--- | ---: |
+| 1 | Lex Fridman | [Anthropic, Claude, Claude Code, AI Agents & the Future of Programming (#507)](https://youtu.be/Ghu6Od2nCuA) | 2h 33m |
+| 2 | Latent Space | [How Harbor Became the Standard for AI Agent Evals — Alex Shaw, Manifest](https://youtu.be/RCHv_id4yJU) | 56m |
+| 3 | AI Engineer | [Our Agents Shipped 6,000 PRs. Now They Build Features — Alex Lebedev, PostHog](https://youtu.be/bQp756z71R0) | 58m |
+| 4 | Latent Space | [The State of Agent Engineering — Harrison Chase & Julia Schottenstein, LangChain](https://youtu.be/SX1e13JPYvA) | 1h 19m |
+| 5 | The Pragmatic Engineer | [Building AI Agents with Angie Jones](https://youtu.be/ASQOSHacnS8) | 1h 23m |
+| 6 | Lenny's Podcast | [Inside Google's New AI Strategy — Melvin Johnson, Google DeepMind](https://youtu.be/fWtz2rP38vs) | 1h 15m |
 
 ## Episode Briefs
 
@@ -88,5 +88,3 @@
 - To keep Gemini's UI and visual outputs from collapsing into generic template aesthetics, DeepMind embeds high-bar internal UX designers directly into the post-training data loop.
 - Johnson notes that current frontier models already satisfy what he once defined as AGI—demonstrating that AGI acts as a moving goalpost along a steep capability exponential.
 - Even as agents absorb more routine execution, Johnson expects durable human leverage to compound at the intersection of IQ and EQ: communicating ambiguous goals clearly and steering autonomous systems accurately.
-
-Reply with any number (e.g., #2) — or paste any YouTube URL — to generate a verified, chapter-timestamped Deep-Nav Article.

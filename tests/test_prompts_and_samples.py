@@ -77,7 +77,7 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
         self.assertIn("6–8+", weekly_prompt)
         self.assertIn("view", weekly_prompt.lower())
         self.assertIn("like", weekly_prompt.lower())
-        self.assertIn("Deep-Nav", weekly_prompt)
+        self.assertNotIn("Reply with any number", weekly_prompt)
 
         deep_prompt = prompts["podcast-deep-nav"]
         self.assertIn("Layer-2", deep_prompt)
@@ -95,11 +95,13 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
 
         blog_deep_prompt = prompts["blog-deep-dive"]
         self.assertIn("paywall", blog_deep_prompt.lower())
+        self.assertIn("intellectual spine", blog_deep_prompt.lower())
         self.assertNotIn("Want to drill into", blog_deep_prompt)
 
         translate_prompt = prompts["translate"]
         for mode_tok in ("en", "zh", "bilingual"):
             self.assertIn(mode_tok, translate_prompt)
+        self.assertIn("Invisible Technical Editor", translate_prompt)
 
     def test_sample_deep_nav_passes_deterministic_timestamp_verifier(self) -> None:
         x_sample = resolve_bundled_text("samples", "sample-x-digest.md", repo_root=REPO_ROOT)
@@ -130,12 +132,21 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             for tag in _FORBIDDEN_HTML_TAGS:
                 self.assertNotIn(tag, lowered, f"{label} must not contain raw HTML {tag!r}")
 
-        # Verify blog Step 1 & Step 2 contracts (paywall honesty, clean archival doc without embedded chat CTA, generous ceiling)
-        self.assertIn("Paywalled / Excerpt Only", blog_weekly_sample)
+        # Verify podcast weekly samples also stay clean archival docs without embedded chat CTA
+        self.assertNotIn("Reply with any number", weekly_sample)
+        self.assertNotIn("回复任意编号", weekly_sample_zh)
+
+        # Verify blog Step 1 & Step 2 contracts (2B paywall disclosure once in Sources only, clean archival doc, generous ceiling)
+        en_body, en_sources = blog_weekly_sample.split("## Sources", 1)
+        self.assertNotIn("Paywalled", en_body)
+        self.assertIn("paywalled: `1` (`#3`)", en_sources)
         self.assertNotIn("Reply with any number", blog_weekly_sample)
         self.assertNotIn("/socratic-tutor", blog_weekly_sample)
         self.assertLessEqual(len(re.findall(r"[A-Za-z0-9_'-]+", blog_weekly_sample)), 2500)
-        self.assertIn("付费墙", blog_weekly_sample_zh)
+
+        zh_body, zh_sources = blog_weekly_sample_zh.split("## 数据来源", 1)
+        self.assertNotIn("付费墙", zh_body)
+        self.assertIn("付费墙/仅摘录：`1` 篇（`#3`）", zh_sources)
         self.assertNotIn("回复任意编号", blog_weekly_sample_zh)
         self.assertNotIn("/socratic-tutor", blog_weekly_sample_zh)
         self.assertLessEqual(len(re.findall(r"[\u4e00-\u9fff]", blog_weekly_sample_zh)), 3500)
@@ -148,6 +159,8 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             self.assertNotIn("/socratic-tutor", deep_blog, label)
             self.assertNotIn("Want to drill into", deep_blog, label)
             self.assertNotIn("想针对某个硬核概念", deep_blog, label)
+            self.assertNotIn("Critical Trade-offs & Open Questions", deep_blog, label)
+            self.assertNotIn("关键权衡与值得追问的开放问题", deep_blog, label)
 
         expected_vid = "Ghu6Od2nCuA"
         for deep_label, deep_text in (

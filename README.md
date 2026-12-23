@@ -27,7 +27,7 @@ Follow frontier AI builders, not influencers — turning noisy X timelines, mult
 - Preview bundled samples: [X Deep Debates](./samples/sample-x-digest.md) · [Weekly Podcast Shortlist](./samples/sample-podcast-weekly.md) · [Verified Episode Deep-Nav](./samples/sample-podcast-deep-nav.md) · [Weekly Blog Shortlist](./samples/sample-blog-weekly.md) · [Blog Technical Deep-Dive](./samples/sample-blog-deep-dive.md)
 
 <details>
-<summary><strong>Visual Preview — Kami Paper Edition (5 Modes &amp; Steps, click to expand)</strong></summary>
+<summary><strong>Full Output Previews (click to expand)</strong></summary>
 
 | Mode 1 · X Deep Debates | Mode 2 Step 1 · Podcast Shortlist | Mode 2 Step 2 · Verified Deep-Nav |
 | :---: | :---: | :---: |

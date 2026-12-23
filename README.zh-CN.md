@@ -27,7 +27,7 @@
 - 离线示例预览：[X 深度讨论](./samples/sample-x-digest.zh-CN.md) · [每周播客精选](./samples/sample-podcast-weekly.zh-CN.md) · [单集时间戳导读](./samples/sample-podcast-deep-nav.zh-CN.md) · [每周博客精选](./samples/sample-blog-weekly.zh-CN.md) · [博客原文精读](./samples/sample-blog-deep-dive.zh-CN.md)
 
 <details>
-<summary><strong>视觉预览 — Kami 纸张排版示例（完整 5 组模式与步骤，点击展开）</strong></summary>
+<summary><strong>完整成稿长图预览（点击展开）</strong></summary>
 
 | 模式一 · X 深度讨论 | 模式二 Step 1 · 播客精选 | 模式二 Step 2 · 单集时间戳导读 |
 | :---: | :---: | :---: |

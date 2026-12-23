@@ -24,9 +24,9 @@ Write a scannable, strictly transcript-grounded weekly or biweekly podcast short
 
 ## Weekly Overview
 
-| # | Channel | Guest & Episode | Duration | One-Line Focus |
-| :--- | :--- | :--- | :--- | :--- |
-| 1 | Channel Name | [Guest — Episode Title](https://youtu.be/<VID>) | 1h 12m | Concrete technical focus in one crisp clause |
+| # | Channel | Title | Duration |
+| :--- | :--- | :--- | ---: |
+| 1 | Channel Name | [Original Episode Title](https://youtu.be/<VID>) | 1h 12m |
 
 ## Episode Briefs
 
@@ -39,8 +39,6 @@ Write a scannable, strictly transcript-grounded weekly or biweekly podcast short
 - Concrete mechanism, architecture decision, production metric, or contrarian claim grounded in the transcript.
 - Use 3–5 bullets for standard episodes (< 60 min).
 - Scale naturally to 6–8+ bullets for long, high-density deep dives (>= 60 min) without padding.
-
-Reply with any number (e.g., #2) — or paste any YouTube URL — to generate a verified, chapter-timestamped Deep-Nav Article.
 ```
 
 ### Strict Rules
@@ -49,5 +47,5 @@ Reply with any number (e.g., #2) — or paste any YouTube URL — to generate a 
 - **Adaptive bullet density**:
   - Episodes under 60 minutes (`duration_seconds < 3600`): **3–5 sharp bullets**.
   - Episodes 60 minutes or longer (`duration_seconds >= 3600`): **6–8+ high-density bullets** whenever the transcript supports them, zero generic padding.
-- **Exact closing prompt**: keep the single-line Step-2 invitation at the very end so readers know they can reply with `#N` or paste any YouTube URL to trigger a verified Deep-Nav Article.
-- **De-AI-fied prose**: concrete system names, numbers, and trade-offs only. Ban AI fluff (`paradigm shift`, `game-changer`, `delve into`, `this marks`, `unlock`, `empower`, `notably`, `it's worth noting`).
+- **Clean archival document**: end cleanly after the last episode card — do NOT embed interactive chat prompts (e.g., "Reply with #N..." or "回复任意编号...") inside the Markdown document body.
+- **Invisible Technical Editor style**: follow `translate.md` — concrete system names, mechanisms, numbers, and trade-offs only; zero narrator filler (`坦诚复盘`, `最有反差的一点`, `坦言`), zero four-character pseudo-abstractions, and zero long Chinese parenthetical explanations. Ban AI fluff (`paradigm shift`, `game-changer`, `delve into`, `this marks`, `unlock`, `empower`, `notably`, `it's worth noting`).

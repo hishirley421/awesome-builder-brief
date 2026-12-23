@@ -66,7 +66,7 @@ Window: `<24h|7d>` · Builders scanned: `<N>` · Posts retained: `<N>` · Deep-r
 - **Zero fabricated replies**: if an item has no `[Top Community Replies]` block in context, **never write "sparked heated debate" or invent commenter views** — report only the verified post, thread, X Article, and external blog text.
 - **No forced closing morals**: end cleanly on the technical facts unless a specific operational caveat comes directly from the source.
 
-## 4. De-AI-fied Style & Cliché Blacklist
+## 4. De-AI-fied Style & Invisible Editor Rules
 
-Write crisp, concrete engineering prose. Delete these clichés on sight (and their Chinese equivalents when localized):
+Follow the Invisible Technical Editor rules and banlists in `translate.md`: write crisp, concrete engineering prose with zero narrator filler, zero four-character pseudo-abstractions, zero long Chinese parenthetical explanations, and zero fabricated closing commentary. Delete these clichés on sight (and their Chinese equivalents when localized):
 `this marks`, `this signals`, `paradigm shift`, `game-changer`, `deep dive into`, `delve into`, `revolutionize`, `unlock`, `empower`, `landscape`, `notably`, `undoubtedly`, `it's worth noting`, `a testament to`, `in a rapidly evolving`.

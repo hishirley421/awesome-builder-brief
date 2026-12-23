@@ -1,50 +1,38 @@
 # [We Are Entering the Software Singularity — Boris Cherny](https://borischerny.com/ai/2026/12/21/software-singularity.html)
 
-When AI agents compress end-to-end software construction below the time it takes teams to decide what to build next, engineering leverage flips from hand-writing code to articulating problem definitions, encoding verification harnesses, and navigating organizational coordination.
+When AI agents build software faster than teams can decide what to build next, engineering shifts from writing code to defining problems, designing architecture, and verifying assumptions.
 
 ## Author & Context
 
-Boris Cherny is the creator and engineering lead of Claude Code at Anthropic, writing from firsthand telemetry inside an engineering organization where Claude now generates nearly 100% of merged production code. Published December 21, 2026, this essay distills a 78-year view of software transaction costs—from 1948 stored-program machine code to high-level compilers and multi-agent prompting—into a sharp operational thesis on why six-month product roadmaps no longer survive contact with modern coding agents.
+Boris Cherny is the creator and engineering lead of Claude Code at Anthropic, where Claude now generates nearly 100% of merged production code. Published December 21, 2026, the essay traces 78 years of programming history through transaction friction—from 1948 stored-program machine code to compilers and natural-language prompting—to explain why multi-quarter software roadmaps are breaking down.
 
 ## Core Takeaways
 
-- **Autonomous task horizons jumped ~40–50x in 21 months**: skilled-human-equivalent task duration handled end-to-end by models rose from ~50 minutes in March 2025 to roughly 30–40 hours (and often longer in practice).
-- **Near-total code generation adoption**: AI-written merged code at Anthropic climbed from low single digits at Claude Code's February 2025 launch to `>80%` fifteen months later and nearly 100% today (Cherny has not hand-written a line in over a year); Google's AI share of new code tripled to three-quarters in ~18 months.
-- **10–100x product-engineering leverage with fewer defects**: Cherny reports single product engineers now match the prior output of 10–100 engineers while shipped defects fell and reliability improved—specifically noting this reflects product development rather than frontier model research.
-- **Infrastructure-as-code compounds twice**: because release pipelines, security checks, and review harnesses are also code, models both author product software and accelerate the delivery machinery beneath it.
-- **Failure-driven automation still matters**: a March bug that made Claude forgetful for two weeks bypassed every human check and Opus 4.6 review before Opus 4.7 caught it ten weeks later, turning each production miss into a permanent automated test case.
-- **Planning is now slower than building**: Claude Code's roadmap cycle collapsed from 4–6 months → 2–3 months → 1 month → abandoned in favor of setting shared goals and delegating execution to small autonomous sub-teams.
+- Programming abstraction history is a sequence of step-function drops in transaction friction from human intent to machine execution: 1948 machine code, high-level language compilers, and now natural-language prompting with agent hierarchies. Software is reaching the point where building outruns planning, pushing Claude Code's team from six-month roadmaps to abandoning long-term roadmaps altogether.
+- Nearly 100% of merged code at Anthropic is now written by Claude, and autonomous task horizons measured in skilled-engineer hours rose from ~50 minutes in March 2025 to 30–40 hours today. Product-engineering output per engineer has grown 10–100x with fewer defects because release pipelines, security checks, and review harnesses are also code, giving agents double leverage across both product software and delivery infrastructure.
+- Automated coding has not removed verification or coordination limits: a March bug that made Claude forgetful for two weeks slipped past human reviews and Opus 4.6 before Opus 4.7 caught it ten weeks later, while maintaining coherent architecture and running cross-org migrations still depend on human judgment and team coordination.
+- Once implementation ceases to be scarce, an engineer's primary work moves upstream into defining the product problem, designing the high-level architecture, and building assumption-verification processes while delegating execution to agents.
 
-## The Transaction-Cost Lens: Three Eras of Software Friction
+## Three Eras of Software Friction
 
-Cherny frames programming evolution through an economic metric he calls *friction* (transaction cost): the overhead separating human intent from working machine execution. Plotting program size across language introduction years since 1948 reveals three step-function drops:
+Cherny analyzes programming evolution through transaction cost—the friction between human intent and working machine execution. Plotting program size by language introduction year since 1948 reveals three major drops.
 
-1. **Machine code (1948)**: loading virtual instructions into memory replaced physical rewiring and punch-card switches.
-2. **High-level languages (COBOL, Prolog, Python, Haskell, Java)**: offloading memory and register mechanics to compilers cut keystrokes and domain specialization by an order of magnitude—expanding demand for software across finance, healthcare, transport, and commerce while still leaving most solvable problems unbuilt due to developer scarcity.
-3. **Natural-language prompting & agent hierarchies**: prompting drops transaction friction by another order of magnitude, evolving rapidly from single-turn prompts to agents managing parallel agents—making English (or Japanese, Spanish, etc.) the effective new high-level programming language.
+First, stored-program machine code in 1948 replaced physical rewiring and punch-card switches by loading virtual instructions into memory. Second, high-level languages such as COBOL, Prolog, Python, Haskell, and Java offloaded register and memory mechanics to compilers, cutting keystrokes and specialization requirements by an order of magnitude. Software expanded across finance, healthcare, transport, and commerce, yet developer scarcity still left most solvable problems unbuilt. Third, natural-language prompting drops friction by another order of magnitude and is evolving rapidly from single-turn prompts to agents managing parallel agents, making human languages such as English, Japanese, or Spanish the effective top-level programming layer.
 
-## Inside the 10–100x Velocity Curve and Double Leverage
+## Double Leverage and the 10–100x Velocity Curve
 
-Rather than treating raw code generation as the sole multiplier, Cherny traces Anthropic's product-engineering acceleration to systematically hunting down every adjacent delivery bottleneck: design reviews, permission prompts, code reviews, merging, security audits, and release tooling. Because modern infrastructure is defined in code, coding agents earn **double leverage**—writing both the user-facing product and faster, cheaper delivery pipelines that ship it.
+At Claude Code's February 2025 launch, AI wrote low single digits of merged code at Anthropic; fifteen months later the share crossed 80%, and today it approaches 100%, with Cherny himself not having hand-written code in over a year. Over roughly eighteen months, Google's AI share of new code also tripled to three-quarters.
 
-Crucially, Cherny pairs technical leverage with cultural structure: flat ownership and low bureaucracy let one or two engineers own entire product areas—and across the industry, tiny one- or two-person teams now attempt compilers, programming languages, browsers, and operating systems that previously demanded dozens or hundreds of specialists.
+Cherny attributes the 10–100x product-engineering gain—explicitly scoped to product development rather than frontier model research—to systematically clearing adjacent bottlenecks around coding: design reviews, permission prompts, code review, merging, security audits, and release tooling. Because modern infrastructure is defined in code, agents earn double leverage by writing both user-facing features and faster, cheaper delivery pipelines. Flat ownership and minimal bureaucracy reinforce this effect: one- or two-person teams now own entire product areas and across the industry are building compilers, programming languages, browsers, and operating systems that previously required dozens or hundreds of specialists.
 
-## Failure Modes, Model-Version Gaps, and Persistent Bottlenecks
+## Failure Cases and Remaining Constraints
 
-Cherny pushes back against naive "zero-effort automation" narratives by highlighting three concrete constraints still visible inside Anthropic:
+In March, Cherny merged a bug that made Claude forgetful for two weeks. It passed every human review and automated gate at the time; replaying the full diff later showed Opus 4.6 still missed the bug, whereas Opus 4.7 caught it ten weeks later. That incident anchored a permanent rule inside the team: every production miss is converted into a deterministic automated regression test rather than relying on informal confidence.
 
-- **Silent regression blind spots**: in March, Cherny shipped a bug that made Claude forgetful for two weeks; it passed every human review and automated gate. Replaying the full diff later showed Opus 4.6 still missed the bug, whereas Opus 4.7 (released ten weeks later) caught it—underscoring that verification quality tracks model capability and every incident must be converted into deterministic regression tests.
-- **Coherent system steering**: steering models toward clean, maintainable system architecture and genuinely usable products still requires substantial human judgment and iteration, a friction Cherny candidly admits struggling with today.
-- **Human coordination floors**: large multi-month infrastructure migrations and user-facing changes spanning non-engineering teams still move at organizational speed rather than token-generation speed.
+Two other limits remain unchanged. Guiding models to produce clean, maintainable architecture and genuinely usable complex products still requires sustained human judgment and iteration, a challenge Cherny notes he deals with daily. Meanwhile, multi-month infrastructure migrations and user-facing changes spanning non-engineering departments still move at human organizational speed rather than token-generation speed.
 
-## The Software Singularity: Building Outruns Planning
+## The Software Singularity
 
-Cherny defines the **software singularity** narrowly—distinct from the general superintelligence timelines of Good, Vinge, Kurzweil, or Hanson—as the operational threshold where *software becomes faster to build than to plan*. Evidence from his own team is stark: their first six-month roadmap took 4–6 months, the next took 2–3 months, the following took 1 month, and long-term roadmapping was eventually retired altogether.
+Cherny defines the software singularity narrowly, distinct from the general superintelligence timelines of Good, Vinge, Kurzweil, or Hanson: it is simply the threshold where building software becomes faster than planning it. His own team's history tracks the transition directly—their first six-month roadmap took 4–6 months, the next took 2–3 months, the following took 1 month, and long-term roadmapping was retired in favor of shared goals delegated to small autonomous sub-teams.
 
-Once implementation ceases to be the scarce resource, the engineer's core work shifts upstream into three tasks: defining the exact product problem, designing the high-level system architecture, and building rigorous assumption-verification processes. Execution hands off to agents while humans decide what is worth building next.
-
-## Critical Trade-offs & Open Questions
-
-- **Verification lag vs. generation speed**: when an entire generation of models (Opus 4.6) misses a subtle stateful bug that only a later model (Opus 4.7) detects, how much automated test/formal-verification coverage must teams maintain so velocity does not quietly accumulate latent architectural debt?
-- **Product coherence without long roadmaps**: abandoning multi-quarter roadmaps works well inside small, high-trust teams—what coordination primitives prevent architectural fragmentation when 20+ independent micro-teams ship at 10–100x speed?
-- **Double-leverage blast radius**: letting agents continuously modify both application code and its CI/security/release harness raises the stakes of subtle policy regressions unless review and execution harnesses remain strictly isolated.
+When building ceases to be the bottleneck, engineers focus on three upstream responsibilities: defining the exact product problem, designing the high-level system architecture, and setting up assumption-verification processes. Once those are clear, execution hands off to Claude while humans decide what problem is worth solving next.
