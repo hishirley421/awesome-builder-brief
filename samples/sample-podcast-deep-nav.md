@@ -1,6 +1,6 @@
 # [Anthropic, Claude Code & the Future of Programming with Boris Cherny and Katelyn Lesse (Lex Fridman #507)](https://youtu.be/Ghu6Od2nCuA)
 
-When frontier coding models write 100% of a product codebase and execute live Rust platform rewrites, engineering leverage shifts from typing syntax to deleting brittle scaffolding, running autonomous verification loops, and exercising human architectural judgment.
+As Claude writes 100% of Claude Code and handles live Rust platform rewrites, Anthropic's engineering focus shifts from typing syntax to deleting brittle scaffolding, running automated verification loops, and making distributed-system architecture decisions.
 
 ## Guest & Context
 
@@ -17,7 +17,7 @@ Boris Cherny is the creator and engineering lead of Claude Code at Anthropic, an
 
 ## [03:18](https://youtu.be/Ghu6Od2nCuA?t=198) Product Automation vs. Multi-Cloud Distributed Systems
 
-Cherny opens with a concrete boundary between Anthropic's two engineering surfaces: current models and Claude Code already automate most product development and maintenance, whereas distributed serving infrastructure moves slower because failure modes span authentication, MCP integrations, multi-cloud routing, and cross-region traffic spikes. Lesse notes that the Messages API sits at the choke point for every Claude token in production, forcing Platform Engineering to treat reliability and blast-radius isolation differently from client-side product iteration. Jump to this opening exchange for their candid baseline on where full automation lands cleanly versus where distributed complexity still resists hands-off execution.
+Cherny opens with a concrete boundary between Anthropic's two engineering surfaces: current models and Claude Code already automate most product development and maintenance, whereas distributed serving infrastructure moves slower because failure modes span authentication, MCP integrations, multi-cloud routing, and cross-region traffic spikes. Lesse notes that the Messages API sits at the choke point for every Claude token in production, forcing Platform Engineering to treat reliability and fault isolation differently from client-side product iteration.
 
 ## [04:47](https://youtu.be/Ghu6Od2nCuA?t=287) Claude Writes 100% of Claude Code — and the 70-Year Abstraction Arc
 
@@ -33,7 +33,7 @@ Both guests push back on the stereotype of engineers babysitting twenty multiple
 
 ## [54:52](https://youtu.be/Ghu6Od2nCuA?t=3292) Multi-Agent Latency vs. Intelligence — and Deleting Static Role Templates
 
-Cherny delivers an unusually grounded empirical take on multi-agent systems: most real-world gains come from parallel wall-clock latency reduction and isolated context windows rather than magical emergent intelligence. When you simply give one agent more tokens and tell it to keep pushing, results often match a complex multi-agent graph unless the problem spans distinct domains that overflow a single finite context window. Crucially, Claude Code's once-popular custom sub-agent files (`.claude/agents` markdown personas for frontend, backend, PM, or Git experts) were subsumed by model progress; letting Claude instantiate the sub-agents it needs dynamically now outperforms pre-authored static role rosters.
+Cherny argues that most real-world gains from multi-agent systems come from parallel wall-clock latency reduction and isolated context windows rather than emergent intelligence. When you simply give one agent more tokens and tell it to keep pushing, results often match a complex multi-agent graph unless the problem spans distinct domains that overflow a single finite context window. Crucially, Claude Code's once-popular custom sub-agent files (`.claude/agents` markdown personas for frontend, backend, PM, or Git experts) were subsumed by model progress; letting Claude instantiate the sub-agents it needs dynamically now outperforms pre-authored static role rosters.
 
 ## [1:07:31](https://youtu.be/Ghu6Od2nCuA?t=4051) The Bitter Lesson: Deleting Scaffolding and Combining Deep Expertise with Agents
 

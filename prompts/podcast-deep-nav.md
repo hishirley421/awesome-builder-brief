@@ -23,11 +23,11 @@ One-sentence thesis capturing the central technical claim, trade-off, or enginee
 
 ## Core Takeaways
 
-- 3–6 sharp bullets capturing the highest-density numbers, architectural mechanisms, failure modes, or contrarian claims.
+- 3–6 substantive bullets capturing the episode's intellectual spine (core thesis, concrete mechanisms, numbers embedded as supporting evidence, and real limits) — not a raw statistics dump.
 
 ## [MM:SS](https://youtu.be/<VID>?t=<S>) Chapter Title
 
-Dense, natural editorial prose unpacking the concrete technical mechanism, real numbers, code/system names, and primary examples in this segment, guiding the reader back to this timestamp to inspect demos, slides, or nuance directly.
+Connected editorial prose unpacking the concrete technical mechanism, real numbers, code/system names, and primary examples in this segment — zero narrator commentary ("Jump to this exchange...", "本节最硬核的案例...") and zero long Chinese parenthetical explanations.
 ```
 
 - Include **4–8 chapter headings** (minimum 3 required by the Layer-3 verifier).
@@ -49,4 +49,4 @@ Run this audit carefully before emitting your final Markdown:
    - Enforce `0 <= S < duration_seconds`.
    - Keep all chapter jump headings in **strictly monotonically increasing order** (`t1 < t2 < t3 < ...`).
    - If using inline timestamp links inside body prose, ensure every YouTube `?t=<S>` link also targets the verified `video_id` with valid in-bounds integer seconds.
-5. **De-AI-fied Style & Cliché Blacklist**: write direct, concrete technical prose. Delete `this marks`, `this signals`, `paradigm shift`, `game-changer`, `delve into`, `revolutionize`, `unlock`, `empower`, `notably`, `undoubtedly`, `it's worth noting`, `a testament to`, and `in a rapidly evolving`.
+5. **Invisible Technical Editor Style**: follow `translate.md` — direct, concrete technical prose faithful to the speakers' reasoning and terminology without unsolicited textbook definitions, narrator framing, four-character pseudo-abstractions, long Chinese parenthetical explanations, or AI clichés (`this marks`, `this signals`, `paradigm shift`, `game-changer`, `delve into`, `revolutionize`, `unlock`, `empower`, `notably`, `undoubtedly`, `it's worth noting`, `a testament to`, `in a rapidly evolving`).
