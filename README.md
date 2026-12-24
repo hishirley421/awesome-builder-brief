@@ -61,6 +61,26 @@ Real generated outputs (click any cover to open the full-resolution sheet):
 </tr>
 </table>
 
+<details>
+<summary><strong>Mobile Push Previews — Telegram &amp; Feishu (click to expand)</strong></summary>
+
+Any mode (`x`, `podcast-week`, `blog`, `gh-hn`) can push the same Markdown digest to mobile clients via [`docs/DELIVERY_RECIPES.md`](./docs/DELIVERY_RECIPES.md) — shown below with Mode 1 (click either card for the full-length capture):
+
+<table>
+<tr>
+  <td align="center" width="50%" valign="top">
+    <a href="./docs/assets/mobile-telegram-en-full.webp"><img src="./docs/assets/mobile-telegram-en-card.webp" alt="Telegram Mobile Push Preview (English)" width="320"></a>
+    <br><sub><b>Telegram · English</b></sub>
+  </td>
+  <td align="center" width="50%" valign="top">
+    <a href="./docs/assets/mobile-feishu-zh-full.webp"><img src="./docs/assets/mobile-feishu-zh-card.webp" alt="Feishu Card 2.0 Mobile Push Preview (Chinese)" width="320"></a>
+    <br><sub><b>Feishu · 简体中文</b></sub>
+  </td>
+</tr>
+</table>
+
+</details>
+
 - **Raw Markdown samples**: [X Deep Debates](./samples/sample-x-digest.md) · [Weekly Podcast Shortlist](./samples/sample-podcast-weekly.md) · [Verified Episode Deep-Nav](./samples/sample-podcast-deep-nav.md) · [Weekly Blog Shortlist](./samples/sample-blog-weekly.md) · [Blog Technical Deep-Dive](./samples/sample-blog-deep-dive.md) · [GitHub & Hacker News](./samples/sample-gh-hn.md)
 - **Composable skill add-ons**:
   - **Shareable paper cards**: Visual preview sheets above are inspired by Tw93's [`kami`](https://github.com/tw93/kami) skill — install [`kami`](https://github.com/tw93/kami) alongside this skill to turn any Markdown brief into shareable paper cards.
@@ -119,7 +139,7 @@ cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
 | **Depth** | Short tweets only; single podcast recap without timestamps | **Full X Articles, threads, linked blogs & top replies** + 2-step podcast shortlist → chapter jump guide |
 | **Verification** | Prompt-only guardrails; paywalled blogs often extrapolated | **Deterministic `brief verify-yt`** (`video_id`, `[MM:SS]` timestamps & bounds) + strict paywall disclosure |
 | **Automation** | Tied to one persistent agent (crontab pipes raw JSON) | **Real headless `brief auto`** (`AGENT_CMD` or zero-SDK REST) + Telegram, Email, Feishu, Slack & Obsidian hooks |
-| **Engineering** | Daily feed commits pollute `main`; zero automated tests | **98 offline unit tests**, CI matrix, orphan `feeds` branch, SSRF checks & atomic locked state |
+| **Engineering** | Daily feed commits pollute `main`; zero automated tests | **101 offline unit tests**, CI matrix, orphan `feeds` branch, SSRF checks & atomic locked state |
 
 ---
 

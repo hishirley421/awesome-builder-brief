@@ -399,6 +399,16 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
         ):
             self.assertIn(f"./assets/{mobile_asset}", recipes_text)
             self.assertTrue((REPO_ROOT / "docs" / "assets" / mobile_asset).is_file(), mobile_asset)
+        en_readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        zh_readme = (REPO_ROOT / "README.zh-CN.md").read_text(encoding="utf-8")
+        for mobile_asset in (
+            "docs/assets/mobile-telegram-en-card.webp",
+            "docs/assets/mobile-telegram-en-full.webp",
+            "docs/assets/mobile-feishu-zh-card.webp",
+            "docs/assets/mobile-feishu-zh-full.webp",
+        ):
+            self.assertIn(mobile_asset, en_readme)
+            self.assertIn(mobile_asset, zh_readme)
         self.assertIn("━━━━━━━━━━", tg_full)
         self.assertIn("<b>▌ Deep Discussions</b>", tg_full)
         # Atomic chunking: no Telegram message ends with an orphan numbered heading
