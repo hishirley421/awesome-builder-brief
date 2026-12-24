@@ -10,7 +10,7 @@ Awesome Builder Brief keeps its Python core free of messaging SDK bloat by outpu
 
 ## Mobile Push Previews
 
-Any mode (`x`, `podcast-week`, `blog`, `gh-hn`) pushes the same `SKILL.md` Markdown digest through `delivery.command` — shown below as interactive iPhone scroll previews of Mode 1 (click either card to open the full-length static capture):
+Any mode (`x`, `podcast-week`, `blog`, `gh-hn`) pushes the same `SKILL.md` Markdown digest through `delivery.command` — shown below with Mode 1 (click either card to open the full-length capture):
 
 <table>
 <tr>

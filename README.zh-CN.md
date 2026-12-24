@@ -61,6 +61,26 @@
 </tr>
 </table>
 
+<details>
+<summary><strong>手机端推送效果预览 — Telegram 与飞书（点击展开）</strong></summary>
+
+所有模式（`x`、`podcast-week`、`blog`、`gh-hn`）均可按需推送至手机端（零依赖脚本见 [`docs/DELIVERY_RECIPES.md`](./docs/DELIVERY_RECIPES.md)），以下以模式一为例（点击任意卡片可查看完整原图）：
+
+<table>
+<tr>
+  <td align="center" width="50%" valign="top">
+    <a href="./docs/assets/mobile-telegram-en-full.webp"><img src="./docs/assets/mobile-telegram-en-card.webp" alt="Telegram 手机端推送预览（英文）" width="320"></a>
+    <br><sub><b>Telegram · English</b></sub>
+  </td>
+  <td align="center" width="50%" valign="top">
+    <a href="./docs/assets/mobile-feishu-zh-full.webp"><img src="./docs/assets/mobile-feishu-zh-card.webp" alt="飞书 Card 2.0 手机端推送预览（中文）" width="320"></a>
+    <br><sub><b>Feishu · 简体中文</b></sub>
+  </td>
+</tr>
+</table>
+
+</details>
+
 - **原始 Markdown 示例**：[X 深度讨论](./samples/sample-x-digest.zh-CN.md) · [每周播客精选](./samples/sample-podcast-weekly.zh-CN.md) · [单集时间戳导读](./samples/sample-podcast-deep-nav.zh-CN.md) · [每周博客精选](./samples/sample-blog-weekly.zh-CN.md) · [博客原文精读](./samples/sample-blog-deep-dive.zh-CN.md) · [GitHub & Hacker News](./samples/sample-gh-hn.zh-CN.md)
 - **推荐组合搭配的开源 Skill**：
   - **高清纸张长图导出**：上方成品长图视觉灵感源自 Tw93 开源的 [`kami`](https://github.com/tw93/kami) 技能——按需安装 [`kami`](https://github.com/tw93/kami) 即可将任意 Markdown 简报渲染为可分享的高清纸张长图。
@@ -119,7 +139,7 @@ cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
 | **深&#8288;度** | 仅抓短推文；单期播客无章节跳转时间戳 | **X 长文/自串/外链博客/高赞热评** + 播客两步筛选与可跳转时间戳导读 |
 | **验&#8288;真** | 仅靠 Prompt 软约束，付费墙容易脑补 | **确定性 `brief verify-yt` 校验**（`video_id`、时间换算与越界）+ 付费墙诚实告知 |
 | **推&#8288;送** | 强绑定单一常驻 Agent（普通 crontab 只能推原始 JSON） | **原生无头 `brief auto` 跑真 LLM** + Telegram、飞书、邮件、Slack 与 Obsidian 配方 |
-| **工&#8288;程** | 每日机器人提交污染 `main` 历史；无自动化测试 | **98 项离线单测**、跨平台 CI、独立 `feeds` 分支、SSRF 校验与原子文件锁 |
+| **工&#8288;程** | 每日机器人提交污染 `main` 历史；无自动化测试 | **101 项离线单测**、跨平台 CI、独立 `feeds` 分支、SSRF 校验与原子文件锁 |
 
 ---
 
