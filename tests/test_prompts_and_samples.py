@@ -91,6 +91,7 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
         self.assertIn("paywall", blog_weekly_prompt.lower())
         self.assertIn("2,500", blog_weekly_prompt)
         self.assertIn("3,500", blog_weekly_prompt)
+        self.assertIn("Filtered lab PR/updates", blog_weekly_prompt)
         self.assertNotIn("Reply with any number", blog_weekly_prompt)
 
         blog_deep_prompt = prompts["blog-deep-dive"]
@@ -215,20 +216,26 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             self.assertIn(BLOG_ROSTER_END, text, fname)
             self.assertIn(f"https://x.com/i/lists/{list_id}", text, fname)
             self.assertEqual(_extract_marker_body(text, X_ROSTER_START, X_ROSTER_END), expected_x_block, fname)
-            self.assertEqual(_extract_marker_body(text, YT_ROSTER_START, YT_ROSTER_END), expected_yt_block, fname)
-            self.assertEqual(_extract_marker_body(text, BLOG_ROSTER_START, BLOG_ROSTER_END), expected_blog_block, fname)
+            yt_body = _extract_marker_body(text, YT_ROSTER_START, YT_ROSTER_END)
+            blog_body = _extract_marker_body(text, BLOG_ROSTER_START, BLOG_ROSTER_END)
+            self.assertEqual(yt_body, expected_yt_block, fname)
+            self.assertEqual(blog_body, expected_blog_block, fname)
+            # YouTube & Blog rosters render flat dot-separated links like X List (no Markdown tables)
+            self.assertNotIn("| # |", yt_body, fname)
+            self.assertNotIn("| # |", blog_body, fname)
+            self.assertIn(" · ", yt_body, fname)
+            self.assertIn(" · ", blog_body, fname)
             for ch in channels:
                 handle = str(ch["handle"]).lstrip("@")
                 self.assertIn(f"https://www.youtube.com/@{handle}", text, f"{fname} missing {handle}")
             for blog in blogs:
-                self.assertIn(str(blog["feed_url"]), text, f"{fname} missing blog feed {blog['id']}")
+                self.assertIn(str(blog["site_url"]), text, f"{fname} missing blog site {blog['id']}")
             self.assertIn(_COMPANION_REPO_URL, text, fname)
             self.assertIn(_SOCRATIC_TUTOR_URL, text, fname)
             self.assertNotIn("```mermaid", text, f"{fname} must not contain broken mermaid block")
             self.assertIn("<picture>", text, fname)
             self.assertIn("prefers-color-scheme: dark", text, fname)
             self.assertIn("prefers-color-scheme: light", text, fname)
-            self.assertIn("`/blog/<slug>`", text, f"{fname} must backtick /blog/<slug> so GFM does not strip <slug>")
 
         for zh_svg_name in ("docs/assets/architecture-zh-light.svg", "docs/assets/architecture-zh-dark.svg"):
             svg_txt = (REPO_ROOT / zh_svg_name).read_text(encoding="utf-8")
@@ -254,10 +261,15 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
                     "docs/assets/architecture-light.svg",
                     "docs/assets/architecture-dark.svg",
                     "docs/assets/sample-x-digest.webp",
+                    "docs/assets/sample-x-digest-thumb.webp",
                     "docs/assets/sample-podcast-weekly.webp",
+                    "docs/assets/sample-podcast-weekly-thumb.webp",
                     "docs/assets/sample-podcast-deep-nav.webp",
+                    "docs/assets/sample-podcast-deep-nav-thumb.webp",
                     "docs/assets/sample-blog-weekly.webp",
+                    "docs/assets/sample-blog-weekly-thumb.webp",
                     "docs/assets/sample-blog-deep-dive.webp",
+                    "docs/assets/sample-blog-deep-dive-thumb.webp",
                 ),
                 (
                     "samples/sample-x-digest.md",
@@ -274,10 +286,15 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
                     "docs/assets/architecture-zh-light.svg",
                     "docs/assets/architecture-zh-dark.svg",
                     "docs/assets/sample-x-digest-zh.webp",
+                    "docs/assets/sample-x-digest-zh-thumb.webp",
                     "docs/assets/sample-podcast-weekly-zh.webp",
+                    "docs/assets/sample-podcast-weekly-zh-thumb.webp",
                     "docs/assets/sample-podcast-deep-nav-zh.webp",
+                    "docs/assets/sample-podcast-deep-nav-zh-thumb.webp",
                     "docs/assets/sample-blog-weekly-zh.webp",
+                    "docs/assets/sample-blog-weekly-zh-thumb.webp",
                     "docs/assets/sample-blog-deep-dive-zh.webp",
+                    "docs/assets/sample-blog-deep-dive-zh-thumb.webp",
                 ),
                 (
                     "samples/sample-x-digest.zh-CN.md",

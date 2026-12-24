@@ -10,7 +10,9 @@ Write a high-signal, strictly article-grounded blog shortlist in **pure standard
 
 ## 2. Grounding, Coverage & Paywall Honesty Iron Rules
 
-1. **1-to-1 full coverage (no silent drops)**: upstream already applied window filtering, CMS migration burst guards, Substack same-title dedup, official-path ranking, and `per_blog_cap` (default `3`). List **every** qualifying post in `## Weekly Overview` (`#1..#N`) AND emit a matching numbered brief card (`### N.`) in `## Article Briefs`. Never silently drop a surviving post to chase a word limit.
+1. **Coverage & Layer-2 lab PR filter**:
+   - **Independent `builder` blogs (`[Category] builder`) — 1-to-1 full coverage**: upstream already applied window filtering, Substack same-title dedup, and `per_blog_cap` (default `3`). List **every** surviving `builder` post in `## Weekly Overview` and emit a matching `### N.` card in `## Article Briefs`. Never silently drop a builder post to chase a word limit.
+   - **Official `lab` blogs (`[Category] lab`) — Layer-2 editorial PR/update gate**: upstream already removed obvious PR/GA/newsletter/changelog patterns (Layer 1). After reading `[Grounded Article Text]`, **drop** any remaining pure product launch pitch, minor feature/version changelog, customer marketing case study, or third-party vendor promo that lacks concrete architecture, empirical benchmarks, failure modes, or engineering trade-offs. Keep every substantive lab engineering, evaluation, safety, or systems post. When you drop `>= 1` lab PR/update items, report the count briefly in `## Sources` (e.g., `Filtered lab PR/updates: 2` / `已过滤官方 PR/产品更新：2 篇`).
 2. **Paywall / Excerpt-Only honesty iron rule**:
    - Whenever a post carries `[Paywalled / Excerpt Only: ...]` in upstream context, ground its overview focus, summary, and bullets **strictly in the verified visible excerpt only** and **never fabricate, infer, or extrapolate paywalled arguments, benchmarks, or conclusions**.
    - **Minimal disclosure placement**: do **NOT** clutter `## Weekly Overview` or `**30-Second Summary:**` with repetitive paywall notices or bracketed badges. Disclose paywalled/excerpt-only posts **once** at the bottom in `## Sources` (e.g., `Excerpt-only / paywalled: 1 (#3)` / `付费墙/仅摘录：1 篇（#3）`).
@@ -41,7 +43,7 @@ Write a high-signal, strictly article-grounded blog shortlist in **pure standard
 
 ## Sources
 
-Window: `<7d|3d|24h|14d>` · Blogs polled: `<N>` · Posts retained: `<N>` · Excerpt-only / paywalled: `<N>` (`#k`, ...)
+Window: `<7d|3d|24h|14d>` · Blogs polled: `<N>` · Posts retained: `<N>` · Excerpt-only / paywalled: `<N>` (`#k`, ...) · Filtered lab PR/updates: `<N>` *(omit when `0`)*
 ```
 
 ### Strict Item Rules

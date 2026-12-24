@@ -159,10 +159,10 @@
   ],
   "blogs": [
     {
-      "id": "anthropic_research",
-      "name": "Anthropic Research",
-      "feed_url": "https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_anthropic_research.xml",
-      "site_url": "https://www.anthropic.com/research",
+      "id": "anthropic_engineering",
+      "name": "Anthropic Engineering",
+      "feed_url": "https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_anthropic_engineering.xml",
+      "site_url": "https://www.anthropic.com/engineering",
       "category": "lab",
       "filter_rule": "Community XML mirror; SSRF-safe HTML fetch for full article body"
     },

@@ -65,6 +65,37 @@ _SHORT_PAYWALL_PATTERNS = _STRONG_PAYWALL_PATTERNS + (
     ("read the rest", re.compile(r"\bread the rest of this (?:post|story|article)\b", re.IGNORECASE)),
 )
 
+_LAB_PR_TITLE_PATTERNS = (
+    ("newsletter", re.compile(r"\bnewsletter\b", re.IGNORECASE)),
+    ("whats_new", re.compile(r"^what['\u2019]s new in\b", re.IGNORECASE)),
+    ("event_recap", re.compile(r"^everything we shipped at\b|\bhackathon\b|\bwebinar\b", re.IGNORECASE)),
+    (
+        "ga_or_beta_pr",
+        re.compile(
+            r"\bis now (?:generally available|in (?:public |private )?beta|available on)\b"
+            r"|\bnow in (?:public |private )?beta\b|\bis generally available\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "partner_case_pr",
+        re.compile(
+            r"\bpartner network\b|\bpowered by\b.+\bat\b|\bjoins the\b.+\bleaderboard\b"
+            r"|\baccelerating\b.+\bbeta development\b|\bbusiness value of\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "product_intro_pitch",
+        re.compile(r"^(?:introducing|meet)\b.+\b(?:your ai|now in beta|for enterprise)\b", re.IGNORECASE),
+    ),
+)
+_LAB_PR_SLUG_RE = re.compile(r"\b(?:hackathon|webinar|partner-network|newsletter)\b|powered-by-.+-at-", re.IGNORECASE)
+_LAB_PR_BODY_PATTERNS = (
+    ("ga_or_beta_pr", _LAB_PR_TITLE_PATTERNS[3][1]),
+    ("partner_case_pr", _LAB_PR_TITLE_PATTERNS[4][1]),
+)
+
 _MD_LINK_RE = re.compile(r"(?<!!)\[([^\]]*)\]\((https?://[^)\s]+)(?:\s+[\"'][^\"']*[\"'])?\)")
 _HEADING_RE = re.compile(r"^(#{2,3})\s+(.+?)\s*$")
 _FENCE_RE = re.compile(r"^\s*(```|~~~)")
@@ -150,7 +181,7 @@ def _normalize_title_key(title: str) -> str:
 
 
 def _is_official_hf_style_path(url: str) -> bool:
-    """Return True when path looks like /blog/<slug> (<=2 segments) vs /blog/<org>/<slug> (>=3)."""
+    """Return True when path is /blog/<slug> or /blog/huggingface/<slug> vs third-party /blog/<org>/<slug>."""
     try:
         segments = [seg for seg in urlsplit(url).path.split("/") if seg]
     except ValueError:
@@ -158,8 +189,54 @@ def _is_official_hf_style_path(url: str) -> bool:
     if not segments:
         return False
     if segments[0].lower() == "blog":
-        return len(segments) <= 2
+        if len(segments) <= 2:
+            return True
+        if len(segments) == 3 and segments[1].lower() == "huggingface":
+            return True
+        return False
     return len(segments) <= 2
+
+
+def is_lab_pr_or_promo(item: dict[str, Any], *, blog_cfg: dict[str, Any] | None = None) -> tuple[bool, str]:
+    """Conservative Layer-1 deterministic PR/product-update/category filter for official lab blogs only."""
+    category = str(item.get("category") or (blog_cfg or {}).get("category") or "builder").strip().lower()
+    if category != "lab":
+        return False, ""
+
+    cfg = blog_cfg or {}
+    raw_cats = item.get("categories") or []
+    item_cats = {str(c).strip().lower() for c in raw_cats if str(c).strip()}
+
+    inc_cats = {str(c).strip().lower() for c in (cfg.get("include_categories") or []) if str(c).strip()}
+    if inc_cats and item_cats and item_cats.isdisjoint(inc_cats):
+        return True, f"category_excluded:{sorted(item_cats)[0]}"
+
+    exc_cats = {str(c).strip().lower() for c in (cfg.get("exclude_categories") or []) if str(c).strip()}
+    if exc_cats and not item_cats.isdisjoint(exc_cats):
+        return True, f"category_excluded:{sorted(item_cats & exc_cats)[0]}"
+
+    title = str(item.get("title") or "").strip()
+    url = str(item.get("url") or "").strip()
+    lead = str(item.get("rss_text") or item.get("content") or "").strip()[:260]
+
+    for label, pat in _LAB_PR_TITLE_PATTERNS:
+        if title and pat.search(title):
+            return True, label
+
+    if url:
+        try:
+            slug = urlsplit(url).path.lower()
+        except ValueError:
+            slug = url.lower()
+        if _LAB_PR_SLUG_RE.search(slug):
+            return True, "promo_url_slug"
+
+    if lead:
+        for label, pat in _LAB_PR_BODY_PATTERNS:
+            if pat.search(lead):
+                return True, label
+
+    return False, ""
 
 
 def _xml_element_text(elem: ET.Element) -> str:
@@ -199,6 +276,7 @@ def parse_feed_xml(xml_text: str, *, base_url: str = "") -> tuple[dict[str, str]
                     feed_meta["site_url"] = urljoin(base_url, href) if base_url else href
             elif ln == "entry":
                 title = link = pub = author = summary = content = ""
+                categories: list[str] = []
                 for sub in child:
                     sln = _local_name(sub.tag)
                     if sln == "title" and not title:
@@ -218,6 +296,10 @@ def parse_feed_xml(xml_text: str, *, base_url: str = "") -> tuple[dict[str, str]
                                 break
                         if not author and (sub.text or "").strip():
                             author = _strip_html(sub.text or "")
+                    elif sln == "category":
+                        cat_val = _strip_html(sub.attrib.get("term") or sub.attrib.get("label") or sub.text or "")
+                        if cat_val and cat_val not in categories:
+                            categories.append(cat_val)
                     elif sln == "summary":
                         summary = _xml_element_text(sub)
                     elif sln == "content":
@@ -237,6 +319,7 @@ def parse_feed_xml(xml_text: str, *, base_url: str = "") -> tuple[dict[str, str]
                         "url": link,
                         "published_at": dt.isoformat() if dt else "",
                         "author": author,
+                        "categories": categories,
                         "rss_text": rss_text,
                     }
                 )
@@ -263,6 +346,7 @@ def parse_feed_xml(xml_text: str, *, base_url: str = "") -> tuple[dict[str, str]
 
         for item in item_nodes:
             title = link = pub = author = desc = encoded = ""
+            categories = []
             for sub in item:
                 sln = _local_name(sub.tag)
                 if sln == "title" and not title:
@@ -275,6 +359,10 @@ def parse_feed_xml(xml_text: str, *, base_url: str = "") -> tuple[dict[str, str]
                     pub = (sub.text or "").strip()
                 elif sln in ("author", "creator") and not author:
                     author = _strip_html(sub.text or "")
+                elif sln == "category":
+                    cat_val = _strip_html(sub.attrib.get("term") or sub.text or "")
+                    if cat_val and cat_val not in categories:
+                        categories.append(cat_val)
                 elif sln == "description":
                     desc = (sub.text or "").strip()
                 elif sln == "encoded":
@@ -294,6 +382,7 @@ def parse_feed_xml(xml_text: str, *, base_url: str = "") -> tuple[dict[str, str]
                     "url": link,
                     "published_at": dt.isoformat() if dt else "",
                     "author": author,
+                    "categories": categories,
                     "rss_text": rss_text,
                 }
             )
@@ -465,6 +554,7 @@ def filter_and_rank_blog_posts(
     stats: dict[str, int] = {
         "raw_count": len(items),
         "dropped_window": 0,
+        "dropped_pr": 0,
         "dropped_sent": 0,
         "dropped_burst": 0,
         "dropped_url_dup": 0,
@@ -522,7 +612,7 @@ def filter_and_rank_blog_posts(
             stats["dropped_burst"] += max(0, len(burst) - len(kept))
             post_burst.extend(kept)
 
-    # 3. Dedup by url_key first, then by (blog_id, normalized_title), keeping longest body
+    # 3. Dedup by url_key first, then by (blog_id, normalized_title), keeping longest body; apply Layer-1 lab PR filter
     by_url: dict[str, tuple[datetime, dict[str, Any]]] = {}
     for dt, rec in post_burst:
         uk = url_key(str(rec.get("url") or ""))
@@ -530,6 +620,11 @@ def filter_and_rank_blog_posts(
             continue
         if uk in sent_keys:
             stats["dropped_sent"] += 1
+            continue
+        bid_low = str(rec.get("blog_id") or "").strip().lower()
+        is_pr, _pr_reason = is_lab_pr_or_promo(rec, blog_cfg=blogs_by_id.get(bid_low))
+        if is_pr:
+            stats["dropped_pr"] += 1
             continue
         existing = by_url.get(uk)
         if existing is None:

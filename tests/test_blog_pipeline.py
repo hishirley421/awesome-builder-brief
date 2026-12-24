@@ -509,6 +509,173 @@ class BlogPipelineTests(unittest.TestCase):
             self.assertTrue(doc["cached"])
             self.assertFalse(hasattr(blog_fetcher, "_HTML_TITLE_RE"))
 
+    def test_lab_pr_filter_rss_categories_and_hf_org_official_path_leave_builders_untouched(self) -> None:
+        from builder_brief.blog_fetcher import filter_and_rank_blog_posts, parse_feed_xml
+
+        # 1) parse_feed_xml captures RSS <category> and Atom <category term=...>
+        rss_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            "<rss version=\"2.0\"><channel><title>Lab</title><item>"
+            "<title>Messages API to Rust</title>"
+            "<link>https://www.anthropic.com/research/migrating-api-to-rust</link>"
+            "<pubDate>Wed, 23 Dec 2026 00:00:00 GMT</pubDate>"
+            "<category>Engineering</category>"
+            "</item></channel></rss>"
+        )
+        _, rss_items = parse_feed_xml(rss_xml)
+        self.assertEqual(rss_items[0]["categories"], ["Engineering"])
+
+        atom_xml = (
+            '<?xml version="1.0" encoding="utf-8"?>'
+            '<feed xmlns="http://www.w3.org/2005/Atom"><title>Atom</title><entry>'
+            "<title>Eval Post</title>"
+            '<link rel="alternate" href="https://example.com/eval"/>'
+            "<published>2026-12-23T00:00:00Z</published>"
+            '<category term="Best practices"/>'
+            "</entry></feed>"
+        )
+        _, atom_items = parse_feed_xml(atom_xml)
+        self.assertEqual(atom_items[0]["categories"], ["Best practices"])
+
+        # 2) Layer-1 deterministic PR/promo/category filtering runs on lab feeds only, never builders
+        now = datetime(2026, 12, 24, 3, 0, tzinfo=timezone.utc)
+        blogs_by_id = {
+            "langchain": {"id": "langchain", "name": "LangChain Blog", "category": "lab"},
+            "huggingface": {"id": "huggingface", "name": "Hugging Face Blog", "category": "lab", "prefer_official_path": True},
+            "custom_lab": {
+                "id": "custom_lab",
+                "name": "Custom Lab",
+                "category": "lab",
+                "include_categories": ["Engineering", "Best practices"],
+            },
+            "simonwillison": {"id": "simonwillison", "name": "Simon Willison", "category": "builder"},
+        }
+        items = [
+            # Real lab engineering -> KEEP
+            {
+                "blog_id": "langchain",
+                "blog_name": "LangChain Blog",
+                "category": "lab",
+                "title": "How current models misbehave",
+                "url": "https://www.langchain.com/blog/how-current-models-misbehave",
+                "published_at": "2026-12-23T12:00:00+00:00",
+                "rss_text": "We ran 13 models through four realistic agent scenarios.",
+            },
+            # Obvious lab PR/GA/newsletter/changelog/customer-case -> DROP
+            {
+                "blog_id": "langchain",
+                "blog_name": "LangChain Blog",
+                "category": "lab",
+                "title": "LangSmith BYOC is now available on AWS, Azure, and Google Cloud",
+                "url": "https://www.langchain.com/blog/langsmith-byoc-aws-gc-azure",
+                "published_at": "2026-12-23T11:00:00+00:00",
+                "rss_text": "LangSmith BYOC now runs on AWS (GA).",
+            },
+            {
+                "blog_id": "langchain",
+                "blog_name": "LangChain Blog",
+                "category": "lab",
+                "title": "August 2026: LangChain Newsletter — Managed Agents, LLM Gateway, and More",
+                "url": "https://www.langchain.com/blog/august-2026-langchain-newsletter",
+                "published_at": "2026-12-23T10:00:00+00:00",
+                "rss_text": "Monthly newsletter recap.",
+            },
+            {
+                "blog_id": "langchain",
+                "blog_name": "LangChain Blog",
+                "category": "lab",
+                "title": "What's New in Managed Agents: schedules and Slack reactions",
+                "url": "https://www.langchain.com/blog/managed-deep-agents-whats-new",
+                "published_at": "2026-12-23T09:00:00+00:00",
+                "rss_text": "Release notes.",
+            },
+            {
+                "blog_id": "langchain",
+                "blog_name": "LangChain Blog",
+                "category": "lab",
+                "title": "Introducing Polly: Your AI Agent Engineer",
+                "url": "https://www.langchain.com/blog/introducing-polly-your-ai-agent-engineer",
+                "published_at": "2026-12-23T08:00:00+00:00",
+                "rss_text": "Meet Polly, your AI agent engineer in LangSmith.",
+            },
+            # HF hackathon URL slug -> DROP; /blog/huggingface/<slug> treated as official ahead of third-party vendor
+            {
+                "blog_id": "huggingface",
+                "blog_name": "Hugging Face Blog",
+                "category": "lab",
+                "title": "What You Can Build in 24 Hours on Lenovo ThinkStation",
+                "url": "https://huggingface.co/blog/Dharma-AI/lenovo-nvidia-hackathon-thinkstation-pgx",
+                "published_at": "2026-12-23T15:00:00+00:00",
+                "rss_text": "",
+            },
+            {
+                "blog_id": "huggingface",
+                "blog_name": "Hugging Face Blog",
+                "category": "lab",
+                "title": "Third-Party Partner Post",
+                "url": "https://huggingface.co/blog/vendorX/partner-post",
+                "published_at": "2026-12-23T14:00:00+00:00",
+                "rss_text": "",
+            },
+            {
+                "blog_id": "huggingface",
+                "blog_name": "Hugging Face Blog",
+                "category": "lab",
+                "title": "Hugging Face Memo Series",
+                "url": "https://huggingface.co/blog/huggingface/hugging-face-memo-series-security",
+                "published_at": "2026-12-22T10:00:00+00:00",
+                "rss_text": "",
+            },
+            # Category allowlist on custom_lab: drop Product updates, keep Engineering
+            {
+                "blog_id": "custom_lab",
+                "blog_name": "Custom Lab",
+                "category": "lab",
+                "title": "New Enterprise Plugin Button",
+                "url": "https://custom.lab/product-update",
+                "published_at": "2026-12-23T10:00:00+00:00",
+                "categories": ["Product updates"],
+                "rss_text": "Product update.",
+            },
+            {
+                "blog_id": "custom_lab",
+                "blog_name": "Custom Lab",
+                "category": "lab",
+                "title": "Scaling Kernel Verification",
+                "url": "https://custom.lab/kernel-verify",
+                "published_at": "2026-12-23T09:00:00+00:00",
+                "categories": ["Engineering"],
+                "rss_text": "Deep engineering note.",
+            },
+            # Independent builder with "Newsletter" in title -> NEVER filtered by lab PR rules!
+            {
+                "blog_id": "simonwillison",
+                "blog_name": "Simon Willison",
+                "category": "builder",
+                "title": "What's New in My Agent Newsletter Architecture",
+                "url": "https://simonwillison.net/2026/Dec/23/newsletter-arch/",
+                "published_at": "2026-12-23T10:00:00+00:00",
+                "rss_text": "Independent builder engineering note.",
+            },
+        ]
+
+        survivors, stats = filter_and_rank_blog_posts(
+            items,
+            blogs_by_id=blogs_by_id,
+            window_days=7,
+            per_blog_cap=1,
+            now=now,
+        )
+        kept_urls = {p["url"] for p in survivors}
+        self.assertEqual(stats["dropped_pr"], 6)
+        self.assertIn("https://simonwillison.net/2026/Dec/23/newsletter-arch/", kept_urls)
+        self.assertIn("https://www.langchain.com/blog/how-current-models-misbehave", kept_urls)
+        self.assertIn("https://custom.lab/kernel-verify", kept_urls)
+        self.assertNotIn("https://custom.lab/product-update", kept_urls)
+        # With per_blog_cap=1, official /blog/huggingface/<slug> beats newer third-party /blog/vendorX/...
+        self.assertIn("https://huggingface.co/blog/huggingface/hugging-face-memo-series-security", kept_urls)
+        self.assertNotIn("https://huggingface.co/blog/vendorX/partner-post", kept_urls)
+
 
 if __name__ == "__main__":
     unittest.main()

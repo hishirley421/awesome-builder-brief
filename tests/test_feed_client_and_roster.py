@@ -1643,7 +1643,9 @@ class FeedClientAndRosterTests(unittest.TestCase):
             self.assertIn(readme, updated)
             rendered = readme.read_text(encoding="utf-8")
             self.assertIn("Boris Cherny", rendered)
-            self.assertIn("https://www.langchain.com/blog/rss.xml", rendered)
+            self.assertIn("[LangChain Blog](https://www.langchain.com/blog)", rendered)
+            self.assertIn("[Anthropic Engineering](https://www.anthropic.com/engineering)", rendered)
+            self.assertNotIn("| # |", rendered)
 
     def test_prepare_blogs_excludes_overridden_starter_id_and_honors_explicit_window_days(self) -> None:
         from builder_brief.feed_client import prepare_blogs_payload
@@ -1654,8 +1656,8 @@ class FeedClientAndRosterTests(unittest.TestCase):
             "generated_at": "2026-12-23T06:00:00Z",
             "items": [
                 {
-                    "blog_id": "anthropic_research",
-                    "blog_name": "Anthropic Research",
+                    "blog_id": "anthropic_engineering",
+                    "blog_name": "Anthropic Engineering",
                     "category": "lab",
                     "title": "Starter Central Post (Should Be Overridden)",
                     "url": "https://www.anthropic.com/research/old-mirror",
@@ -1675,7 +1677,7 @@ class FeedClientAndRosterTests(unittest.TestCase):
         }
         custom_replacement = [
             {
-                "blog_id": "anthropic_research",
+                "blog_id": "anthropic_engineering",
                 "blog_name": "Anthropic Custom Mirror",
                 "category": "lab",
                 "title": "Custom Mirror Post",
@@ -1699,7 +1701,7 @@ class FeedClientAndRosterTests(unittest.TestCase):
                     "window_days": 14,
                     "custom_blogs": [
                         {
-                            "id": "anthropic_research",
+                            "id": "anthropic_engineering",
                             "name": "Anthropic Custom Mirror",
                             "feed_url": "https://mirror.example/feed.xml",
                             "category": "lab",

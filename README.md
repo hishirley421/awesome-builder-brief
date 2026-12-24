@@ -29,13 +29,42 @@ Follow frontier AI builders, not influencers — turning noisy X timelines, mult
 <details>
 <summary><strong>Full Output Previews (click to expand)</strong></summary>
 
-| Mode 1 · X Deep Debates | Mode 2 Step 1 · Podcast Shortlist | Mode 2 Step 2 · Verified Deep-Nav |
-| :---: | :---: | :---: |
-| ![X Deep Debates preview](./docs/assets/sample-x-digest.webp) | ![Weekly Podcast Shortlist preview](./docs/assets/sample-podcast-weekly.webp) | ![Verified Episode Deep-Nav preview](./docs/assets/sample-podcast-deep-nav.webp) |
+Click any cover to open the full-resolution sheet.
 
-| Mode 3 Step 1 · Blog Weekly Shortlist | Mode 3 Step 2 · Blog Technical Deep-Dive |
-| :---: | :---: |
-| ![Weekly Blog Shortlist preview](./docs/assets/sample-blog-weekly.webp) | ![Blog Technical Deep-Dive preview](./docs/assets/sample-blog-deep-dive.webp) |
+<table>
+<tr>
+  <td align="center" width="33%">
+    <a href="./docs/assets/sample-x-digest.webp"><img src="./docs/assets/sample-x-digest-thumb.webp" alt="X Deep Debates" width="260"></a>
+    <br><b>X Deep Debates</b> · Mode 1
+    <br><sub>Full threads, articles &amp; top replies</sub>
+  </td>
+  <td align="center" width="33%">
+    <a href="./docs/assets/sample-podcast-weekly.webp"><img src="./docs/assets/sample-podcast-weekly-thumb.webp" alt="Weekly Podcast Shortlist" width="260"></a>
+    <br><b>Podcast Shortlist</b> · Mode 2 Step 1
+    <br><sub>Weekly radar, zero creator metrics</sub>
+  </td>
+  <td align="center" width="33%">
+    <a href="./docs/assets/sample-podcast-deep-nav.webp"><img src="./docs/assets/sample-podcast-deep-nav-thumb.webp" alt="Verified Episode Deep-Nav" width="260"></a>
+    <br><b>Verified Deep-Nav</b> · Mode 2 Step 2
+    <br><sub>Timestamp-verified chapter jump links</sub>
+  </td>
+</tr>
+</table>
+
+<table>
+<tr>
+  <td align="center" width="50%">
+    <a href="./docs/assets/sample-blog-weekly.webp"><img src="./docs/assets/sample-blog-weekly-thumb.webp" alt="Weekly Blog Shortlist" width="260"></a>
+    <br><b>Blog Weekly Shortlist</b> · Mode 3 Step 1
+    <br><sub>14 lab &amp; builder RSS feeds, paywall-honest</sub>
+  </td>
+  <td align="center" width="50%">
+    <a href="./docs/assets/sample-blog-deep-dive.webp"><img src="./docs/assets/sample-blog-deep-dive-thumb.webp" alt="Blog Technical Deep-Dive" width="260"></a>
+    <br><b>Blog Technical Deep-Dive</b> · Mode 3 Step 2
+    <br><sub>Full-text synthesis, optional /socratic-tutor</sub>
+  </td>
+</tr>
+</table>
 
 </details>
 
@@ -85,24 +114,7 @@ Starter X List: [https://x.com/i/lists/2122626655709729074](https://x.com/i/list
 <summary><strong>Starter YouTube Channels — 16 Curated Channels (click to expand)</strong></summary>
 
 <!-- ROSTER:YT:START -->
-| # | Channel | Handle | Category | Filter Rule |
-| :--- | :--- | :--- | :--- | :--- |
-| 1 | [Dwarkesh Patel](https://www.youtube.com/@dwarkeshpatel) | `@dwarkeshpatel` | `podcast` | Drop `<15 min` clips/Shorts |
-| 2 | [Latent Space](https://www.youtube.com/@latentspacepod) | `@latentspacepod` | `podcast` | Drop `<15 min` clips/Shorts |
-| 3 | [Cognitive Revolution](https://www.youtube.com/@CognitiveRevolutionPodcast) | `@CognitiveRevolutionPodcast` | `podcast` | Drop `<15 min` clips/Shorts |
-| 4 | [No Priors](https://www.youtube.com/@NoPriorsPodcast) | `@NoPriorsPodcast` | `podcast` | Drop `<15 min` clips/Shorts |
-| 5 | [Y Combinator](https://www.youtube.com/@ycombinator) | `@ycombinator` | `podcast` | Drop `<15 min` clips/Shorts; light AI/builder relevance filter |
-| 6 | [AI Engineer](https://www.youtube.com/@aiDotEngineer) | `@aiDotEngineer` | `talk` | Exempt from 15-min floor (drop `<3 min` Shorts) |
-| 7 | [Welch Labs](https://www.youtube.com/@WelchLabs) | `@WelchLabs` | `talk` | Exempt from 15-min floor (drop `<3 min` Shorts) |
-| 8 | [Andrej Karpathy](https://www.youtube.com/@AndrejKarpathy) | `@AndrejKarpathy` | `talk` | Exempt from 15-min floor (drop `<3 min` Shorts) |
-| 9 | [The Pragmatic Engineer](https://www.youtube.com/@pragmaticengineer) | `@pragmaticengineer` | `podcast` | Drop `<15 min` clips/Shorts |
-| 10 | [SemiAnalysis](https://www.youtube.com/@SemiAnalysis) | `@SemiAnalysis` | `podcast` | Drop `<15 min` clips/Shorts |
-| 11 | [Lenny's Podcast](https://www.youtube.com/@LennysPodcast) | `@LennysPodcast` | `mixed` | Drop `<15 min`; AI/builder topic or guest filter required |
-| 12 | [Sequoia Capital](https://www.youtube.com/@SequoiaCapital) | `@SequoiaCapital` | `mixed` | Drop `<15 min`; AI/training-data/builder filter required |
-| 13 | [a16z](https://www.youtube.com/@a16z) | `@a16z` | `mixed` | Drop `<15 min`; strict AI-only filter (drop crypto/macro/general VC) |
-| 14 | [Lex Fridman](https://www.youtube.com/@lexfridman) | `@lexfridman` | `mixed` | Drop `<15 min`; strict AI/builder filter (drop politics/MMA/history) |
-| 15 | [Ryan Peterman](https://www.youtube.com/@RyanLPeterman) | `@RyanLPeterman` | `mixed` | Drop `<15 min`; AI/engineering architecture filter (drop pure career/comp/interview-prep) |
-| 16 | [LangChain](https://www.youtube.com/@LangChain) | `@LangChain` | `vendor_filtered` | Drop `<10 min` & promos/tutorials; keep Interrupt & architecture interviews |
+[Dwarkesh Patel](https://www.youtube.com/@dwarkeshpatel) · [Latent Space](https://www.youtube.com/@latentspacepod) · [Cognitive Revolution](https://www.youtube.com/@CognitiveRevolutionPodcast) · [No Priors](https://www.youtube.com/@NoPriorsPodcast) · [Y Combinator](https://www.youtube.com/@ycombinator) · [AI Engineer](https://www.youtube.com/@aiDotEngineer) · [Welch Labs](https://www.youtube.com/@WelchLabs) · [Andrej Karpathy](https://www.youtube.com/@AndrejKarpathy) · [The Pragmatic Engineer](https://www.youtube.com/@pragmaticengineer) · [SemiAnalysis](https://www.youtube.com/@SemiAnalysis) · [Lenny's Podcast](https://www.youtube.com/@LennysPodcast) · [Sequoia Capital](https://www.youtube.com/@SequoiaCapital) · [a16z](https://www.youtube.com/@a16z) · [Lex Fridman](https://www.youtube.com/@lexfridman) · [Ryan Peterman](https://www.youtube.com/@RyanLPeterman) · [LangChain](https://www.youtube.com/@LangChain)
 <!-- ROSTER:YT:END -->
 
 </details>
@@ -111,22 +123,7 @@ Starter X List: [https://x.com/i/lists/2122626655709729074](https://x.com/i/list
 <summary><strong>Starter Builder Blogs — 14 Curated RSS/Atom Feeds (click to expand)</strong></summary>
 
 <!-- ROSTER:BLOG:START -->
-| # | Blog | Category | Feed | Filter Rule |
-| :--- | :--- | :--- | :--- | :--- |
-| 1 | [Anthropic Research](https://www.anthropic.com/research) | `lab` | [RSS/Atom](https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_anthropic_research.xml) | Community XML mirror; SSRF-safe HTML fetch for full article body |
-| 2 | [Hugging Face Blog](https://huggingface.co/blog) | `lab` | [RSS/Atom](https://huggingface.co/blog/feed.xml) | Prefer official `/blog/<slug>` research essays ahead of partner posts; HTML fetch for full body |
-| 3 | [LangChain Blog](https://www.langchain.com/blog) | `lab` | [RSS/Atom](https://www.langchain.com/blog/rss.xml) | CMS burst-timestamp & blank-title guard; HTML fetch for full body |
-| 4 | [Andrej Karpathy](https://karpathy.bearblog.dev/) | `builder` | [RSS/Atom](https://karpathy.bearblog.dev/feed/) | Full RSS/Atom text or SSRF-safe HTML fetch; cap `3`/blog |
-| 5 | [Boris Cherny](https://borischerny.com/) | `builder` | [RSS/Atom](https://borischerny.com/feed.xml) | Full RSS/Atom text or SSRF-safe HTML fetch; cap `3`/blog |
-| 6 | [Lilian Weng (Lil'Log)](https://lilianweng.github.io/) | `builder` | [RSS/Atom](https://lilianweng.github.io/index.xml) | Full RSS/Atom text or SSRF-safe HTML fetch; cap `3`/blog |
-| 7 | [Simon Willison](https://simonwillison.net/) | `builder` | [RSS/Atom](https://simonwillison.net/atom/entries/) | Long-form essays feed (/atom/entries/) excluding high-volume linkblog |
-| 8 | [Sebastian Raschka (Ahead of AI)](https://magazine.sebastianraschka.com/) | `builder` | [RSS/Atom](https://magazine.sebastianraschka.com/feed) | Substack same-title dedup & explicit paywall excerpt tagging |
-| 9 | [Nathan Lambert (Interconnects)](https://www.interconnects.ai/) | `builder` | [RSS/Atom](https://www.interconnects.ai/feed) | Full RSS feed with explicit paywall excerpt tagging |
-| 10 | [Chip Huyen](https://huyenchip.com/blog/) | `builder` | [RSS/Atom](https://huyenchip.com/feed.xml) | Full RSS/Atom text or SSRF-safe HTML fetch; cap `3`/blog |
-| 11 | [Eugene Yan](https://eugeneyan.com/) | `builder` | [RSS/Atom](https://eugeneyan.com/rss/) | Full RSS/Atom text or SSRF-safe HTML fetch; cap `3`/blog |
-| 12 | [Hamel Husain](https://hamel.dev/) | `builder` | [RSS/Atom](https://hamel.dev/index.xml) | Full RSS/Atom text or SSRF-safe HTML fetch; cap `3`/blog |
-| 13 | [Armin Ronacher (Lucumr)](https://lucumr.pocoo.org/) | `builder` | [RSS/Atom](https://lucumr.pocoo.org/feed.atom) | Full RSS/Atom text or SSRF-safe HTML fetch; cap `3`/blog |
-| 14 | [Mitchell Hashimoto](https://mitchellh.com/writing) | `builder` | [RSS/Atom](https://mitchellh.com/feed.xml) | Full RSS/Atom text or SSRF-safe HTML fetch; cap `3`/blog |
+[Anthropic Engineering](https://www.anthropic.com/engineering) · [Hugging Face Blog](https://huggingface.co/blog) · [LangChain Blog](https://www.langchain.com/blog) · [Andrej Karpathy](https://karpathy.bearblog.dev/) · [Boris Cherny](https://borischerny.com/) · [Lilian Weng (Lil'Log)](https://lilianweng.github.io/) · [Simon Willison](https://simonwillison.net/) · [Sebastian Raschka (Ahead of AI)](https://magazine.sebastianraschka.com/) · [Nathan Lambert (Interconnects)](https://www.interconnects.ai/) · [Chip Huyen](https://huyenchip.com/blog/) · [Eugene Yan](https://eugeneyan.com/) · [Hamel Husain](https://hamel.dev/) · [Armin Ronacher (Lucumr)](https://lucumr.pocoo.org/) · [Mitchell Hashimoto](https://mitchellh.com/writing)
 <!-- ROSTER:BLOG:END -->
 
 </details>
