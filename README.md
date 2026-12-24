@@ -11,10 +11,10 @@
 
 | Mode | What You Get | Depth & Verification |
 | :--- | :--- | :--- |
-| **1 · X Deep Debates** | High-signal discussions from 80 builders (daily or weekly) | Full long posts, X Articles, author threads, linked blogs & top replies |
-| **2 · Podcast Radar** | Weekly curated shortlist + on-demand episode deep-nav | Zero creator vanity metrics; 3-layer verified `[MM:SS]` jump links |
-| **3 · Builder Blogs** | Weekly shortlist across 14 lab & independent RSS feeds | Dual-layer lab PR filter, paywall-honest, optional [`/socratic-tutor`](https://github.com/janestreet/agent_skills/tree/main/socratic-tutor) |
-| **4 · GitHub & HN** | Daily/weekly rising GitHub repos + Hacker News Top 8 | 30-day newcomer dedup, README excerpts & attributed HN viewpoints |
+| **1&nbsp;·&nbsp;X&nbsp;Deep&nbsp;Debates** | High-signal discussions from 80 builders (daily/weekly) | Full long posts, X Articles, author threads, linked blogs & top replies |
+| **2&nbsp;·&nbsp;Podcast&nbsp;Radar** | Weekly curated shortlist + on-demand episode deep-nav | Zero creator vanity metrics; 3-layer verified `[MM:SS]` jump links |
+| **3&nbsp;·&nbsp;Builder&nbsp;Blogs** | Weekly shortlist across 14 lab & independent RSS feeds | Dual-layer lab PR filter, paywall-honest, optional [`/socratic-tutor`](https://github.com/janestreet/agent_skills/tree/main/socratic-tutor) |
+| **4&nbsp;·&nbsp;GitHub&nbsp;&amp;&nbsp;HN** | Daily/weekly rising GitHub repos + Hacker News Top 8 | 30-day newcomer dedup, README excerpts & attributed HN viewpoints |
 
 > **Zero-key Day 1 (`$0`) · Fully customizable (`BYOK`)** — Starts free on rolling central feeds (`en` / `zh` / `bilingual`). Swap in your own X List, YouTube channels, RSS blogs, prompts, or push target (in-chat, Obsidian, Telegram, Email, Feishu, Slack, Discord) anytime.
 
@@ -111,13 +111,13 @@ cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
 
 ## Why Awesome Builder Brief?
 
-| Capability | Typical Single-Feed Digest Skills | Awesome Builder Brief |
+| Dimension | Typical Single-Feed Digest Skills | Awesome Builder Brief |
 | :--- | :--- | :--- |
-| **Source Ownership** | Fixed central list (open a GitHub issue to request additions) | **Zero-key starter feed Day 1 + full BYOK** (`x.list_id`, `add-channel`, `add-blog`, `mute-*`) |
-| **Extraction Depth** | Short tweets only; single podcast recap without timestamps | **Full X Articles, threads, linked blogs & top replies** + 2-step podcast shortlist → chapter jump guide |
-| **Verification & Honesty** | Prompt-only guardrails; paywalled blogs often extrapolated | **Deterministic `brief verify-yt`** (`video_id`, `[MM:SS]`↔`?t=<S>`, bounds) + strict paywall disclosure |
-| **Headless Automation & Push** | Tied to one persistent agent (crontab pipes raw JSON) | **Real headless `brief auto`** (`AGENT_CMD` or zero-SDK REST) + turnkey Telegram/Email/Feishu/Slack/Obsidian hooks |
-| **Engineering Hygiene** | Daily feed commits pollute `main`; zero automated tests | **98 offline unit tests**, CI matrix, orphan `feeds` branch, SSRF checks & atomic locked state |
+| **Sources** | Fixed central list (open a GitHub issue to request additions) | **Zero-key starter feed Day 1 + full BYOK** (`x.list_id`, `add-channel`, `add-blog`, `mute-*`) |
+| **Depth** | Short tweets only; single podcast recap without timestamps | **Full X Articles, threads, linked blogs & top replies** + 2-step podcast shortlist → chapter jump guide |
+| **Verification** | Prompt-only guardrails; paywalled blogs often extrapolated | **Deterministic `brief verify-yt`** (`video_id`, `[MM:SS]` timestamps & bounds) + strict paywall disclosure |
+| **Automation** | Tied to one persistent agent (crontab pipes raw JSON) | **Real headless `brief auto`** (`AGENT_CMD` or zero-SDK REST) + Telegram, Email, Feishu, Slack & Obsidian hooks |
+| **Engineering** | Daily feed commits pollute `main`; zero automated tests | **98 offline unit tests**, CI matrix, orphan `feeds` branch, SSRF checks & atomic locked state |
 
 ---
 
