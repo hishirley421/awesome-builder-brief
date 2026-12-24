@@ -34,37 +34,37 @@ Click any cover to open the full-resolution sheet.
 
 <table>
 <tr>
-  <td align="center" width="33%">
+  <td align="center" width="33%" valign="top">
     <a href="./docs/assets/sample-x-digest.webp"><img src="./docs/assets/sample-x-digest-thumb.webp" alt="X Deep Debates" width="260"></a>
-    <br><b>X Deep Debates</b> · Mode 1
-    <br><sub>Full threads, articles &amp; top replies</sub>
+    <br><sub><b>X Deep Debates</b> · Mode 1</sub>
+    <br><sub>Threads, articles &amp; top replies</sub>
   </td>
-  <td align="center" width="33%">
+  <td align="center" width="33%" valign="top">
     <a href="./docs/assets/sample-podcast-weekly.webp"><img src="./docs/assets/sample-podcast-weekly-thumb.webp" alt="Weekly Podcast Shortlist" width="260"></a>
-    <br><b>Podcast Shortlist</b> · Mode 2 Step 1
-    <br><sub>Weekly radar, zero creator metrics</sub>
+    <br><sub><b>Podcast Shortlist</b> · Mode 2 Step 1</sub>
+    <br><sub>Weekly curated episode shortlist</sub>
   </td>
-  <td align="center" width="33%">
+  <td align="center" width="33%" valign="top">
     <a href="./docs/assets/sample-podcast-deep-nav.webp"><img src="./docs/assets/sample-podcast-deep-nav-thumb.webp" alt="Verified Episode Deep-Nav" width="260"></a>
-    <br><b>Verified Deep-Nav</b> · Mode 2 Step 2
-    <br><sub>Timestamp-verified chapter jump links</sub>
+    <br><sub><b>Episode Deep-Nav</b> · Mode 2 Step 2</sub>
+    <br><sub>Timestamp-verified chapter links</sub>
   </td>
 </tr>
 <tr>
-  <td align="center" width="33%">
+  <td align="center" width="33%" valign="top">
     <a href="./docs/assets/sample-blog-weekly.webp"><img src="./docs/assets/sample-blog-weekly-thumb.webp" alt="Weekly Blog Shortlist" width="260"></a>
-    <br><b>Blog Weekly Shortlist</b> · Mode 3 Step 1
-    <br><sub>14 lab &amp; builder RSS feeds, paywall-honest</sub>
+    <br><sub><b>Blog Shortlist</b> · Mode 3 Step 1</sub>
+    <br><sub>14 lab &amp; builder RSS feeds</sub>
   </td>
-  <td align="center" width="33%">
+  <td align="center" width="33%" valign="top">
     <a href="./docs/assets/sample-blog-deep-dive.webp"><img src="./docs/assets/sample-blog-deep-dive-thumb.webp" alt="Blog Technical Deep-Dive" width="260"></a>
-    <br><b>Blog Technical Deep-Dive</b> · Mode 3 Step 2
-    <br><sub>Full-text synthesis, optional /socratic-tutor</sub>
+    <br><sub><b>Blog Deep-Dive</b> · Mode 3 Step 2</sub>
+    <br><sub>Full-text essay breakdown</sub>
   </td>
-  <td align="center" width="33%">
+  <td align="center" width="33%" valign="top">
     <a href="./docs/assets/sample-gh-hn.webp"><img src="./docs/assets/sample-gh-hn-thumb.webp" alt="GitHub Trending and Hacker News" width="260"></a>
-    <br><b>GitHub &amp; HN</b> · Mode 4
-    <br><sub>Trending newcomers &amp; HN Top 8, zero keys</sub>
+    <br><sub><b>GitHub &amp; HN</b> · Mode 4</sub>
+    <br><sub>Trending repos &amp; HN Top 8</sub>
   </td>
 </tr>
 </table>

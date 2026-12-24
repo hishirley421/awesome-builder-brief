@@ -34,37 +34,37 @@
 
 <table>
 <tr>
-  <td align="center" width="33%">
+  <td align="center" width="33%" valign="top">
     <a href="./docs/assets/sample-x-digest-zh.webp"><img src="./docs/assets/sample-x-digest-zh-thumb.webp" alt="X 深度讨论" width="260"></a>
-    <br><b>X 深度讨论</b> · 模式一
+    <br><sub><b>X 深度讨论</b> · 模式一</sub>
     <br><sub>完整长帖、长文与高赞热评</sub>
   </td>
-  <td align="center" width="33%">
+  <td align="center" width="33%" valign="top">
     <a href="./docs/assets/sample-podcast-weekly-zh.webp"><img src="./docs/assets/sample-podcast-weekly-zh-thumb.webp" alt="每周播客精选" width="260"></a>
-    <br><b>每周播客精选</b> · 模式二 Step 1
-    <br><sub>周度筛选清单，零运营噪音</sub>
+    <br><sub><b>每周播客精选</b> · 模式二 Step 1</sub>
+    <br><sub>每周精选播客清单</sub>
   </td>
-  <td align="center" width="33%">
+  <td align="center" width="33%" valign="top">
     <a href="./docs/assets/sample-podcast-deep-nav-zh.webp"><img src="./docs/assets/sample-podcast-deep-nav-zh-thumb.webp" alt="单集时间戳导读" width="260"></a>
-    <br><b>单集时间戳导读</b> · 模式二 Step 2
+    <br><sub><b>单集时间戳导读</b> · 模式二 Step 2</sub>
     <br><sub>精准可跳转章节时间戳</sub>
   </td>
 </tr>
 <tr>
-  <td align="center" width="33%">
+  <td align="center" width="33%" valign="top">
     <a href="./docs/assets/sample-blog-weekly-zh.webp"><img src="./docs/assets/sample-blog-weekly-zh-thumb.webp" alt="每周博客精选" width="260"></a>
-    <br><b>每周博客精选</b> · 模式三 Step 1
-    <br><sub>14 个一线实验室与独立开发者源</sub>
+    <br><sub><b>每周博客精选</b> · 模式三 Step 1</sub>
+    <br><sub>14 个一线实验室与独立博客</sub>
   </td>
-  <td align="center" width="33%">
+  <td align="center" width="33%" valign="top">
     <a href="./docs/assets/sample-blog-deep-dive-zh.webp"><img src="./docs/assets/sample-blog-deep-dive-zh-thumb.webp" alt="博客原文精读" width="260"></a>
-    <br><b>博客原文精读</b> · 模式三 Step 2
+    <br><sub><b>博客原文精读</b> · 模式三 Step 2</sub>
     <br><sub>全文技术拆解，可选 /socratic-tutor</sub>
   </td>
-  <td align="center" width="33%">
+  <td align="center" width="33%" valign="top">
     <a href="./docs/assets/sample-gh-hn-zh.webp"><img src="./docs/assets/sample-gh-hn-zh-thumb.webp" alt="GitHub Trending 与 Hacker News" width="260"></a>
-    <br><b>GitHub &amp; HN</b> · 模式四
-    <br><sub>飙升新星与热榜实战评论，零密钥</sub>
+    <br><sub><b>GitHub &amp; HN</b> · 模式四</sub>
+    <br><sub>飙升新星与热榜实战评论</sub>
   </td>
 </tr>
 </table>
