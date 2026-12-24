@@ -4,6 +4,8 @@
 
 Awesome Builder Brief keeps its Python core free of messaging SDK bloat by outputting **pure standard Markdown**. When you want automated push delivery from `brief auto` (or manual piping from `brief demo` / agent runs), attach any lightweight script to `delivery.command` in `~/.awesome-builder-brief/config.json`.
 
+> **Push vs. Interactive Step-2 Deep-Dive**: One-way webhooks (Telegram Bot push, Feishu Custom Bot, Email, Slack, Discord) deliver full daily/weekly digests with clickable links straight to original X threads, YouTube videos, blogs, GitHub repos, and HN discussions. To trigger interactive **Step-2 Deep-Nav / Deep-Dive** (`#N` or pasting a new URL), reply inside your coding agent (Claude Code / Codex / Cursor / Antigravity) — or reply directly in chat when running inside a two-way persistent agent such as OpenClaw.
+
 ---
 
 ## How `delivery.command` Works
@@ -24,6 +26,17 @@ mkdir -p ~/.awesome-builder-brief/hooks
 ```
 
 Every script below uses **Python 3.9+ standard library only** (`0` extra pip packages) and reads secrets strictly from `~/.awesome-builder-brief/.env` (`chmod 600`).
+
+### Optional Attribution Footer (Default: Off)
+
+Every push hook below supports an opt-in attribution line via `~/.awesome-builder-brief/.env`:
+
+```dotenv
+# Optional (default off): append a subtle repo credit line when sharing digests externally
+BRIEF_ATTRIBUTION=1
+```
+
+Leave `BRIEF_ATTRIBUTION` unset (or `0`) for completely clean digests with zero footer.
 
 ---
 
@@ -55,22 +68,28 @@ If you read digests in Obsidian, Notion Import, or any Markdown folder, no hook 
    ```bash
    python3 -c 'import json, os, urllib.request; env=dict(l.split("=",1) for l in open(os.path.expanduser("~/.awesome-builder-brief/.env")) if "=" in l and not l.startswith("#")); tok=env["TELEGRAM_BOT_TOKEN"].strip(); data=json.loads(urllib.request.urlopen(f"https://api.telegram.org/bot{tok}/getUpdates").read()); print(data["result"][-1]["message"]["chat"]["id"])'
    ```
-6. Save `TELEGRAM_CHAT_ID=<your_chat_id>` in `~/.awesome-builder-brief/.env`.
+6. Save `TELEGRAM_CHAT_ID=<your_numeric_chat_id>` in `~/.awesome-builder-brief/.env` (note: use the numeric ID, not the bot's `@username`).
 
 ### Step B — Save `~/.awesome-builder-brief/hooks/send_telegram.py`
+
+This hook converts pure standard Markdown into clean **Telegram HTML** (bold headings, clickable links, inline code chips, blockquotes for community replies) so underscores in `@handles` or repo names never break parsing, and splits long digests cleanly across natural section/paragraph boundaries.
 
 ```python
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import html
 import json
 import os
+import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
-MAX_LEN = 3900
+MAX_LEN = 3800
+ATTRIBUTION_MD = "\n\n---\n*Generated with [Awesome Builder Brief](https://github.com/hishirley421/awesome-builder-brief)*"
 
 
 def load_env(path: Path) -> dict[str, str]:
@@ -84,18 +103,95 @@ def load_env(path: Path) -> dict[str, str]:
     return env
 
 
-def chunk_text(text: str, limit: int = MAX_LEN) -> list[str]:
+def _inline_to_html(text: str) -> str:
+    tokens: list[str] = []
+
+    def _stash(rendered: str) -> str:
+        idx = len(tokens)
+        tokens.append(rendered)
+        return f"\x00T{idx}\x00"
+
+    # Extract code spans and Markdown links before HTML-escaping prose
+    text = re.sub(
+        r"`([^`]+)`",
+        lambda m: _stash(f"<code>{html.escape(m.group(1))}</code>"),
+        text,
+    )
+    text = re.sub(
+        r"\[([^\]]+)\]\((https?://[^)\s]+)\)",
+        lambda m: _stash(f'<a href="{html.escape(m.group(2), quote=True)}">{html.escape(m.group(1))}</a>'),
+        text,
+    )
+    escaped = html.escape(text)
+    escaped = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", escaped)
+    escaped = re.sub(r"(?<!\*)\*([^*]+?)\*(?!\*)", r"<i>\1</i>", escaped)
+    for idx, rendered in enumerate(tokens):
+        escaped = escaped.replace(f"\x00T{idx}\x00", rendered)
+    return escaped
+
+
+def md_to_telegram_html(md_text: str) -> str:
+    out: list[str] = []
+    quote_buf: list[str] = []
+
+    def _flush_quote() -> None:
+        if quote_buf:
+            out.append("<blockquote>" + "\n".join(quote_buf) + "</blockquote>")
+            quote_buf.clear()
+
+    for raw_line in md_text.splitlines():
+        line = raw_line.rstrip()
+        stripped = line.strip()
+        if stripped.startswith(">"):
+            quote_buf.append(_inline_to_html(stripped[1:].lstrip()))
+            continue
+        _flush_quote()
+        if not stripped:
+            out.append("")
+        elif stripped in ("---", "***", "___"):
+            out.append("────────────")
+        elif re.match(r"^#{1,3}\s+", stripped):
+            heading = re.sub(r"^#{1,3}\s+", "", stripped)
+            out.append(f"<b>{_inline_to_html(heading)}</b>")
+        elif re.match(r"^[-*]\s+", stripped):
+            out.append("• " + _inline_to_html(re.sub(r"^[-*]\s+", "", stripped)))
+        elif stripped.startswith("|") and stripped.endswith("|"):
+            cells = [c.strip() for c in stripped.strip("|").split("|")]
+            if all(re.fullmatch(r":?-+:?", c) for c in cells if c):
+                continue
+            out.append(" · ".join(_inline_to_html(c) for c in cells if c))
+        else:
+            out.append(_inline_to_html(line))
+    _flush_quote()
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
+
+
+def chunk_html_blocks(html_text: str, limit: int = MAX_LEN) -> list[str]:
+    blocks = html_text.split("\n\n")
     chunks: list[str] = []
-    rest = text.strip()
-    while rest:
-        if len(rest) <= limit:
-            chunks.append(rest)
-            break
-        cut = rest.rfind("\n", 0, limit)
-        if cut < limit // 2:
-            cut = limit
-        chunks.append(rest[:cut].rstrip())
-        rest = rest[cut:].lstrip()
+    cur: list[str] = []
+    cur_len = 0
+    for blk in blocks:
+        add_len = len(blk) + (2 if cur else 0)
+        if cur and cur_len + add_len > limit:
+            chunks.append("\n\n".join(cur))
+            cur, cur_len = [blk], len(blk)
+        elif len(blk) > limit:
+            if cur:
+                chunks.append("\n\n".join(cur))
+                cur, cur_len = [], 0
+            for part in blk.splitlines():
+                if cur and cur_len + len(part) + 1 > limit:
+                    chunks.append("\n".join(cur))
+                    cur, cur_len = [part], len(part)
+                else:
+                    cur.append(part)
+                    cur_len += len(part) + (1 if len(cur) > 1 else 0)
+        else:
+            cur.append(blk)
+            cur_len += add_len
+    if cur:
+        chunks.append("\n\n".join(cur))
     return chunks
 
 
@@ -126,14 +222,20 @@ def main() -> int:
     body = sys.stdin.read().strip()
     if not body:
         return 0
-    for chunk in chunk_text(body):
+    if env.get("BRIEF_ATTRIBUTION", "").strip().lower() in ("1", "true", "yes"):
+        body += ATTRIBUTION_MD
+    rendered = md_to_telegram_html(body)
+    chunks = chunk_html_blocks(rendered)
+    for idx, chunk in enumerate(chunks):
         try:
-            post_chunk(token, chat_id, chunk, "Markdown")
+            post_chunk(token, chat_id, chunk, "HTML")
         except urllib.error.HTTPError as exc:
             if exc.code == 400:
-                post_chunk(token, chat_id, chunk, None)
+                post_chunk(token, chat_id, re.sub(r"<[^>]+>", "", chunk), None)
             else:
                 raise
+        if idx + 1 < len(chunks):
+            time.sleep(0.4)
     return 0
 
 
@@ -179,6 +281,8 @@ import sys
 import urllib.request
 from pathlib import Path
 
+ATTRIBUTION_MD = "\n\n---\nGenerated with Awesome Builder Brief: https://github.com/hishirley421/awesome-builder-brief"
+
 
 def load_env(path: Path) -> dict[str, str]:
     env = dict(os.environ)
@@ -202,6 +306,8 @@ def main() -> int:
     body = sys.stdin.read().strip()
     if not body:
         return 0
+    if env.get("BRIEF_ATTRIBUTION", "").strip().lower() in ("1", "true", "yes"):
+        body += ATTRIBUTION_MD
     kind = os.environ.get("BRIEF_KIND", "digest")
     today = dt.date.today().isoformat()
     payload = {
@@ -257,6 +363,7 @@ import urllib.request
 from pathlib import Path
 
 MAX_BYTES = 18000
+ATTRIBUTION_MD = "\n\n---\n*Generated with [Awesome Builder Brief](https://github.com/hishirley421/awesome-builder-brief)*"
 
 
 def load_env(path: Path) -> dict[str, str]:
@@ -302,6 +409,8 @@ def main() -> int:
     body = sys.stdin.read().strip()
     if not body:
         return 0
+    if env.get("BRIEF_ATTRIBUTION", "").strip().lower() in ("1", "true", "yes"):
+        body += ATTRIBUTION_MD
     lines = body.splitlines()
     title = lines[0].lstrip("# ").strip() if lines and lines[0].startswith("#") else "Awesome Builder Brief"
     content = "\n".join(lines[1:]).strip() if lines and lines[0].startswith("#") else body
@@ -350,6 +459,8 @@ import sys
 import urllib.request
 from pathlib import Path
 
+ATTRIBUTION_MD = "\n\n---\n*Generated with [Awesome Builder Brief](https://github.com/hishirley421/awesome-builder-brief)*"
+
 
 def load_env(path: Path) -> dict[str, str]:
     env = dict(os.environ)
@@ -382,6 +493,8 @@ def main() -> int:
     body = sys.stdin.read().strip()
     if not body:
         return 0
+    if env.get("BRIEF_ATTRIBUTION", "").strip().lower() in ("1", "true", "yes"):
+        body += ATTRIBUTION_MD
     if env.get("DISCORD_WEBHOOK_URL"):
         url, field, limit = env["DISCORD_WEBHOOK_URL"], "content", 1900
     elif env.get("SLACK_WEBHOOK_URL"):

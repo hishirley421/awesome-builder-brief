@@ -62,7 +62,9 @@ Real generated outputs (click any cover to open the full-resolution sheet):
 </table>
 
 - **Raw Markdown samples**: [X Deep Debates](./samples/sample-x-digest.md) · [Weekly Podcast Shortlist](./samples/sample-podcast-weekly.md) · [Verified Episode Deep-Nav](./samples/sample-podcast-deep-nav.md) · [Weekly Blog Shortlist](./samples/sample-blog-weekly.md) · [Blog Technical Deep-Dive](./samples/sample-blog-deep-dive.md) · [GitHub & Hacker News](./samples/sample-gh-hn.md)
-- **Optional Step-2 mastery add-on**: Install Jane Street's [`socratic-tutor`](https://github.com/janestreet/agent_skills/tree/main/socratic-tutor) skill to run `/socratic-tutor` right after a Blog Deep-Dive for diagnostic placement, a level 0–5 skill map, and Socratic Q&A.
+- **Composable skill add-ons**:
+  - **Shareable paper cards**: Visual preview sheets above are inspired by Tw93's [`kami`](https://github.com/tw93/kami) skill — install [`kami`](https://github.com/tw93/kami) alongside this skill to turn any Markdown brief into shareable paper cards.
+  - **Interactive mastery**: Install Jane Street's [`socratic-tutor`](https://github.com/janestreet/agent_skills/tree/main/socratic-tutor) skill to run `/socratic-tutor` right after a Blog Deep-Dive for diagnostic placement, a level 0–5 skill map, and Socratic Q&A.
 - **Need verbatim transcripts or illustrated long-form articles?** See [`youtube-transcript-scraper-and-summary`](https://github.com/hishirley421/youtube-transcript-scraper-and-summary).
 
 ---
