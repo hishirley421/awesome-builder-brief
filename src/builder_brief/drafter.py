@@ -30,9 +30,11 @@ from builder_brief.config import (
 from builder_brief.feed_client import (
     _http_get_json,
     prepare_blogs_payload,
+    prepare_gh_hn_payload,
     prepare_podcast_week_payload,
     prepare_x_payload,
 )
+from builder_brief.gh_hn_fetcher import record_gh_hn_digest
 from builder_brief.io_utils import (
     atomic_write_text,
     get_thread_session,
@@ -45,7 +47,7 @@ from builder_brief.x_fetcher import record_x_digest
 from builder_brief.youtube_transcript import build_chapter_buckets, fetch_transcript
 
 _DEFAULT_LOCAL_DIR = DEFAULT_LOCAL_DIR
-_SUPPORTED_KINDS = frozenset({"x", "podcast-week", "yt", "blog", "blog-deep"})
+_SUPPORTED_KINDS = frozenset({"x", "podcast-week", "yt", "blog", "blog-deep", "gh-hn"})
 _SUPPORTED_PROVIDERS = frozenset({"openai", "gemini", "anthropic"})
 
 _DEFAULT_BASE_URLS = {
@@ -396,6 +398,16 @@ def _build_prompts(
         user_prompt = f"[Mode: blog]\n\n{ctx}"
     elif eff_kind == "blog-deep":
         user_prompt = f"[Mode: blog-deep]\n\n{_format_blog_deep_context(payload)}"
+    elif eff_kind == "gh-hn":
+        ctx = str(payload.get("context_text") or "").strip()
+        if not ctx:
+            fallback_obj = {
+                "github": payload.get("github") or {},
+                "hacker_news": payload.get("hacker_news") or {},
+                "stats": payload.get("stats") or {},
+            }
+            ctx = json.dumps(fallback_obj, ensure_ascii=False, indent=2)
+        user_prompt = f"[Mode: gh-hn]\n\n{ctx}"
     else:
         user_prompt = f"[Mode: yt]\n\n{_format_yt_context(payload)}"
 
@@ -645,6 +657,8 @@ def _resolve_digest_subpath(kind: str, target_id: str, tz_name: str) -> tuple[st
         safe_id = re.sub(r"[^A-Za-z0-9_-]", "", (target_id or "").strip())[:40]
         fname = f"{date_str}-{safe_id}.md" if safe_id else f"{date_str}.md"
         return "blog-deep-dive", fname
+    if kind == "gh-hn":
+        return "gh-hn", f"{date_str}.md"
     safe_id = re.sub(r"[^A-Za-z0-9_-]", "", (target_id or "").strip())
     fname = f"{date_str}-{safe_id}.md" if safe_id else f"{date_str}.md"
     return "podcast-deep-nav", fname
@@ -800,6 +814,17 @@ def run_auto(
             _emit_error("Draft returned empty output for target 'blog'", eff_env)
             return 1
         target_id = ""
+    elif target_norm == "gh-hn":
+        try:
+            payload = prepare_gh_hn_payload(cfg, user_dir=u_dir, live=live, repo_root=repo_root)
+            draft_md = draft_from_payload("gh-hn", payload, env=env)
+        except Exception as exc:
+            _emit_error(str(exc).strip() or repr(exc), eff_env)
+            return 1
+        if not draft_md.strip():
+            _emit_error("Draft returned empty output for target 'gh-hn'", eff_env)
+            return 1
+        target_id = ""
     elif target_norm == "blog-deep":
         if not url or not str(url).strip():
             _emit_error("--url is required when running auto blog-deep", eff_env)
@@ -883,6 +908,17 @@ def run_auto(
     elif target_norm == "blog":
         try:
             record_blog_digest(
+                draft_md,
+                u_dir / "state",
+                tz_name=tz_name,
+                retention_days=resolve_retention_days(cfg),
+            )
+        except Exception as exc:
+            _emit_error(str(exc).strip() or repr(exc), eff_env)
+            return 1
+    elif target_norm == "gh-hn":
+        try:
+            record_gh_hn_digest(
                 draft_md,
                 u_dir / "state",
                 tz_name=tz_name,

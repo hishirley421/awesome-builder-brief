@@ -311,6 +311,57 @@
         }
       }
     },
+    "gh_hn": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "mode",
+        "frequency",
+        "schedule_time",
+        "weekly_day",
+        "since"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "central_feed",
+            "byok"
+          ]
+        },
+        "frequency": {
+          "type": "string",
+          "enum": [
+            "daily",
+            "weekly",
+            "on_demand",
+            "off"
+          ]
+        },
+        "schedule_time": {
+          "type": "string",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+        },
+        "weekly_day": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "since": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "daily",
+            "weekly"
+          ]
+        }
+      }
+    },
     "delivery": {
       "type": "object",
       "additionalProperties": false,

@@ -46,14 +46,14 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
     def test_all_prompts_load_and_use_pure_markdown_without_feishu_html_whitelist(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             prompts = load_prompts(
-                ["x-digest", "podcast-weekly", "podcast-deep-nav", "blog-weekly", "blog-deep-dive", "translate"],
+                ["x-digest", "podcast-weekly", "podcast-deep-nav", "blog-weekly", "blog-deep-dive", "gh-hn", "translate"],
                 user_dir=Path(tmp),
                 repo_root=REPO_ROOT,
             )
 
         self.assertEqual(
             set(prompts.keys()),
-            {"x-digest", "podcast-weekly", "podcast-deep-nav", "blog-weekly", "blog-deep-dive", "translate"},
+            {"x-digest", "podcast-weekly", "podcast-deep-nav", "blog-weekly", "blog-deep-dive", "gh-hn", "translate"},
         )
         for name, content in prompts.items():
             self.assertTrue(content.strip(), f"Prompt {name!r} must not be empty")
@@ -99,6 +99,13 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
         self.assertIn("intellectual spine", blog_deep_prompt.lower())
         self.assertNotIn("Want to drill into", blog_deep_prompt)
 
+        gh_hn_prompt = prompts["gh-hn"]
+        self.assertIn("30-Second Scan", gh_hn_prompt)
+        self.assertIn("GitHub Trending Newcomers", gh_hn_prompt)
+        self.assertIn("Hacker News Top 8", gh_hn_prompt)
+        self.assertIn("Sources", gh_hn_prompt)
+        self.assertIn("fabricat", gh_hn_prompt.lower())
+
         translate_prompt = prompts["translate"]
         for mode_tok in ("en", "zh", "bilingual"):
             self.assertIn(mode_tok, translate_prompt)
@@ -110,11 +117,13 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
         deep_sample = resolve_bundled_text("samples", "sample-podcast-deep-nav.md", repo_root=REPO_ROOT)
         blog_weekly_sample = resolve_bundled_text("samples", "sample-blog-weekly.md", repo_root=REPO_ROOT)
         blog_deep_sample = resolve_bundled_text("samples", "sample-blog-deep-dive.md", repo_root=REPO_ROOT)
+        gh_hn_sample = resolve_bundled_text("samples", "sample-gh-hn.md", repo_root=REPO_ROOT)
         x_sample_zh = resolve_bundled_text("samples", "sample-x-digest.zh-CN.md", repo_root=REPO_ROOT)
         weekly_sample_zh = resolve_bundled_text("samples", "sample-podcast-weekly.zh-CN.md", repo_root=REPO_ROOT)
         deep_sample_zh = resolve_bundled_text("samples", "sample-podcast-deep-nav.zh-CN.md", repo_root=REPO_ROOT)
         blog_weekly_sample_zh = resolve_bundled_text("samples", "sample-blog-weekly.zh-CN.md", repo_root=REPO_ROOT)
         blog_deep_sample_zh = resolve_bundled_text("samples", "sample-blog-deep-dive.zh-CN.md", repo_root=REPO_ROOT)
+        gh_hn_sample_zh = resolve_bundled_text("samples", "sample-gh-hn.zh-CN.md", repo_root=REPO_ROOT)
 
         for label, sample_text in (
             ("sample-x-digest.md", x_sample),
@@ -122,16 +131,25 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             ("sample-podcast-deep-nav.md", deep_sample),
             ("sample-blog-weekly.md", blog_weekly_sample),
             ("sample-blog-deep-dive.md", blog_deep_sample),
+            ("sample-gh-hn.md", gh_hn_sample),
             ("sample-x-digest.zh-CN.md", x_sample_zh),
             ("sample-podcast-weekly.zh-CN.md", weekly_sample_zh),
             ("sample-podcast-deep-nav.zh-CN.md", deep_sample_zh),
             ("sample-blog-weekly.zh-CN.md", blog_weekly_sample_zh),
             ("sample-blog-deep-dive.zh-CN.md", blog_deep_sample_zh),
+            ("sample-gh-hn.zh-CN.md", gh_hn_sample_zh),
         ):
             self.assertTrue(sample_text.strip(), f"{label} must not be empty")
             lowered = sample_text.lower()
             for tag in _FORBIDDEN_HTML_TAGS:
                 self.assertNotIn(tag, lowered, f"{label} must not contain raw HTML {tag!r}")
+
+        # Verify GH-HN samples stay clean without raw HN points/comment counts or chat CTAs
+        for label, gh_text in (("sample-gh-hn.md", gh_hn_sample), ("sample-gh-hn.zh-CN.md", gh_hn_sample_zh)):
+            self.assertIn("https://github.com/vllm-project/vllm", gh_text, label)
+            self.assertIn("https://news.ycombinator.com/item?id=", gh_text, label)
+            self.assertNotRegex(gh_text, r"\b\d+\s+(?:points|comments)\b", label)
+            self.assertNotRegex(gh_text, r"\d+\s*条评论", label)
 
         # Verify podcast weekly samples also stay clean archival docs without embedded chat CTA
         self.assertNotIn("Reply with any number", weekly_sample)
@@ -140,14 +158,14 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
         # Verify blog Step 1 & Step 2 contracts (2B paywall disclosure once in Sources only, clean archival doc, generous ceiling)
         en_body, en_sources = blog_weekly_sample.split("## Sources", 1)
         self.assertNotIn("Paywalled", en_body)
-        self.assertIn("paywalled: `1` (`#3`)", en_sources)
+        self.assertIn("paywalled: `1` (`#2`)", en_sources)
         self.assertNotIn("Reply with any number", blog_weekly_sample)
         self.assertNotIn("/socratic-tutor", blog_weekly_sample)
         self.assertLessEqual(len(re.findall(r"[A-Za-z0-9_'-]+", blog_weekly_sample)), 2500)
 
         zh_body, zh_sources = blog_weekly_sample_zh.split("## 数据来源", 1)
         self.assertNotIn("付费墙", zh_body)
-        self.assertIn("付费墙/仅摘录：`1` 篇（`#3`）", zh_sources)
+        self.assertIn("付费墙/仅摘录：`1` 篇（`#2`）", zh_sources)
         self.assertNotIn("回复任意编号", blog_weekly_sample_zh)
         self.assertNotIn("/socratic-tutor", blog_weekly_sample_zh)
         self.assertLessEqual(len(re.findall(r"[\u4e00-\u9fff]", blog_weekly_sample_zh)), 3500)
@@ -156,14 +174,14 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             ("sample-blog-deep-dive.md", blog_deep_sample),
             ("sample-blog-deep-dive.zh-CN.md", blog_deep_sample_zh),
         ):
-            self.assertIn("https://borischerny.com/ai/2026/12/21/software-singularity.html", deep_blog, label)
+            self.assertIn("https://www.langchain.com/blog/machine-learning-eval-scores", deep_blog, label)
             self.assertNotIn("/socratic-tutor", deep_blog, label)
             self.assertNotIn("Want to drill into", deep_blog, label)
             self.assertNotIn("想针对某个硬核概念", deep_blog, label)
             self.assertNotIn("Critical Trade-offs & Open Questions", deep_blog, label)
             self.assertNotIn("关键权衡与值得追问的开放问题", deep_blog, label)
 
-        expected_vid = "Ghu6Od2nCuA"
+        expected_vid = "ZEheHVY89Iw"
         for deep_label, deep_text in (
             ("sample-podcast-deep-nav.md", deep_sample),
             ("sample-podcast-deep-nav.zh-CN.md", deep_sample_zh),
@@ -172,7 +190,7 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             ok, errors = verify_deep_nav_markdown(
                 deep_text,
                 video_id=expected_vid,
-                duration_seconds=9229,
+                duration_seconds=4246,
             )
             self.assertTrue(ok, msg=f"verify_deep_nav_markdown failed for {deep_label}: {errors}")
             self.assertEqual(errors, [], deep_label)
@@ -270,6 +288,8 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
                     "docs/assets/sample-blog-weekly-thumb.webp",
                     "docs/assets/sample-blog-deep-dive.webp",
                     "docs/assets/sample-blog-deep-dive-thumb.webp",
+                    "docs/assets/sample-gh-hn.webp",
+                    "docs/assets/sample-gh-hn-thumb.webp",
                 ),
                 (
                     "samples/sample-x-digest.md",
@@ -277,6 +297,7 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
                     "samples/sample-podcast-deep-nav.md",
                     "samples/sample-blog-weekly.md",
                     "samples/sample-blog-deep-dive.md",
+                    "samples/sample-gh-hn.md",
                 ),
             ),
             (
@@ -295,6 +316,8 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
                     "docs/assets/sample-blog-weekly-zh-thumb.webp",
                     "docs/assets/sample-blog-deep-dive-zh.webp",
                     "docs/assets/sample-blog-deep-dive-zh-thumb.webp",
+                    "docs/assets/sample-gh-hn-zh.webp",
+                    "docs/assets/sample-gh-hn-zh-thumb.webp",
                 ),
                 (
                     "samples/sample-x-digest.zh-CN.md",
@@ -302,6 +325,7 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
                     "samples/sample-podcast-deep-nav.zh-CN.md",
                     "samples/sample-blog-weekly.zh-CN.md",
                     "samples/sample-blog-deep-dive.zh-CN.md",
+                    "samples/sample-gh-hn.zh-CN.md",
                 ),
             ),
         ):

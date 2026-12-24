@@ -23,6 +23,13 @@ from builder_brief.blog_fetcher import (
     load_blog_state,
     poll_blogs_live,
 )
+from builder_brief.gh_hn_fetcher import (
+    apply_seen_history_to_snapshot,
+    format_gh_hn_context,
+    load_gh_hn_state,
+    poll_gh_hn_live,
+    resolve_since,
+)
 from builder_brief.config import (
     CENTRAL_FEED_BASE,
     DEFAULT_USER_DIR,
@@ -501,7 +508,7 @@ def build_central_feeds(
     now: datetime | None = None,
     repo_root: Path | None = None,
 ) -> dict[str, Any]:
-    """Build central orphan-branch snapshots (feed-x, feed-x-weekly, feed-podcast-state, feed-podcasts-pool)."""
+    """Build central orphan-branch snapshots (feed-x, feed-x-weekly, feed-podcast-state, feed-podcasts-pool, feed-blogs, feed-gh-hn)."""
     out_path = Path(out_dir)
     out_path.mkdir(parents=True, exist_ok=True)
     now_utc = _normalize_utc_now(now)
@@ -741,6 +748,125 @@ def build_central_feeds(
     feed_blogs_path = out_path / "feed-blogs.json"
     atomic_json_write(feed_blogs_path, feed_blogs_doc)
 
+    # 4. GitHub Trending (daily & weekly) + Hacker News Top snapshot (zero-key, per-source isolated)
+    prev_gh_hn_doc = _load_previous_feed_json(
+        "feed-gh-hn.json",
+        prev_feeds_dir=prev_feeds_dir,
+        prev_feeds_base_url=prev_feeds_base_url,
+    )
+    default_gh_daily: dict[str, Any] = {
+        "since": "daily",
+        "url": "https://github.com/trending?since=daily",
+        "repos": [],
+        "fresh_repos": [],
+        "recurring_repos": [],
+        "raw_count": 0,
+    }
+    default_gh_weekly: dict[str, Any] = {
+        "since": "weekly",
+        "url": "https://github.com/trending?since=weekly",
+        "repos": [],
+        "fresh_repos": [],
+        "recurring_repos": [],
+        "raw_count": 0,
+    }
+    default_hn_empty: dict[str, Any] = {"items": [], "raw_count": 0, "window_hours": 36, "limit": 8}
+
+    gh_daily_data = copy.deepcopy(default_gh_daily)
+    gh_weekly_data = copy.deepcopy(default_gh_weekly)
+    hn_data = copy.deepcopy(default_hn_empty)
+    gh_daily_err = ""
+    gh_weekly_err = ""
+    hn_err = ""
+
+    try:
+        d_snap, d_stats = poll_gh_hn_live(since="daily", now=now_utc)
+        if isinstance(d_snap.get("github"), dict):
+            gh_daily_data = copy.deepcopy(d_snap["github"])
+        if isinstance(d_snap.get("hacker_news"), dict):
+            hn_data = copy.deepcopy(d_snap["hacker_news"])
+        gh_daily_err = str(d_stats.get("gh_error") or "").strip()
+        hn_err = str(d_stats.get("hn_error") or "").strip()
+    except Exception as exc:
+        err_msg = redact_secrets(str(exc).strip() or repr(exc))
+        gh_daily_err = err_msg
+        hn_err = err_msg
+        print(f"[WARN] GitHub/HN daily feed build failed: {err_msg}", file=sys.stderr)
+
+    try:
+        w_snap, w_stats = poll_gh_hn_live(since="weekly", include_hn=False, now=now_utc)
+        if isinstance(w_snap.get("github"), dict):
+            gh_weekly_data = copy.deepcopy(w_snap["github"])
+        gh_weekly_err = str(w_stats.get("gh_error") or "").strip()
+    except Exception as exc:
+        gh_weekly_err = redact_secrets(str(exc).strip() or repr(exc))
+        print(f"[WARN] GitHub weekly feed build failed: {gh_weekly_err}", file=sys.stderr)
+
+    gh_daily_ok = bool(gh_daily_data.get("repos")) and not gh_daily_err
+    gh_weekly_ok = bool(gh_weekly_data.get("repos")) and not gh_weekly_err
+    hn_ok = bool(hn_data.get("items")) and not hn_err
+
+    if not gh_daily_ok and isinstance(prev_gh_hn_doc, dict):
+        prev_d = prev_gh_hn_doc.get("daily") if isinstance(prev_gh_hn_doc.get("daily"), dict) else {}
+        if isinstance(prev_d.get("github"), dict) and prev_d["github"].get("repos"):
+            gh_daily_data = copy.deepcopy(prev_d["github"])
+    if not gh_weekly_ok and isinstance(prev_gh_hn_doc, dict):
+        prev_w = prev_gh_hn_doc.get("weekly") if isinstance(prev_gh_hn_doc.get("weekly"), dict) else {}
+        if isinstance(prev_w.get("github"), dict) and prev_w["github"].get("repos"):
+            gh_weekly_data = copy.deepcopy(prev_w["github"])
+    if not hn_ok and isinstance(prev_gh_hn_doc, dict):
+        prev_d = prev_gh_hn_doc.get("daily") if isinstance(prev_gh_hn_doc.get("daily"), dict) else {}
+        if isinstance(prev_d.get("hacker_news"), dict) and prev_d["hacker_news"].get("items"):
+            hn_data = copy.deepcopy(prev_d["hacker_news"])
+
+    gh_hn_err_parts: list[str] = []
+    if not gh_daily_ok:
+        gh_hn_err_parts.append(f"gh_daily: {gh_daily_err or 'empty'}")
+    if not gh_weekly_ok:
+        gh_hn_err_parts.append(f"gh_weekly: {gh_weekly_err or 'empty'}")
+    if not hn_ok:
+        gh_hn_err_parts.append(f"hn: {hn_err or 'empty'}")
+    gh_hn_error = "; ".join(gh_hn_err_parts)
+
+    if gh_daily_ok and gh_weekly_ok and hn_ok:
+        gh_hn_status = "ok"
+    elif gh_daily_ok or gh_weekly_ok or hn_ok:
+        gh_hn_status = "partial"
+    else:
+        gh_hn_status = "error"
+
+    gh_hn_daily_snap = {
+        "since": "daily",
+        "github": gh_daily_data,
+        "hacker_news": copy.deepcopy(hn_data),
+        "fetched_at": now_iso,
+    }
+    gh_hn_weekly_snap = {
+        "since": "weekly",
+        "github": gh_weekly_data,
+        "hacker_news": copy.deepcopy(hn_data),
+        "fetched_at": now_iso,
+    }
+    gh_daily_count = len(gh_daily_data.get("repos") or [])
+    gh_weekly_count = len(gh_weekly_data.get("repos") or [])
+    hn_count = len(hn_data.get("items") or [])
+    feed_gh_hn_doc = {
+        "generated_at": now_iso,
+        "daily": gh_hn_daily_snap,
+        "weekly": gh_hn_weekly_snap,
+        "stats": {
+            "status": gh_hn_status,
+            "error": gh_hn_error,
+            "gh_daily_count": gh_daily_count,
+            "gh_weekly_count": gh_weekly_count,
+            "hn_count": hn_count,
+            "gh_error": "; ".join(e for e in (gh_daily_err, gh_weekly_err) if e),
+            "hn_error": hn_err,
+        },
+    }
+    feed_gh_hn_path = out_path / "feed-gh-hn.json"
+    atomic_json_write(feed_gh_hn_path, feed_gh_hn_doc)
+
     return {
         "generated_at": now_iso,
         "out_dir": str(out_path),
@@ -750,6 +876,7 @@ def build_central_feeds(
             "feed_podcast_state": str(feed_podcast_state_path),
             "feed_podcasts_pool": str(feed_podcasts_pool_path),
             "feed_blogs": str(feed_blogs_path),
+            "feed_gh_hn": str(feed_gh_hn_path),
         },
         "x_provider": resolved_x_provider,
         "x_status": x_status,
@@ -759,6 +886,11 @@ def build_central_feeds(
         "blogs_error": blogs_error,
         "blogs_failed": blogs_failed,
         "blog_posts_count": len(blog_items_out),
+        "gh_hn_status": gh_hn_status,
+        "gh_hn_error": gh_hn_error,
+        "gh_daily_count": gh_daily_count,
+        "gh_weekly_count": gh_weekly_count,
+        "hn_count": hn_count,
         "x_daily_count": len(x_rows),
         "x_weekly_count": len(weekly_doc["items"]),
         "podcast_state_count": len(state_videos),
@@ -1333,6 +1465,96 @@ def prepare_blogs_payload(
         "items": items,
         "stats": stats,
         "recent_headlines": recent_headlines,
+        "context_text": context_text,
+        "prompts": prompts,
+        "config": eff_cfg,
+    }
+
+
+def prepare_gh_hn_payload(
+    cfg: dict[str, Any] | None = None,
+    *,
+    user_dir: Path | None = None,
+    live: bool = False,
+    since_override: str | None = None,
+    repo_root: Path | None = None,
+    feed_base_url: str | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Prepare GitHub Trending & Hacker News payload (central feed or live zero-key; strictly read-only)."""
+    u_dir = Path(user_dir) if user_dir is not None else DEFAULT_USER_DIR
+    base_cfg = cfg if cfg is not None else load_config(u_dir)
+    eff_cfg = _deep_merge_dicts(default_config(), base_cfg)
+    gh_cfg = eff_cfg["gh_hn"]
+
+    tz_name = str(eff_cfg.get("timezone") or "UTC")
+    language = str(eff_cfg.get("language") or "en")
+    prune_configured_local_artifacts(eff_cfg, user_dir=u_dir, now=now)
+
+    now_utc = _normalize_utc_now(now)
+    override_norm = (since_override or "").strip().lower()
+    if override_norm in ("daily", "weekly"):
+        since = override_norm
+    elif override_norm == "auto":
+        since = resolve_since("auto", tz_name=tz_name, now=now_utc)
+    else:
+        cfg_since = str(gh_cfg.get("since") or "auto").strip().lower()
+        if cfg_since in ("daily", "weekly"):
+            since = cfg_since
+        elif str(gh_cfg.get("frequency") or "").strip().lower() == "weekly":
+            since = "weekly"
+        else:
+            since = resolve_since("auto", tz_name=tz_name, now=now_utc)
+
+    seen_history = load_gh_hn_state(u_dir / "state", tz_name=tz_name, now=now_utc)
+    use_live = bool(live or str(gh_cfg.get("mode") or "") == "byok")
+    mode = "byok" if use_live else "central_feed"
+
+    if use_live:
+        snapshot, stats = poll_gh_hn_live(since=since, seen_history=seen_history, now=now_utc)
+        stats["mode"] = mode
+    else:
+        base_url = (feed_base_url or CENTRAL_FEED_BASE).rstrip("/")
+        feed_doc = _http_get_json(f"{base_url}/feed-gh-hn.json", allow_404=False)
+        assert feed_doc is not None
+        raw_snap = feed_doc.get(since)
+        if not isinstance(raw_snap, dict):
+            raw_snap = feed_doc.get("daily") if isinstance(feed_doc.get("daily"), dict) else {}
+        snapshot = apply_seen_history_to_snapshot(raw_snap, seen_history)
+        snapshot.setdefault("since", since)
+        gh_block = snapshot.get("github") if isinstance(snapshot.get("github"), dict) else {}
+        hn_block = snapshot.get("hacker_news") if isinstance(snapshot.get("hacker_news"), dict) else {}
+        hn_items = hn_block.get("items") if isinstance(hn_block.get("items"), list) else []
+        feed_stats = dict(feed_doc.get("stats") or {})
+        stats = {
+            **feed_stats,
+            "mode": mode,
+            "since": since,
+            "gh_fresh_count": len(gh_block.get("fresh_repos") or []),
+            "gh_recurring_count": len(gh_block.get("recurring_repos") or []),
+            "gh_total_count": len(gh_block.get("repos") or []),
+            "hn_count": len(hn_items),
+            "hn_repeat_count": sum(1 for it in hn_items if isinstance(it, dict) and it.get("prev_date")),
+            "fetched_at": snapshot.get("fetched_at") or feed_doc.get("generated_at") or now_utc.isoformat(),
+        }
+
+    context_text = format_gh_hn_context(snapshot, stats)
+    prompts = load_prompts(["gh-hn", "translate"], user_dir=u_dir, repo_root=repo_root)
+    date_str = (
+        now_utc.astimezone(resolve_tz(tz_name)).strftime("%Y-%m-%d")
+        if now is not None
+        else tz_today(tz_name)
+    )
+
+    return {
+        "kind": "gh-hn",
+        "mode": mode,
+        "since": since,
+        "date": date_str,
+        "language": language,
+        "github": snapshot.get("github") or {},
+        "hacker_news": snapshot.get("hacker_news") or {},
+        "stats": stats,
         "context_text": context_text,
         "prompts": prompts,
         "config": eff_cfg,

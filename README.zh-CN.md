@@ -7,11 +7,12 @@
 
 [English](./README.md) | **简体中文**
 
-只跟一线 AI Builder，不跟流量博主——把高噪 X 时间线、数小时技术播客与前沿技术博客变成经过验真、去 AI 味的 Markdown 简报。
+只跟一线 AI Builder，不跟流量博主——把高噪 X 时间线、数小时技术播客、前沿技术博客与 GitHub Trending + Hacker News 变成经过验真、去 AI 味的 Markdown 简报。
 
 - **X 深度讨论**：自动抓取完整 Note Tweet 长帖、完整 X Article 长文、作者自串 Thread、外链技术博客与高赞热评，按讨论热度过滤水帖。
 - **两步式播客雷达**：先按周输出精简筛选表（零播放量/点赞等运营噪音），挑中某期或粘贴任意 YouTube 链接后再生成带精准可跳转时间戳的章节导读。
 - **两步式博客 RSS 雷达**：零密钥抓取 14 个一线实验室与独立 AI Builder 技术博客（Step 1 总览表 + 30 秒速览 + 关键要点，遇付费墙如实告知绝不脑补；Step 2 按编号或任意链接做原文深度拆解，可选配合 Jane Street 开源技能 [`socratic-tutor`](https://github.com/janestreet/agent_skills/tree/main/socratic-tutor) `/socratic-tutor` 进行苏格拉底式难点精学）。
+- **GitHub Trending & Hacker News**：零密钥追踪每日/每周 GitHub 飙升新星（30 天已播去重 + README 摘录）与 Hacker News 热榜 Top 8 高赞实战评论（`$0`）。
 - **0-Key 冷启动**：开箱直连托管公共源（`$0`），自由选择语言（英/中/双语）、频率与去向（留在对话、存本地，或让 Agent 接 Slack / Telegram / 飞书 / Email / Discord / Notion 等）。
 
 ---
@@ -24,7 +25,7 @@
   <img alt="Awesome Builder Brief 系统架构图" src="./docs/assets/architecture-zh-light.svg" width="100%">
 </picture>
 
-- 离线示例预览：[X 深度讨论](./samples/sample-x-digest.zh-CN.md) · [每周播客精选](./samples/sample-podcast-weekly.zh-CN.md) · [单集时间戳导读](./samples/sample-podcast-deep-nav.zh-CN.md) · [每周博客精选](./samples/sample-blog-weekly.zh-CN.md) · [博客原文精读](./samples/sample-blog-deep-dive.zh-CN.md)
+- 离线示例预览：[X 深度讨论](./samples/sample-x-digest.zh-CN.md) · [每周播客精选](./samples/sample-podcast-weekly.zh-CN.md) · [单集时间戳导读](./samples/sample-podcast-deep-nav.zh-CN.md) · [每周博客精选](./samples/sample-blog-weekly.zh-CN.md) · [博客原文精读](./samples/sample-blog-deep-dive.zh-CN.md) · [GitHub & Hacker News](./samples/sample-gh-hn.zh-CN.md)
 
 <details>
 <summary><strong>完整成稿长图预览（点击展开）</strong></summary>
@@ -49,19 +50,21 @@
     <br><sub>精准可跳转章节时间戳</sub>
   </td>
 </tr>
-</table>
-
-<table>
 <tr>
-  <td align="center" width="50%">
+  <td align="center" width="33%">
     <a href="./docs/assets/sample-blog-weekly-zh.webp"><img src="./docs/assets/sample-blog-weekly-zh-thumb.webp" alt="每周博客精选" width="260"></a>
     <br><b>每周博客精选</b> · 模式三 Step 1
     <br><sub>14 个一线实验室与独立开发者源</sub>
   </td>
-  <td align="center" width="50%">
+  <td align="center" width="33%">
     <a href="./docs/assets/sample-blog-deep-dive-zh.webp"><img src="./docs/assets/sample-blog-deep-dive-zh-thumb.webp" alt="博客原文精读" width="260"></a>
     <br><b>博客原文精读</b> · 模式三 Step 2
     <br><sub>全文技术拆解，可选 /socratic-tutor</sub>
+  </td>
+  <td align="center" width="33%">
+    <a href="./docs/assets/sample-gh-hn-zh.webp"><img src="./docs/assets/sample-gh-hn-zh-thumb.webp" alt="GitHub Trending 与 Hacker News" width="260"></a>
+    <br><b>GitHub &amp; HN</b> · 模式四
+    <br><sub>飙升新星与热榜实战评论，零密钥</sub>
   </td>
 </tr>
 </table>
@@ -88,10 +91,10 @@
 ```bash
 git clone https://github.com/hishirley421/awesome-builder-brief.git
 cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
-.venv/bin/brief demo x && .venv/bin/brief demo blog && .venv/bin/brief doctor --online
+.venv/bin/brief demo x && .venv/bin/brief demo blog && .venv/bin/brief demo gh-hn && .venv/bin/brief doctor --online
 ```
 
-> **零密钥 vs. 定制自己的赛道（BYOK）**：使用默认起始信源（X、YouTube 与博客 RSS）完全免费（`$0`，直读托管 `feeds` 公共源），且博客 RSS 在本地也可完全零密钥实时抓取。如果要换自己的 X List 或实时抓取 X，在 `~/.awesome-builder-brief/.env` 填入 `SOCIALDATA_API_KEY`（约 `$3–4/月`）或 `X_BEARER_TOKEN` 即可（自定义 YouTube 频道可选配 `YOUTUBE_DATA_API_KEY`）。
+> **零密钥 vs. 定制自己的赛道（BYOK）**：使用默认起始信源（X、YouTube、博客 RSS 与 GitHub & HN）完全免费（`$0`，直读托管 `feeds` 公共源），且博客 RSS 与 GitHub & HN 在本地也可完全零密钥实时抓取。如果要换自己的 X List 或实时抓取 X，在 `~/.awesome-builder-brief/.env` 填入 `SOCIALDATA_API_KEY`（约 `$3–4/月`）或 `X_BEARER_TOKEN` 即可（自定义 YouTube 频道可选配 `YOUTUBE_DATA_API_KEY`）。
 
 ---
 

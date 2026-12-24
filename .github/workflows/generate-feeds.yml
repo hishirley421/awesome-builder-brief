@@ -41,7 +41,7 @@ jobs:
           set -e
           if [ "$rc" -eq 0 ]; then
             git fetch --depth=1 origin feeds:refs/remotes/origin/feeds
-            for f in feed-x.json feed-x-weekly.json feed-podcast-state.json feed-podcasts-pool.json feed-blogs.json; do
+            for f in feed-x.json feed-x-weekly.json feed-podcast-state.json feed-podcasts-pool.json feed-blogs.json feed-gh-hn.json; do
               if git cat-file -e "refs/remotes/origin/feeds:${f}" 2>/dev/null; then
                 git show "refs/remotes/origin/feeds:${f}" > "_prev_feeds/${f}"
               fi
@@ -78,7 +78,7 @@ jobs:
               git config --add "$key" "$val"
             fi
           done < <(git -C "$PARENT_DIR" config --local --get-regexp '^http\..*\.extraheader$' || true)
-          git add feed-x.json feed-x-weekly.json feed-podcast-state.json feed-podcasts-pool.json feed-blogs.json
+          git add feed-x.json feed-x-weekly.json feed-podcast-state.json feed-podcasts-pool.json feed-blogs.json feed-gh-hn.json
           git commit -m "chore(feeds): update central feeds"
           git push --force origin HEAD:refs/heads/feeds
 
@@ -100,6 +100,13 @@ jobs:
               print(f"::warning::Blog RSS feed build had partial failures ({blogs_error}); stale items were carried forward.")
           elif blogs_status == "error":
               print(f"::error::Blog RSS feed build failed completely ({blogs_error}); previous feed-blogs.json preserved.")
+              failed = True
+          gh_hn_status = summary.get("gh_hn_status")
+          gh_hn_error = str(summary.get("gh_hn_error") or "").replace("\n", " ")
+          if gh_hn_status == "partial":
+              print(f"::warning::GitHub & HN feed build had partial failures ({gh_hn_error}); available source published.")
+          elif gh_hn_status == "error":
+              print(f"::error::GitHub & HN feed build failed completely ({gh_hn_error}); previous feed-gh-hn.json preserved.")
               failed = True
           if failed:
               sys.exit(1)
