@@ -387,9 +387,18 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             "https://github.com/google-gemini/demolab",
         ):
             self.assertIn(f'href="{url}"', tg_full)
-        # @handles neutralized with ZWSP rather than blue <code> noise
+        # @handles neutralized with non-breaking Word Joiner rather than blue <code> noise or soft-break ZWSP
         self.assertNotIn("<code>@bcherny</code>", tg_full)
-        self.assertIn("@\u200bbcherny", tg_full)
+        self.assertNotIn("@\u200b", tg_full)
+        self.assertIn("@\u2060bcherny", tg_full)
+        for mobile_asset in (
+            "mobile-telegram-en-card.webp",
+            "mobile-telegram-en-full.webp",
+            "mobile-feishu-zh-card.webp",
+            "mobile-feishu-zh-full.webp",
+        ):
+            self.assertIn(f"./assets/{mobile_asset}", recipes_text)
+            self.assertTrue((REPO_ROOT / "docs" / "assets" / mobile_asset).is_file(), mobile_asset)
         self.assertIn("━━━━━━━━━━", tg_full)
         self.assertIn("<b>▌ Deep Discussions</b>", tg_full)
         # Atomic chunking: no Telegram message ends with an orphan numbered heading

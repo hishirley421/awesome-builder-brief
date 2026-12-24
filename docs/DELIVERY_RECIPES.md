@@ -8,6 +8,25 @@ Awesome Builder Brief keeps its Python core free of messaging SDK bloat by outpu
 
 ---
 
+## Mobile Push Previews
+
+Any mode (`x`, `podcast-week`, `blog`, `gh-hn`) pushes the same `SKILL.md` Markdown digest through `delivery.command` — shown below as interactive iPhone scroll previews of Mode 1 (click either card to open the full-length static capture):
+
+<table>
+<tr>
+  <td align="center" width="50%" valign="top">
+    <a href="./assets/mobile-telegram-en-full.webp"><img src="./assets/mobile-telegram-en-card.webp" alt="Telegram Mobile Push Preview (English)" width="320"></a>
+    <br><sub><b>Telegram · English</b></sub>
+  </td>
+  <td align="center" width="50%" valign="top">
+    <a href="./assets/mobile-feishu-zh-full.webp"><img src="./assets/mobile-feishu-zh-card.webp" alt="Feishu Card 2.0 Mobile Push Preview (Chinese)" width="320"></a>
+    <br><sub><b>Feishu · 简体中文</b></sub>
+  </td>
+</tr>
+</table>
+
+---
+
 ## How `delivery.command` Works
 
 When `delivery.mode` is `"custom_command"` (or `"local_file"` with a command set), `brief auto` executes `delivery.command` with `shell=False` and passes:
@@ -75,7 +94,7 @@ If you read digests in Obsidian, Notion Import, or any Markdown folder, no hook 
 This hook converts pure standard Markdown into clean **Telegram HTML**:
 - Preserves nested code tokens inside clickable links (`[`GLM-5.4-BF16`](...)`, `` `research-visuals` ``) without placeholder collisions;
 - Inserts clear section dividers (`━━━━━━━━━━`) and `<b>▌ SECTION</b>` headers for mobile hierarchy;
-- Renders `@handle` with a zero-width space (`@\u200bhandle`) instead of blue monospace `<code>` so **only real clickable links appear in blue** while Telegram never auto-links to random Telegram users;
+- Renders `@handle` with a zero-width non-breaking word joiner (`@\u2060handle`) instead of blue monospace `<code>` so **only real clickable links appear in blue**, Telegram never auto-links random handles, and `@` never wraps separately from the username;
 - Keeps every `### N.` topic (heading + body + replies) atomic inside one message so headings are never orphaned across message boundaries, and formats Mode 2/3 Markdown tables as crisp numbered rows.
 
 ```python
@@ -95,7 +114,7 @@ from pathlib import Path
 MAX_LEN = 3800
 ATTRIBUTION_MD = "\n\n---\n*Generated with [Awesome Builder Brief](https://github.com/hishirley421/awesome-builder-brief)*"
 _CODE_HANDLE_RE = re.compile(r"`@([A-Za-z0-9_]{2,})`")
-_BARE_HANDLE_RE = re.compile(r"(?<![A-Za-z0-9_./\u200b])@([A-Za-z0-9_]{2,})")
+_BARE_HANDLE_RE = re.compile(r"(?<![A-Za-z0-9_./\u2060])@([A-Za-z0-9_]{2,})")
 _MD_LINK_RE = re.compile(r"\[([^\]]+)\]\((https?://[^)\s]+)\)")
 _MD_CODE_RE = re.compile(r"`([^`]+)`")
 
@@ -112,12 +131,12 @@ def load_env(path: Path) -> dict[str, str]:
 
 
 def _escape_handles(text: str) -> str:
-    return _BARE_HANDLE_RE.sub("@\u200b\\1", text)
+    return _BARE_HANDLE_RE.sub("@\u2060\\1", text)
 
 
 def _render_link_label(label: str) -> str:
     # Render inline code inside link labels cleanly without nested token collisions
-    label = _CODE_HANDLE_RE.sub("@\u200b\\1", label)
+    label = _CODE_HANDLE_RE.sub("@\u2060\\1", label)
     parts: list[str] = []
     pos = 0
     for m in _MD_CODE_RE.finditer(label):
@@ -138,8 +157,8 @@ def _inline_to_html(text: str) -> str:
         tokens.append(rendered)
         return f"%%ABBTOK{idx}%%"
 
-    # 1. Convert `@handle` to plain @\u200bhandle so only real links appear in blue
-    text = _CODE_HANDLE_RE.sub("@\u200b\\1", text)
+    # 1. Convert `@handle` to plain @\u2060handle (non-breaking) so only real links appear in blue
+    text = _CODE_HANDLE_RE.sub("@\u2060\\1", text)
 
     # 2. Stash Markdown links FIRST (handling any `code` inside link labels inline)
     text = _MD_LINK_RE.sub(
