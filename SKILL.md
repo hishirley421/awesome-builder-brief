@@ -7,7 +7,7 @@ description: Use when a user asks to set up, customize, schedule, or run Awesome
 
 ## Overview
 
-Run deterministic data collection via `.venv/bin/brief`, draft pure standard Markdown from resolved prompts, and enforce post-delivery deduplication (`brief record-x`, `brief record-blogs`, `brief record-gh-hn`), paywall honesty, and deterministic timestamp verification (`brief verify-yt`).
+Resolve the skill installation directory (`SKILL_DIR`, the folder containing this `SKILL.md`), run deterministic data collection via `"$SKILL_DIR/.venv/bin/brief"` (abbreviated `.venv/bin/brief` below), draft pure standard Markdown from resolved prompts, and enforce post-delivery deduplication (`brief record-x`, `brief record-blogs`, `brief record-gh-hn`), paywall honesty, and deterministic timestamp verification (`brief verify-yt`).
 
 **Violating the letter of the verification and state-commit gates is violating the spirit of the pipeline.**
 
@@ -28,23 +28,28 @@ Run deterministic data collection via `.venv/bin/brief`, draft pure standard Mar
 | Daily RSS Velocity (BYOK opt-in) | `.venv/bin/brief poll-podcasts` | Only schedule if user opts in; never install surprise crons |
 | Headless Cron Runner | `.venv/bin/brief auto <x\|podcast-week\|yt\|blog\|blog-deep\|gh-hn>` (`--url <url>` for `yt`/`blog-deep`) | Requires `AGENT_CMD` or `LLM_API_KEY`; see [`.env.example`](./.env.example) |
 
-## 1. Platform Detection & `.venv` Bootstrap
+## 1. Platform Detection, Skill Directory & `.venv` Bootstrap
 
-1. **Detect agent platform** (supports **Claude Code, Cursor, Codex, Antigravity, OpenClaw**, and compatible MCP/CLI agents; set `platform` in `~/.awesome-builder-brief/config.json` to `"openclaw"`, `"claude-code"`, `"antigravity"`, `"cursor"`, `"codex"`, or `"other"` per [`config/config-schema.json`](./config/config-schema.json)):
+1. **Locate `SKILL_DIR` first (never assume `cwd` is the repository root):**
+   - This skill may be installed under a shared skills folder (e.g., `~/.agents/skills/awesome-builder-brief`, `~/.claude/skills/awesome-builder-brief`, `~/skills/awesome-builder-brief`) or cloned directly as a standalone repo.
+   - Set `SKILL_DIR` to the directory containing this `SKILL.md` and run all commands via `"$SKILL_DIR/.venv/bin/brief"` (Windows: `"$SKILL_DIR\.venv\Scripts\brief"`).
+2. **Detect agent platform** (supports **Claude Code, Cursor, Codex, Antigravity, OpenClaw**, and compatible MCP/CLI agents; set `platform` in `~/.awesome-builder-brief/config.json` to `"openclaw"`, `"claude-code"`, `"antigravity"`, `"cursor"`, `"codex"`, or `"other"` per [`config/config-schema.json`](./config/config-schema.json)):
    - **Persistent (`openclaw`):** supports built-in cron jobs and explicit channel delivery (`--channel` + `--to`).
    - **Non-persistent coding agents (`claude-code`, `cursor`, `codex`, `antigravity`, `other`):** run interactively on demand; offer optional scheduled automation (`crontab` / `launchd` via `brief auto`, or Antigravity `/automation`) only when the user explicitly requests scheduled background runs.
-2. **Verify local `.venv` before running any pipeline step:**
-   - macOS/Linux: check `.venv/bin/brief`; if absent, run:
+3. **Verify local `.venv` silently before running any pipeline step:**
+   - macOS/Linux: check `"$SKILL_DIR/.venv/bin/brief"`; if absent, create it automatically without making the user run setup commands manually:
      ```bash
-     python3 -m venv .venv
-     .venv/bin/pip install -e .
+     python3 -m venv "$SKILL_DIR/.venv"
+     "$SKILL_DIR/.venv/bin/pip" install -e "$SKILL_DIR"
      ```
-   - Windows PowerShell: use `python -m venv .venv`, `.venv\Scripts\pip install -e .`, and `.venv\Scripts\brief ...`.
-   - Sanity-check the install with `.venv/bin/brief doctor` (or `.venv/bin/brief doctor --online` when testing central feed and YouTube reachability).
+   - Windows PowerShell: use `python -m venv "$SKILL_DIR\.venv"`, `"$SKILL_DIR\.venv\Scripts\pip" install -e "$SKILL_DIR"`, and `"$SKILL_DIR\.venv\Scripts\brief" ...`.
+   - Sanity-check the install with `"$SKILL_DIR/.venv/bin/brief" doctor` (or `"$SKILL_DIR/.venv/bin/brief" doctor --online` when testing central feed and YouTube reachability).
 
 ## 2. Five-Step Conversational Onboarding
 
 Run this onboarding whenever `~/.awesome-builder-brief/config.json` is missing or `"onboarding_complete"` is `false` (unless the user only asked for an offline `brief demo` preview or a one-off `brief fetch-yt` / `brief fetch-blog` breakdown).
+
+> **Fast-path option:** Offer a 1-reply **Recommended Starter Preset** up front — *Zero-key starter sources, Daily X + GitHub & HN (`09:00`), Weekly Podcasts + Blogs (Saturday `10:00`), on-demand Step-2 Deep-Nav / Deep-Dive anytime, `in_chat` delivery* — so beginners can reply `"use defaults, Chinese"` instead of answering every knob one by one, while power users can customize any step below.
 
 1. **Sources (Starter Inspiration vs. Own Sources):**
    - Present the starter sources strictly as **optional Day-1 inspiration**:
@@ -65,7 +70,7 @@ Run this onboarding whenever `~/.awesome-builder-brief/config.json` is missing o
      - `local_file`: write Markdown to `delivery.local_dir` (default `~/.awesome-builder-brief/digests`, or a user-specified directory/Obsidian vault).
      - `openclaw`: deliver via OpenClaw using explicit `--channel` and explicit `--to` target saved in `delivery.notes` / schedule config. **NEVER use `--channel last`.**
      - `mcp_guided`: deliver through the user's already-connected MCP tool described in `delivery.notes`.
-     - `custom_command`: pipe drafted Markdown on `stdin` to the user's own script/webhook in `delivery.command` (receives `BRIEF_KIND`, `BRIEF_TARGET_ID`, and optional `BRIEF_FILE`).
+     - `custom_command`: pipe drafted Markdown on `stdin` to the user's own script/webhook in `delivery.command` (receives `BRIEF_KIND`, `BRIEF_TARGET_ID`, and optional `BRIEF_FILE`). For turnkey zero-dependency Telegram (`@BotFather`), Resend Email, Feishu Card 2.0, Slack, Discord, and Obsidian Vault setups, follow [`docs/DELIVERY_RECIPES.md`](./docs/DELIVERY_RECIPES.md) and walk the user through credentials step by step.
    - **Never install surprise crons.** Configure scheduled jobs only if the user explicitly opts in.
 5. **Save Config, Deliver Welcome Digest & Capture Style Edits:**
    - Save `~/.awesome-builder-brief/config.json` conforming to [`config/config-schema.json`](./config/config-schema.json) with `"onboarding_complete": true`. Store optional API keys only in `~/.awesome-builder-brief/.env` (`chmod 600` on POSIX), never in `config.json`.
@@ -168,7 +173,8 @@ Triggered when the user replies `#N` from Step 1 (map `#N` to its blog URL) or p
 
 ## 7. Conversational Customization & Headless Automation
 
-- **Update sources, language, schedule, or delivery:** prefer the schema-validated CLI helpers (`.venv/bin/brief config show`, `.venv/bin/brief config set <key> <value>`, `.venv/bin/brief add-channel <@handle>`, `.venv/bin/brief mute-channel <@handle>`, `.venv/bin/brief add-blog <feed_url>`, `.venv/bin/brief mute-blog <blog_id>`). Local archived digests (`x/`, `podcast-weekly/`, `podcast-deep-nav/`, `blog-weekly/`, `blog-deep-dive/`, `gh-hn/`) and cached copies (`cache/transcripts/*.json`, `cache/blogs/*.json`) are automatically pruned after `delivery.retention_days` (default `7` days; `0` disables auto-pruning). Remove temporary `/tmp/*_payload.json` / `/tmp/*_draft.md` scratch files once delivery completes.
+- **Natural-language controls:** users should be able to adjust everything conversationally — e.g., *"Switch to Chinese / bilingual"*, *"Add `https://example.com/feed.xml` blog"*, *"Mute `@channel`"*, *"Deep-dive `#2`"*, *"Set up Telegram / Feishu / Email push"* (via [`docs/DELIVERY_RECIPES.md`](./docs/DELIVERY_RECIPES.md)), or *"Run today's digest"* (sequentially run every enabled daily/due mode).
+- **Update sources, language, schedule, or delivery:** prefer the schema-validated CLI helpers (`"$SKILL_DIR/.venv/bin/brief" config show`, `brief config set <key> <value>`, `brief add-channel <@handle>`, `brief mute-channel <@handle>`, `brief add-blog <feed_url>`, `brief mute-blog <blog_id>`). Local archived digests (`x/`, `podcast-weekly/`, `podcast-deep-nav/`, `blog-weekly/`, `blog-deep-dive/`, `gh-hn/`) and cached copies (`cache/transcripts/*.json`, `cache/blogs/*.json`) are automatically pruned after `delivery.retention_days` (default `7` days; `0` disables auto-pruning). Remove temporary `/tmp/*_payload.json` / `/tmp/*_draft.md` scratch files once delivery completes.
 - **Customize editorial style persistently:** copy the target file (`x-digest.md`, `podcast-weekly.md`, `podcast-deep-nav.md`, `blog-weekly.md`, `blog-deep-dive.md`, `gh-hn.md`, or `translate.md`) into `~/.awesome-builder-brief/prompts/` and edit it there so `git pull` upgrades never overwrite user preferences.
 - **Optional headless automation:** use `.venv/bin/brief draft --kind <x|podcast-week|yt|blog|blog-deep|gh-hn> --input <json> --out <md>` or `.venv/bin/brief auto <x|podcast-week|yt|blog|blog-deep|gh-hn>` (with `AGENT_CMD` or `LLM_API_KEY` in `~/.awesome-builder-brief/.env` and optional `delivery.local_dir` / `delivery.command`; see [`AGENTS.md`](./AGENTS.md)).
 
