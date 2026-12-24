@@ -62,7 +62,9 @@
 </table>
 
 - **原始 Markdown 示例**：[X 深度讨论](./samples/sample-x-digest.zh-CN.md) · [每周播客精选](./samples/sample-podcast-weekly.zh-CN.md) · [单集时间戳导读](./samples/sample-podcast-deep-nav.zh-CN.md) · [每周博客精选](./samples/sample-blog-weekly.zh-CN.md) · [博客原文精读](./samples/sample-blog-deep-dive.zh-CN.md) · [GitHub & Hacker News](./samples/sample-gh-hn.zh-CN.md)
-- **可选 Step 2 精学联动**：安装 Jane Street 开源技能 [`socratic-tutor`](https://github.com/janestreet/agent_skills/tree/main/socratic-tutor) 后，可在任意博客原文精读后直接调用 `/socratic-tutor`，进入摸底诊断、0–5 级技能图谱与逐题苏格拉底追问。
+- **推荐组合搭配的开源 Skill**：
+  - **高清纸张长图导出**：上方成品长图视觉灵感源自 Tw93 开源的 [`kami`](https://github.com/tw93/kami) 技能——按需安装 [`kami`](https://github.com/tw93/kami) 即可将任意 Markdown 简报渲染为可分享的高清纸张长图。
+  - **Step 2 苏格拉底精学**：安装 Jane Street 开源技能 [`socratic-tutor`](https://github.com/janestreet/agent_skills/tree/main/socratic-tutor) 后，可在任意博客原文精读后直接调用 `/socratic-tutor`，进入摸底诊断、0–5 级技能图谱与逐题追问。
 - **需要完整逐字稿或图文出版级长文？** 查看配套仓库：[`youtube-transcript-scraper-and-summary`](https://github.com/hishirley421/youtube-transcript-scraper-and-summary)。
 
 ---

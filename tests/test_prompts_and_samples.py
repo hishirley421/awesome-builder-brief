@@ -273,6 +273,8 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
         self.assertIn("README.md", zh_readme)
         self.assertIn("docs/DELIVERY_RECIPES.md", en_readme)
         self.assertIn("docs/DELIVERY_RECIPES.md", zh_readme)
+        self.assertIn("https://github.com/tw93/kami", en_readme)
+        self.assertIn("https://github.com/tw93/kami", zh_readme)
         self.assertIn("npx skills add hishirley421/awesome-builder-brief", en_readme)
         self.assertIn("npx skills add hishirley421/awesome-builder-brief", zh_readme)
         for fname, text, expected_assets, expected_samples in (
