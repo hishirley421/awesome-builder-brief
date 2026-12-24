@@ -287,6 +287,18 @@
               },
               "prefer_official_path": {
                 "type": "boolean"
+              },
+              "include_categories": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "exclude_categories": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               }
             }
           }

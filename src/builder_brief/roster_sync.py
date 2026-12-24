@@ -32,14 +32,6 @@ BLOG_ROSTER_END = "<!-- ROSTER:BLOG:END -->"
 _LIST_ID_RE = re.compile(r"/lists/(\d+)")
 _RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 
-_MIXED_RULES: dict[str, str] = {
-    "a16z": "Drop `<15 min`; strict AI-only filter (drop crypto/macro/general VC)",
-    "lexfridman": "Drop `<15 min`; strict AI/builder filter (drop politics/MMA/history)",
-    "ryanlpeterman": "Drop `<15 min`; AI/engineering architecture filter (drop pure career/comp/interview-prep)",
-    "lennyspodcast": "Drop `<15 min`; AI/builder topic or guest filter required",
-    "sequoiacapital": "Drop `<15 min`; AI/training-data/builder filter required",
-}
-
 
 def _parse_list_id(raw_list_id: str | int) -> str:
     val = str(raw_list_id or "").strip()
@@ -255,56 +247,26 @@ def render_x_roster_markdown(members: list[dict[str, Any]], list_id: str) -> str
     return "\n".join(lines)
 
 
-def _describe_channel_filter_rule(ch: dict[str, Any]) -> str:
-    explicit = str(ch.get("filter_rule") or "").strip()
-    if explicit:
-        return explicit
-    cat = str(ch.get("category") or "podcast").strip().lower()
-    handle_low = str(ch.get("handle") or "").lstrip("@").strip().lower()
-    if cat == "talk":
-        return "Exempt from 15-min floor (drop `<3 min` Shorts)"
-    if cat == "vendor_filtered":
-        return "Drop `<10 min` & promos/tutorials; keep Interrupt & architecture interviews"
-    if cat == "mixed":
-        return _MIXED_RULES.get(handle_low, "Drop `<15 min`; AI/builder topic or guest filter required")
-    if ch.get("light_ai_filter"):
-        return "Drop `<15 min` clips/Shorts; light AI/builder relevance filter"
-    return "Drop `<15 min` clips/Shorts"
-
-
 def render_youtube_roster_markdown(channels: list[dict[str, Any]]) -> str:
-    """Render clickable Markdown table for the starter YouTube channels."""
-    lines = [
-        "| # | Channel | Handle | Category | Filter Rule |",
-        "| :--- | :--- | :--- | :--- | :--- |",
-    ]
-    for idx, ch in enumerate(channels or [], 1):
+    """Render flat dot-separated clickable links for starter YouTube channels."""
+    links: list[str] = []
+    seen: set[str] = set()
+    for ch in channels or []:
         if not isinstance(ch, dict):
             continue
         handle = str(ch.get("handle") or "").lstrip("@").strip()
-        if not handle:
+        if not handle or handle.lower() in seen:
             continue
+        seen.add(handle.lower())
         name = _escape_md_label(str(ch.get("name") or handle).strip() or handle)
-        cat = str(ch.get("category") or "podcast").strip()
-        rule = _escape_md_label(_describe_channel_filter_rule(ch))
-        url = f"https://www.youtube.com/@{handle}"
-        lines.append(f"| {idx} | [{name}]({url}) | `@{handle}` | `{cat}` | {rule} |")
-    return "\n".join(lines)
-
-
-def _describe_blog_filter_rule(blog: dict[str, Any]) -> str:
-    explicit = str(blog.get("filter_rule") or "").strip()
-    if explicit:
-        return explicit
-    return "Full RSS/Atom text or SSRF-safe HTML fetch; cap `3`/blog"
+        links.append(f"[{name}](https://www.youtube.com/@{handle})")
+    return " · ".join(links)
 
 
 def render_blog_roster_markdown(blogs: list[dict[str, Any]]) -> str:
-    """Render clickable Markdown table for the starter RSS/Atom blogs."""
-    lines = [
-        "| # | Blog | Category | Feed | Filter Rule |",
-        "| :--- | :--- | :--- | :--- | :--- |",
-    ]
+    """Render flat dot-separated clickable links for starter RSS/Atom blogs."""
+    links: list[str] = []
+    seen: set[str] = set()
     for idx, blog in enumerate(blogs or [], 1):
         if not isinstance(blog, dict):
             continue
@@ -312,12 +274,14 @@ def render_blog_roster_markdown(blogs: list[dict[str, Any]]) -> str:
         if not feed_url:
             continue
         bid = str(blog.get("id") or f"blog_{idx}").strip()
+        key = bid.lower()
+        if key in seen:
+            continue
+        seen.add(key)
         name = _escape_md_label(str(blog.get("name") or bid).strip() or bid)
         site_url = str(blog.get("site_url") or feed_url).strip()
-        cat = str(blog.get("category") or "builder").strip()
-        rule = _escape_md_label(_describe_blog_filter_rule(blog))
-        lines.append(f"| {idx} | [{name}]({site_url}) | `{cat}` | [RSS/Atom]({feed_url}) | {rule} |")
-    return "\n".join(lines)
+        links.append(f"[{name}]({site_url})")
+    return " · ".join(links)
 
 
 def _replace_marker_block(text: str, start_marker: str, end_marker: str, body: str) -> tuple[str, bool]:

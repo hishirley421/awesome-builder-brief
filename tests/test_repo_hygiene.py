@@ -80,7 +80,7 @@ class RepoHygieneTests(unittest.TestCase):
         self.assertIsInstance(blogs, list)
         self.assertEqual(len(blogs), 14)
         expected_blog_ids = {
-            "anthropic_research",
+            "anthropic_engineering",
             "huggingface",
             "langchain",
             "karpathy",
@@ -97,6 +97,11 @@ class RepoHygieneTests(unittest.TestCase):
         }
         self.assertEqual({b["id"] for b in blogs}, expected_blog_ids)
         blogs_by_id = {b["id"]: b for b in blogs}
+        self.assertEqual(
+            blogs_by_id["anthropic_engineering"]["feed_url"],
+            "https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_anthropic_engineering.xml",
+        )
+        self.assertEqual(blogs_by_id["anthropic_engineering"]["site_url"], "https://www.anthropic.com/engineering")
         self.assertTrue(blogs_by_id["huggingface"].get("prefer_official_path"))
         self.assertEqual(blogs_by_id["langchain"]["feed_url"], "https://www.langchain.com/blog/rss.xml")
         self.assertEqual(blogs_by_id["borischerny"]["feed_url"], "https://borischerny.com/feed.xml")

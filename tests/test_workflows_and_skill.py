@@ -365,8 +365,20 @@ class WorkflowsAndSkillTests(unittest.TestCase):
 
         oses = {os_name for os_name, _ in combos}
         py_versions = {py for _, py in combos}
-        self.assertTrue({"ubuntu-latest", "macos-latest", "windows-latest"}.issubset(oses), combos)
+        self.assertTrue({"ubuntu-latest", "windows-latest"}.issubset(oses), combos)
+        self.assertNotIn("macos-latest", oses, "macos-latest belongs in dedicated ci-macos.yml to isolate arm64 queue timeouts")
         self.assertTrue({"3.9", "3.10", "3.11", "3.12", "3.13"}.issubset(py_versions), combos)
+
+        macos_ci_path = REPO_ROOT / ".github" / "workflows" / "ci-macos.yml"
+        self.assertTrue(macos_ci_path.is_file(), f"Missing dedicated macOS CI workflow: {macos_ci_path}")
+        macos_ci = _parse_yaml_lite(macos_ci_path.read_text(encoding="utf-8"))
+        self.assertIn("workflow_dispatch", macos_ci.get("on") or {})
+        self.assertTrue((macos_ci.get("on") or {}).get("schedule"), "ci-macos.yml must include weekly schedule")
+        macos_job = next(iter((macos_ci.get("jobs") or {}).values()))
+        self.assertEqual(macos_job.get("runs-on"), "macos-latest")
+        macos_runs = "\n".join(str(s.get("run") or "") for s in (macos_job.get("steps") or []))
+        self.assertIn("unittest discover -s tests", macos_runs)
+        self.assertIn("scripts/check_repo_hygiene.py", macos_runs)
 
         steps = test_job.get("steps") or []
         all_runs = "\n".join(str(s.get("run") or "") for s in steps)
@@ -445,6 +457,7 @@ class WorkflowsAndSkillTests(unittest.TestCase):
             REPO_ROOT,
             files=[
                 ".github/workflows/ci.yml",
+                ".github/workflows/ci-macos.yml",
                 ".github/workflows/generate-feeds.yml",
                 ".github/workflows/release.yml",
                 ".github/ISSUE_TEMPLATE/recommend-source.yml",

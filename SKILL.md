@@ -127,7 +127,7 @@ Triggered when the user replies `#N` from Step 1 (map `#N` to its YouTube URL) o
    ```
    *(Add `--live` for zero-key direct local RSS/Atom polling or `--days 1|3|7|14` to override config.)*
 2. Follow resolved `prompts["blog-weekly"]` and `prompts["translate"]` inside `/tmp/blog_payload.json` (defaults in [`prompts/blog-weekly.md`](./prompts/blog-weekly.md)):
-   - Cover **every** qualifying post 1-to-1 across `## Weekly Overview` and `## Article Briefs` (no silent drops; generous soft ceiling ~2,500 EN words / ~3,500 ZH chars).
+   - Cover every surviving independent `builder` post 1-to-1 across `## Weekly Overview` and `## Article Briefs`; on official `lab` sources, apply Layer-2 editorial filtering to drop pure PR/product-update/customer-case pitches lacking architecture or benchmark substance (log skipped count in `## Sources`). Generous soft ceiling: ~2,500 EN words / ~3,500 ZH chars.
    - **Paywall honesty iron rule:** whenever a post carries `[Paywalled / Excerpt Only: ...]`, ground its summary and bullets strictly in the verified visible excerpt without guessing or extrapolating paywalled content, and disclose paywalled items once in `## Sources` (not inside the overview table or `30-Second Summary`).
    - Keep the Markdown document itself clean and archival (end cleanly on `## Sources`; do NOT embed chat reply prompts or `/socratic-tutor` CTAs inside the Markdown body — mention interactive follow-up options outside the document only if chatting directly).
 3. Save draft to `/tmp/blog_digest.md` and deliver to the user's configured surface.

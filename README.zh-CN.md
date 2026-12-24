@@ -29,13 +29,42 @@
 <details>
 <summary><strong>完整成稿长图预览（点击展开）</strong></summary>
 
-| 模式一 · X 深度讨论 | 模式二 Step 1 · 播客精选 | 模式二 Step 2 · 单集时间戳导读 |
-| :---: | :---: | :---: |
-| ![X 深度讨论预览](./docs/assets/sample-x-digest-zh.webp) | ![每周播客精选预览](./docs/assets/sample-podcast-weekly-zh.webp) | ![单集时间戳导读预览](./docs/assets/sample-podcast-deep-nav-zh.webp) |
+点击任意封面即可打开完整高清原图。
 
-| 模式三 Step 1 · 博客周度精选 | 模式三 Step 2 · 博客原文精读 |
-| :---: | :---: |
-| ![每周博客精选预览](./docs/assets/sample-blog-weekly-zh.webp) | ![博客原文精读预览](./docs/assets/sample-blog-deep-dive-zh.webp) |
+<table>
+<tr>
+  <td align="center" width="33%">
+    <a href="./docs/assets/sample-x-digest-zh.webp"><img src="./docs/assets/sample-x-digest-zh-thumb.webp" alt="X 深度讨论" width="260"></a>
+    <br><b>X 深度讨论</b> · 模式一
+    <br><sub>完整长帖、长文与高赞热评</sub>
+  </td>
+  <td align="center" width="33%">
+    <a href="./docs/assets/sample-podcast-weekly-zh.webp"><img src="./docs/assets/sample-podcast-weekly-zh-thumb.webp" alt="每周播客精选" width="260"></a>
+    <br><b>每周播客精选</b> · 模式二 Step 1
+    <br><sub>周度筛选清单，零运营噪音</sub>
+  </td>
+  <td align="center" width="33%">
+    <a href="./docs/assets/sample-podcast-deep-nav-zh.webp"><img src="./docs/assets/sample-podcast-deep-nav-zh-thumb.webp" alt="单集时间戳导读" width="260"></a>
+    <br><b>单集时间戳导读</b> · 模式二 Step 2
+    <br><sub>精准可跳转章节时间戳</sub>
+  </td>
+</tr>
+</table>
+
+<table>
+<tr>
+  <td align="center" width="50%">
+    <a href="./docs/assets/sample-blog-weekly-zh.webp"><img src="./docs/assets/sample-blog-weekly-zh-thumb.webp" alt="每周博客精选" width="260"></a>
+    <br><b>每周博客精选</b> · 模式三 Step 1
+    <br><sub>14 个一线实验室与独立开发者源</sub>
+  </td>
+  <td align="center" width="50%">
+    <a href="./docs/assets/sample-blog-deep-dive-zh.webp"><img src="./docs/assets/sample-blog-deep-dive-zh-thumb.webp" alt="博客原文精读" width="260"></a>
+    <br><b>博客原文精读</b> · 模式三 Step 2
+    <br><sub>全文技术拆解，可选 /socratic-tutor</sub>
+  </td>
+</tr>
+</table>
 
 </details>
 
@@ -71,7 +100,7 @@ cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
 > 把你自己的 X List、YouTube 频道或技术博客 RSS 发给你的 Agent，即可一键改造成你的专属简报。
 
 <details>
-<summary><strong>起始 X List — 80 位 AI Builder（点击展开全部主页链接）</strong></summary>
+<summary><strong>起始 X List — 80 位 AI Builder（点击展开）</strong></summary>
 
 <!-- ROSTER:X:START -->
 Starter X List: [https://x.com/i/lists/2122626655709729074](https://x.com/i/lists/2122626655709729074) (80 builders)
@@ -82,51 +111,19 @@ Starter X List: [https://x.com/i/lists/2122626655709729074](https://x.com/i/list
 </details>
 
 <details>
-<summary><strong>起始 YouTube 频道 — 16 个精选频道（点击展开频道与过滤规则）</strong></summary>
+<summary><strong>起始 YouTube 频道 — 16 个精选频道（点击展开）</strong></summary>
 
 <!-- ROSTER:YT:START -->
-| # | Channel | Handle | Category | Filter Rule |
-| :--- | :--- | :--- | :--- | :--- |
-| 1 | [Dwarkesh Patel](https://www.youtube.com/@dwarkeshpatel) | `@dwarkeshpatel` | `podcast` | Drop `<15 min` clips/Shorts |
-| 2 | [Latent Space](https://www.youtube.com/@latentspacepod) | `@latentspacepod` | `podcast` | Drop `<15 min` clips/Shorts |
-| 3 | [Cognitive Revolution](https://www.youtube.com/@CognitiveRevolutionPodcast) | `@CognitiveRevolutionPodcast` | `podcast` | Drop `<15 min` clips/Shorts |
-| 4 | [No Priors](https://www.youtube.com/@NoPriorsPodcast) | `@NoPriorsPodcast` | `podcast` | Drop `<15 min` clips/Shorts |
-| 5 | [Y Combinator](https://www.youtube.com/@ycombinator) | `@ycombinator` | `podcast` | Drop `<15 min` clips/Shorts; light AI/builder relevance filter |
-| 6 | [AI Engineer](https://www.youtube.com/@aiDotEngineer) | `@aiDotEngineer` | `talk` | Exempt from 15-min floor (drop `<3 min` Shorts) |
-| 7 | [Welch Labs](https://www.youtube.com/@WelchLabs) | `@WelchLabs` | `talk` | Exempt from 15-min floor (drop `<3 min` Shorts) |
-| 8 | [Andrej Karpathy](https://www.youtube.com/@AndrejKarpathy) | `@AndrejKarpathy` | `talk` | Exempt from 15-min floor (drop `<3 min` Shorts) |
-| 9 | [The Pragmatic Engineer](https://www.youtube.com/@pragmaticengineer) | `@pragmaticengineer` | `podcast` | Drop `<15 min` clips/Shorts |
-| 10 | [SemiAnalysis](https://www.youtube.com/@SemiAnalysis) | `@SemiAnalysis` | `podcast` | Drop `<15 min` clips/Shorts |
-| 11 | [Lenny's Podcast](https://www.youtube.com/@LennysPodcast) | `@LennysPodcast` | `mixed` | Drop `<15 min`; AI/builder topic or guest filter required |
-| 12 | [Sequoia Capital](https://www.youtube.com/@SequoiaCapital) | `@SequoiaCapital` | `mixed` | Drop `<15 min`; AI/training-data/builder filter required |
-| 13 | [a16z](https://www.youtube.com/@a16z) | `@a16z` | `mixed` | Drop `<15 min`; strict AI-only filter (drop crypto/macro/general VC) |
-| 14 | [Lex Fridman](https://www.youtube.com/@lexfridman) | `@lexfridman` | `mixed` | Drop `<15 min`; strict AI/builder filter (drop politics/MMA/history) |
-| 15 | [Ryan Peterman](https://www.youtube.com/@RyanLPeterman) | `@RyanLPeterman` | `mixed` | Drop `<15 min`; AI/engineering architecture filter (drop pure career/comp/interview-prep) |
-| 16 | [LangChain](https://www.youtube.com/@LangChain) | `@LangChain` | `vendor_filtered` | Drop `<10 min` & promos/tutorials; keep Interrupt & architecture interviews |
+[Dwarkesh Patel](https://www.youtube.com/@dwarkeshpatel) · [Latent Space](https://www.youtube.com/@latentspacepod) · [Cognitive Revolution](https://www.youtube.com/@CognitiveRevolutionPodcast) · [No Priors](https://www.youtube.com/@NoPriorsPodcast) · [Y Combinator](https://www.youtube.com/@ycombinator) · [AI Engineer](https://www.youtube.com/@aiDotEngineer) · [Welch Labs](https://www.youtube.com/@WelchLabs) · [Andrej Karpathy](https://www.youtube.com/@AndrejKarpathy) · [The Pragmatic Engineer](https://www.youtube.com/@pragmaticengineer) · [SemiAnalysis](https://www.youtube.com/@SemiAnalysis) · [Lenny's Podcast](https://www.youtube.com/@LennysPodcast) · [Sequoia Capital](https://www.youtube.com/@SequoiaCapital) · [a16z](https://www.youtube.com/@a16z) · [Lex Fridman](https://www.youtube.com/@lexfridman) · [Ryan Peterman](https://www.youtube.com/@RyanLPeterman) · [LangChain](https://www.youtube.com/@LangChain)
 <!-- ROSTER:YT:END -->
 
 </details>
 
 <details>
-<summary><strong>起始技术博客 — 14 个精选 RSS/Atom 信源（点击展开博客列表）</strong></summary>
+<summary><strong>起始技术博客 — 14 个精选 RSS/Atom 信源（点击展开）</strong></summary>
 
 <!-- ROSTER:BLOG:START -->
-| # | Blog | Category | Feed | Filter Rule |
-| :--- | :--- | :--- | :--- | :--- |
-| 1 | [Anthropic Research](https://www.anthropic.com/research) | `lab` | [RSS/Atom](https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_anthropic_research.xml) | Community XML mirror; SSRF-safe HTML fetch for full article body |
-| 2 | [Hugging Face Blog](https://huggingface.co/blog) | `lab` | [RSS/Atom](https://huggingface.co/blog/feed.xml) | Prefer official `/blog/<slug>` research essays ahead of partner posts; HTML fetch for full body |
-| 3 | [LangChain Blog](https://www.langchain.com/blog) | `lab` | [RSS/Atom](https://www.langchain.com/blog/rss.xml) | CMS burst-timestamp & blank-title guard; HTML fetch for full body |
-| 4 | [Andrej Karpathy](https://karpathy.bearblog.dev/) | `builder` | [RSS/Atom](https://karpathy.bearblog.dev/feed/) | Full RSS/Atom text or SSRF-safe HTML fetch; cap `3`/blog |
-| 5 | [Boris Cherny](https://borischerny.com/) | `builder` | [RSS/Atom](https://borischerny.com/feed.xml) | Full RSS/Atom text or SSRF-safe HTML fetch; cap `3`/blog |
-| 6 | [Lilian Weng (Lil'Log)](https://lilianweng.github.io/) | `builder` | [RSS/Atom](https://lilianweng.github.io/index.xml) | Full RSS/Atom text or SSRF-safe HTML fetch; cap `3`/blog |
-| 7 | [Simon Willison](https://simonwillison.net/) | `builder` | [RSS/Atom](https://simonwillison.net/atom/entries/) | Long-form essays feed (/atom/entries/) excluding high-volume linkblog |
-| 8 | [Sebastian Raschka (Ahead of AI)](https://magazine.sebastianraschka.com/) | `builder` | [RSS/Atom](https://magazine.sebastianraschka.com/feed) | Substack same-title dedup & explicit paywall excerpt tagging |
-| 9 | [Nathan Lambert (Interconnects)](https://www.interconnects.ai/) | `builder` | [RSS/Atom](https://www.interconnects.ai/feed) | Full RSS feed with explicit paywall excerpt tagging |
-| 10 | [Chip Huyen](https://huyenchip.com/blog/) | `builder` | [RSS/Atom](https://huyenchip.com/feed.xml) | Full RSS/Atom text or SSRF-safe HTML fetch; cap `3`/blog |
-| 11 | [Eugene Yan](https://eugeneyan.com/) | `builder` | [RSS/Atom](https://eugeneyan.com/rss/) | Full RSS/Atom text or SSRF-safe HTML fetch; cap `3`/blog |
-| 12 | [Hamel Husain](https://hamel.dev/) | `builder` | [RSS/Atom](https://hamel.dev/index.xml) | Full RSS/Atom text or SSRF-safe HTML fetch; cap `3`/blog |
-| 13 | [Armin Ronacher (Lucumr)](https://lucumr.pocoo.org/) | `builder` | [RSS/Atom](https://lucumr.pocoo.org/feed.atom) | Full RSS/Atom text or SSRF-safe HTML fetch; cap `3`/blog |
-| 14 | [Mitchell Hashimoto](https://mitchellh.com/writing) | `builder` | [RSS/Atom](https://mitchellh.com/feed.xml) | Full RSS/Atom text or SSRF-safe HTML fetch; cap `3`/blog |
+[Anthropic Engineering](https://www.anthropic.com/engineering) · [Hugging Face Blog](https://huggingface.co/blog) · [LangChain Blog](https://www.langchain.com/blog) · [Andrej Karpathy](https://karpathy.bearblog.dev/) · [Boris Cherny](https://borischerny.com/) · [Lilian Weng (Lil'Log)](https://lilianweng.github.io/) · [Simon Willison](https://simonwillison.net/) · [Sebastian Raschka (Ahead of AI)](https://magazine.sebastianraschka.com/) · [Nathan Lambert (Interconnects)](https://www.interconnects.ai/) · [Chip Huyen](https://huyenchip.com/blog/) · [Eugene Yan](https://eugeneyan.com/) · [Hamel Husain](https://hamel.dev/) · [Armin Ronacher (Lucumr)](https://lucumr.pocoo.org/) · [Mitchell Hashimoto](https://mitchellh.com/writing)
 <!-- ROSTER:BLOG:END -->
 
 </details>
