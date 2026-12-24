@@ -49,7 +49,7 @@ Window: `<7d|3d|24h|14d>` · Blogs polled: `<N>` · Posts retained: `<N>` · Exc
 ### Strict Item Rules
 
 - **Zero preamble**: start immediately after `# Title` with `## Weekly Overview`.
-- **Verbatim primary URLs**: copy each post's `[URL]` verbatim in both the overview table and the matching `### N.` heading; never invent or alter URLs.
+- **Verbatim primary URLs & inline references**: copy each post's `[URL]` verbatim in both the overview table and the matching `### N.` heading; when `[Grounded Article Text]` includes verified `[anchor](URL)` citations to papers, repos, benchmarks, or referenced posts that you mention inside a card, preserve them as inline `[anchor](URL)` links verbatim (never invent URLs or repeat the article's own primary `[URL]` inside the body).
 - **Keep `#N` numbering identical** between `## Weekly Overview` and `## Article Briefs` so `#N` maps unambiguously to Step 2 (`brief fetch-blog <url>`).
 - **Clean archival document**: end cleanly on `## Sources` — do NOT embed interactive chat prompts (e.g., "Reply with #N..." or `/socratic-tutor` invitations) inside the Markdown document body.
 

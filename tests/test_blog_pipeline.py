@@ -676,6 +676,72 @@ class BlogPipelineTests(unittest.TestCase):
         self.assertIn("https://huggingface.co/blog/huggingface/hugging-face-memo-series-security", kept_urls)
         self.assertNotIn("https://huggingface.co/blog/vendorX/partner-post", kept_urls)
 
+    def test_blog_rss_and_html_preserve_inline_links_without_inflating_paywall_prose_length(self) -> None:
+        from builder_brief import blog_fetcher, io_utils
+
+        rss_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">'
+            "<channel><title>Builder Blog</title><link>https://builder.example/</link>"
+            "<item><title>Software Singularity</title>"
+            "<link>https://builder.example/posts/singularity</link>"
+            "<pubDate>Mon, 21 Dec 2026 10:00:00 GMT</pubDate>"
+            "<content:encoded><![CDATA["
+            '<p>Read the <a href="https://metr.org/blog/2026-q4/">METR Q4 report</a> and '
+            '<a href="/notes/evals">our eval notes</a>, plus <a href="#top">jump top</a>, '
+            '<a href="javascript:void(0)">bad js</a>, and '
+            '<a href="https://builder.example/posts/singularity">self link</a>.</p>'
+            "]]></content:encoded></item></channel></rss>"
+        )
+        _meta, entries = blog_fetcher.parse_feed_xml(rss_xml, base_url="https://builder.example/feed.xml")
+        body = entries[0]["rss_text"]
+        self.assertIn("[METR Q4 report](https://metr.org/blog/2026-q4/)", body)
+        self.assertIn("[our eval notes](https://builder.example/notes/evals)", body)
+        self.assertNotIn("(#top)", body)
+        self.assertNotIn("javascript:", body)
+        self.assertNotIn("[self link](https://builder.example/posts/singularity)", body)
+
+        # Inline URLs inside a short paywalled teaser must NOT push prose length past 1,200 chars
+        short_teaser = (
+            "Short teaser linking "
+            + " ".join(
+                f"[paper {i}](https://arxiv.org/abs/2612.{10000 + i}?very_long_ref_path=abcdefghij1234567890)"
+                for i in range(20)
+            )
+        )
+        self.assertGreater(len(short_teaser), 1500)
+        is_exc, reason = blog_fetcher.detect_excerpt_only(short_teaser)
+        self.assertTrue(is_exc, msg=f"Expected excerpt_only=True despite long URLs; got reason={reason!r}")
+
+        # fetch_public_article_text prefers paragraph HTML with inline links over plain JSON-LD when comparable
+        para_html = (
+            '<html><head><script type="application/ld+json">'
+            '{"articleBody": "' + ("Plain jsonld sentence without links. " * 30) + '"}'
+            "</script></head><body>"
+            + "".join(
+                f'<p>Detailed systems analysis paragraph {i} citing '
+                f'<a href="https://github.com/org/repo-{i}">repo {i}</a> and benchmarks for serving.</p>'
+                for i in range(18)
+            )
+            + "</body></html>"
+        ).encode("utf-8")
+        sess = MagicMock()
+        resp = MagicMock(
+            status_code=200,
+            headers={"Content-Type": "text/html; charset=utf-8"},
+            encoding="utf-8",
+            content=para_html,
+        )
+        resp.iter_content.return_value = iter([para_html])
+        sess.get.return_value = resp
+        with patch.object(
+            io_utils.socket,
+            "getaddrinfo",
+            return_value=[(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("93.184.216.34", 443))],
+        ), patch.object(io_utils, "get_thread_session", return_value=sess):
+            extracted = io_utils.fetch_public_article_text("https://public.example/essay", min_chars=100)
+        self.assertIn("[repo 0](https://github.com/org/repo-0)", extracted)
+
 
 if __name__ == "__main__":
     unittest.main()

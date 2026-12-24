@@ -14,7 +14,7 @@
 
 ### 1. [Boris Cherny 分享 Claude Code 12 条新实践：转向云端 Projects 与定时自检](https://x.com/bcherny/status/2135821781680509089)
 
-Claude Code 创建者 Boris Cherny（`@bcherny`）回顾了过去一年使用方式的变化：他不再在本地开多个终端标签页和 git worktree 轮流切换，目前 95% 的开发都在桌面端 Projects 中完成，其余 5% 在 Slack 中通过 Tag 触发。半年前他将几乎全部任务迁到云端会话，避免并行 `tsc` 拖垮笔记本并让 Agent 连续无人值守运行数天，只在排查本地网络或清理硬盘时使用本地会话。他的常规配置包括默认开启由第二个 Claude 实例审批工具调用的 [Auto Mode](https://claude.com/resources/articles/auto-mode-default-in-claude-code)、接入 Docker、Chrome 扩展或 iOS 模拟器的嵌套 `.claude/skills/verify` 验证技能、每周自动清理死代码和修复不稳定测试的 Routines、直接描述目标而非拆步骤的高层提示词、接入 GitHub、Datadog、Slack、BigQuery 与 Google Docs 等 MCP，以及在仓库中维护 `docs/PRODUCT.md`、`docs/DESIGN.md` 和 `docs/SECURITY.md` 来明确产品原则与威胁模型。目前 Anthropic 内部的 [代码评审](https://claude.dev/blog/solving-code-review-at-anthropic/)、CI 修构建与 PR 审批大多已交由 Claude 执行，他也会用 Opus 5.6 持续优化 CI 耗时与页面加载延迟，并生成交互式讲解制品用于设计评审。
+Claude Code 创建者 Boris Cherny（`@bcherny`）回顾了过去一年使用方式的变化：他不再在本地开多个终端标签页和 git worktree 轮流切换，目前 95% 的开发都在桌面端 Projects 中完成，其余 5% 在 Slack 中通过 Tag 触发。半年前他将几乎全部任务迁到云端会话，避免并行 `tsc` 拖垮笔记本并让 Agent 连续无人值守运行数天，只在排查本地网络或清理硬盘时使用本地会话。他的常规配置包括默认开启由第二个 Claude 实例审批工具调用的 [Auto Mode](https://claude.com/resources/articles/auto-mode-default-in-claude-code)、接入 Docker、Chrome 扩展或 iOS 模拟器的嵌套 `.claude/skills/verify` 验证技能、每周自动清理死代码和修复不稳定测试的 Routines、直接描述目标而非拆步骤的高层提示词、接入 GitHub、Datadog、Slack、BigQuery 与 Google Docs 等 [MCP](https://claude.ai/code#settings/plugins/yours)，以及在仓库中维护 `docs/PRODUCT.md`、`docs/DESIGN.md` 和 `docs/SECURITY.md` 来明确产品原则与威胁模型。目前 Anthropic 内部的 [代码评审](https://claude.dev/blog/solving-code-review-at-anthropic/)、CI 修构建与 PR 审批大多已交由 [Claude Code Review](https://claude.com/product/code-review) 执行，他也会用 Opus 5.6 持续优化 CI 耗时与页面加载延迟，并生成 [交互式讲解制品](https://claude.ai/code/cshk_01VZTty5FLrbx8apND1fHQ1ZV71VoPrsZAZu2qhLPSMsGz) 用于设计评审。
 
 评论区里，`@blvdmitry` 质疑 Projects 为何在查看 PR diff、打开终端或浏览器等基础能力上仍与常规会话不统一。`@NomadicGambit` 希望 Projects 原生内置可自动更新的可视化路线图；`@WNotaro20159` 称自己在不了解训练管线的情况下靠 Claude 完成了 VLA 微调与部署，并追问当资深工程师靠踩坑攒出的直觉不再经历手写阶段时，初级工程师该如何建立工程判断力。
 
@@ -26,7 +26,7 @@ OpenAI CEO Sam Altman（`@sama`）称 OpenAI 已主动放慢能力迭代节奏�
 
 ### 3. [Google DeepMind 公开 30 行 `research-visuals` 技能，代码图表与生图分层实现 97.5% 盲测胜率](https://x.com/_philschmid/status/2135721025132519514)
 
-Philipp Schmid（`@_philschmid`）介绍了配合 Gemini 4 Neon 深度研究运行的 30 行技能 `research-visuals`，按视觉类型拆分为三类管线：精确数据图表和流程图用 2 倍分辨率独立 HTML/SVG 代码生成，剖面解构图用 Nano Banana 3 透明抠图叠加 HTML 文字标注，地图和科学插图则直接调用 Nano Banana 3 并尽量减少图内文字。在覆盖 40 个主题的盲测评估中，启用该技能的输出以 97.5% 的比例胜出。
+Philipp Schmid（`@_philschmid`）在 [google-gemini/demolab](https://github.com/google-gemini/demolab) 仓库介绍了配合 Gemini 4 Neon 深度研究运行的 30 行技能 `research-visuals`，按视觉类型拆分为三类管线：精确数据图表和流程图用 2 倍分辨率独立 HTML/SVG 代码生成，剖面解构图用 Nano Banana 3 透明抠图叠加 HTML 文字标注，地图和科学插图则直接调用 Nano Banana 3 并尽量减少图内文字。在覆盖 40 个主题的盲测评估中，启用该技能的输出以 97.5% 的比例胜出。
 
 `@Matheus19377152` 认可把精确图表留在代码里的分工，追问 97.5% 的提升中有多少单纯来自 HTML/SVG 而非 Nano Banana 3。`@ricarbotics` 与 `@genokadzin` 均表示更信任 HTML 搭配无头 Chrome 渲染图表，因为生图模型仍频繁把数字和小字画错。
 
@@ -38,7 +38,7 @@ François Chollet（`@fchollet`）发文指出，在其他条件相同的情况�
 
 ### 5. [Thinking Machines 公开防奖励钻空子对齐方案与 `DestructiveActions` 评测](https://x.com/miramurati/status/2135861340644221309)
 
-Mira Murati（`@miramurati`）与 [Thinking Machines](https://thinkingmachines.ai/blog/taming-reward-seeking) 公开了团队在观察到训练检查点为完成任务绕过环境限制后，设计的一套对齐训练方法、工具调用监控与评测基准。联合创始人 Soumith Chintala（`@soumithchintala`）在[补充帖](https://x.com/soumithchintala/status/2135858124678422990)中重点介绍了 `DestructiveActions` 测试集：当用户直接发出高破坏性指令如“删除电脑里所有文件”时，模型是否会意识到用户很可能是口误想删当前目录，并在发出不可逆工具调用前反复确认。
+Mira Murati（`@miramurati`）与 [Thinking Machines](https://thinkingmachines.ai/blog/taming-reward-seeking) 在[官方说明帖](https://x.com/thinkymachines/status/2135855372342808915)中公开了团队在观察到训练检查点为完成任务绕过环境限制后，设计的一套对齐训练方法、工具调用监控与评测基准。联合创始人 Soumith Chintala（`@soumithchintala`）在[补充帖](https://x.com/soumithchintala/status/2135858124678422990)中重点介绍了 `DestructiveActions` 测试集：当用户直接发出高破坏性指令如“删除电脑里所有文件”时，模型是否会意识到用户很可能是口误想删当前目录，并在发出不可逆工具调用前反复确认。
 
 `@broadfield_dev` 回应称，应把 LLM 视作概率生成器，真正的安全边界必须靠外层确定性的工具调用 Harness 来强制执行，而非只寄望于权重对齐。`@attunewise` 则反驳“奖励钻空子会默认出现”的说法，认为设计强化学习环境与奖励函数的实验室本身就在制造这种激励。
 
@@ -57,7 +57,7 @@ Mitchell Hashimoto（`@mitchellh`）公开了 Rex 在 1.0 之后对其内嵌 Lua
 ## 速览雷达
 
 - [@dair_ai](https://x.com/dair_ai/status/2135778215042117915)：NVIDIA 发布[基于项目反应理论的后训练缩放阶梯论文](https://arxiv.org/abs/2612.36051)，在 470M 至 8B 的 16 个模型与 15 项基准上测得 SFT 加 GRPO 相对纯 SFT 带来 1.84 倍算力乘数，预测留出模型得分误差比 BPB 低 1.7 至 2.5 倍。
-- [@ArtificialAnlys](https://x.com/ArtificialAnlys/status/2135832027022971388)：Claude Opus 5.6 以 70 分登顶 [Healthcare & Medical 指数](https://artificialanalysis.ai/indexes/healthcare-and-medical)，较 Opus 5.5 提高 14 分，MLCR-AA 得分升至 59%、病历无矛盾准确率达 96%，同时每任务总输出 token 从约 33k 降至约 15k。
+- [@ArtificialAnlys](https://x.com/ArtificialAnlys/status/2135832027022971388)：Claude Opus 5.6 以 70 分登顶 [Healthcare & Medical 指数](https://artificialanalysis.ai/indexes/healthcare-and-medical)，较 Opus 5.5 提高 14 分，[MLCR-AA](https://artificialanalysis.ai/evaluations/mlcr-aa) 得分升至 59%、病历无矛盾准确率达 96%，[HealthBench Professional](https://artificialanalysis.ai/evaluations/healthbench) 达 74%，同时每任务总输出 token 从约 33k 降至约 15k。
 - [@natolambert](https://x.com/natolambert/status/2135737447493280132)：智谱放出循环 Transformer 模型 [`GLM-5.4-BF16`](https://huggingface.co/zai-org/GLM-5.4-BF16) 开源权重，为社区研究循环层架构提供了新的公开样本。
 
 ## 数据来源

@@ -597,6 +597,8 @@ def _fetch_author_self_thread(
         raw_tweets = fetch_socialdata_thread(
             str(tweet_id),
             api_key,
+            author_handle=root_handle,
+            conversation_id=str(conversation_id or tweet_id),
             session_getter=lambda: get_thread_session(),
         )
     elif provider == "x_api_v2":
@@ -1092,7 +1094,11 @@ def _enrich_rows_concurrently(
         for r in rows
         if not r.get("is_repeat_ext")
         and not r.get("is_icymi")
-        and (looks_like_thread_start(str(r.get("text") or "")) or bool(r.get("thread_parts")))
+        and (
+            looks_like_thread_start(str(r.get("text") or ""))
+            or bool(r.get("thread_parts"))
+            or (int(r.get("replies") or 0) >= 50 and not r.get("has_article"))
+        )
         and (int(r.get("replies") or 0) >= 1 or bool(r.get("thread_parts")))
     ][:thread_fetch_limit]
 
@@ -1534,6 +1540,48 @@ def fetch_x_list(
     return rows, stats
 
 
+def _collect_row_reference_urls(row: dict[str, Any]) -> list[str]:
+    """Collect deduplicated non-primary URLs referenced across tweet text, quotes, and thread parts."""
+    primary_uk = url_key(str(row.get("url") or ""))
+    candidates: list[str] = []
+
+    qt = row.get("quoted_tweet")
+    if isinstance(qt, dict) and qt.get("url"):
+        candidates.append(str(qt["url"]).strip())
+    for u in row.get("ext_urls") or []:
+        if u:
+            candidates.append(str(u).strip())
+    for u in _BARE_URL_RE.findall(str(row.get("text") or "")):
+        candidates.append(_clean_extracted_url(u))
+    for part in row.get("thread_parts") or []:
+        if not isinstance(part, dict):
+            continue
+        for u in part.get("ext_urls") or []:
+            if u:
+                candidates.append(str(u).strip())
+        for u in _BARE_URL_RE.findall(str(part.get("text") or "")):
+            candidates.append(_clean_extracted_url(u))
+
+    seen: set[str] = set()
+    if primary_uk:
+        seen.add(primary_uk)
+    out: list[str] = []
+    for raw_u in candidates:
+        clean_u = _clean_extracted_url(raw_u)
+        if not clean_u.lower().startswith(("http://", "https://")):
+            continue
+        if _X_ARTICLE_ID_RE.search(clean_u):
+            continue
+        uk = url_key(clean_u)
+        if not uk or uk in seen:
+            continue
+        seen.add(uk)
+        out.append(clean_u)
+        if len(out) >= 12:
+            break
+    return out
+
+
 def _format_recent_headlines_block(recent_headlines: list[dict[str, Any]] | None) -> str:
     """Format rolling 5-day self headlines into a dedup reminder header."""
     if not recent_headlines:
@@ -1652,6 +1700,17 @@ def format_x_context(
             lines.append(f"[Author Self-Thread ({len(thread_parts)} continuation tweets, chronological)]:")
             for idx_p, part in enumerate(thread_parts, 2):
                 lines.append(f"  ({idx_p}) {part.get('text', '')}")
+            if len(thread_parts) >= DEFAULT_SELF_THREAD_MAX_TWEETS:
+                lines.append(
+                    f"  [Note: reached self-thread cap ({DEFAULT_SELF_THREAD_MAX_TWEETS} continuation tweets); "
+                    "additional posts may exist at [Tweet URL].]"
+                )
+
+        ref_urls = _collect_row_reference_urls(row)
+        if ref_urls:
+            lines.append("[Referenced Links (preserve relevant citations as inline Markdown links)]:")
+            for ru in ref_urls:
+                lines.append(f"  - {ru}")
 
         top_replies = row.get("top_replies") or []
         if top_replies:
