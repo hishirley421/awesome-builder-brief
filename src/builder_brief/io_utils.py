@@ -124,8 +124,22 @@ _RAW_TOKEN_RE = re.compile(
 
 _ARTICLE_BLOCK_RE = re.compile(r"(?is)<(script|style|noscript|nav|header|footer|aside|form)\b.*?</\1>")
 _ARTICLE_P_RE = re.compile(r"(?is)<p[ >].*?</p>")
+_ARTICLE_A_RE = re.compile(r"""(?is)<a\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>`]+))[^>]*>(.*?)</a>""")
 _ARTICLE_TAG_RE = re.compile(r"(?s)<[^>]+>")
 _ARTICLE_WS_RE = re.compile(r"\s+")
+_ARTICLE_SKIP_LINK_SUFFIXES = (
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".webp",
+    ".svg",
+    ".mp4",
+    ".mov",
+    ".ico",
+    ".css",
+    ".js",
+)
 _ARTICLE_JSONLD_RE = re.compile(
     r'(?is)<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>'
 )
@@ -663,12 +677,70 @@ def _article_from_jsonld(raw_html: str) -> str:
     return _article_norm(best)
 
 
-def _article_from_paragraphs(raw_html: str) -> str:
+def html_to_text_with_links(raw_html: str, *, base_url: str = "", max_links: int = 40) -> str:
+    """Strip HTML to clean prose while converting meaningful inline <a href> tags into [anchor](URL)."""
+    if not raw_html:
+        return ""
+    base_clean = (base_url or "").strip()
+    base_uk = url_key(base_clean) if base_clean else ""
+    links_used = 0
+    seen_pairs: set[tuple[str, str]] = set()
+
+    def _replace_anchor(match: re.Match[str]) -> str:
+        nonlocal links_used
+        raw_href = html.unescape((match.group(1) or match.group(2) or match.group(3) or "").strip())
+        inner_html = match.group(4) or ""
+        label = _article_norm(_ARTICLE_TAG_RE.sub(" ", inner_html))
+        if not label:
+            return " "
+        if not raw_href or raw_href.startswith("#"):
+            return f" {label} "
+        low_href = raw_href.lower()
+        if low_href.startswith(("javascript:", "mailto:", "tel:", "data:")):
+            return f" {label} "
+
+        abs_url = urljoin(base_clean, raw_href) if base_clean else raw_href
+        if not abs_url.lower().startswith(("http://", "https://")):
+            return f" {label} "
+        if any(c.isspace() or c in "()<>" for c in abs_url):
+            return f" {label} "
+        try:
+            sp = urlsplit(abs_url)
+            path_low = (sp.path or "").lower()
+        except ValueError:
+            return f" {label} "
+        if path_low.endswith(_ARTICLE_SKIP_LINK_SUFFIXES):
+            return f" {label} "
+
+        target_uk = url_key(abs_url)
+        if base_uk and target_uk and target_uk == base_uk:
+            return f" {label} "
+        if len(label) < 2:
+            return f" {label} "
+        if label.lower().startswith(("http://", "https://")):
+            return f" {abs_url} "
+
+        pair_key = (label.lower(), target_uk or abs_url)
+        if links_used >= max_links or pair_key in seen_pairs:
+            return f" {label} "
+        seen_pairs.add(pair_key)
+        links_used += 1
+        safe_label = label.replace("[", "(").replace("]", ")")
+        return f" [{safe_label}]({abs_url}) "
+
+    converted = _ARTICLE_A_RE.sub(_replace_anchor, raw_html)
+    return _article_norm(_ARTICLE_TAG_RE.sub(" ", converted))
+
+
+def _article_from_paragraphs(raw_html: str, *, base_url: str = "") -> str:
     body = _ARTICLE_BLOCK_RE.sub(" ", raw_html)
     paras: list[str] = []
+    remaining_links = 40
     for p in _ARTICLE_P_RE.findall(body):
-        t = _article_norm(_ARTICLE_TAG_RE.sub(" ", p))
-        if len(t) >= 25:
+        t = html_to_text_with_links(p, base_url=base_url, max_links=remaining_links)
+        plain = re.sub(r"\[([^\]]+)\]\(https?://[^)\s]+\)", r"\1", t)
+        if len(plain) >= 25:
+            remaining_links = max(0, remaining_links - len(re.findall(r"\[[^\]]+\]\(https?://[^)\s]+\)", t)))
             paras.append(t)
     return " ".join(paras).strip()
 
@@ -796,11 +868,12 @@ def fetch_public_article_text(
     if mime == "text/plain":
         text = _ARTICLE_WS_RE.sub(" ", raw).strip()
     else:
-        text = _article_from_jsonld(raw)
-        if len(text) < max(min_chars, 1200):
-            alt = _article_from_paragraphs(raw)
-            if len(alt) > len(text):
-                text = alt
+        para_text = _article_from_paragraphs(raw, base_url=current_url)
+        jsonld_text = _article_from_jsonld(raw)
+        if len(para_text) >= max(min_chars, 600) and len(para_text) >= int(len(jsonld_text) * 0.7):
+            text = para_text
+        else:
+            text = jsonld_text if len(jsonld_text) >= len(para_text) else para_text
 
     if len(text) < min_chars:
         return ""

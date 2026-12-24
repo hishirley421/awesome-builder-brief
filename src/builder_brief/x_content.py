@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import re
 from typing import Any
 from urllib.parse import urlsplit
@@ -36,7 +37,8 @@ _SKIP_EXT_SUFFIXES = (
     ".zip",
 )
 _THREAD_CUE_RE = re.compile(
-    r"(?:(?:^|[\s(])1/\d*\b|🧵|\ba\s+thread\b|\bthread\s*[:👇↓]|[👇↓]\s*$)",
+    r"(?:(?:^|[\s(])1/\d*\b|🧵|\ba\s+thread\b|\bthread\s*[:👇↓]|[👇↓]\s*$|"
+    r"\b(?:here\s+goes\.|thread\s+below|breakdown\s+below|some\s+thoughts\s+below)\b)",
     re.IGNORECASE,
 )
 
@@ -259,11 +261,12 @@ def expand_tweet_text(
     *,
     strip_x_article: bool = False,
 ) -> str:
-    """Expand t.co URLs, strip leftover t.co tokens, and normalize horizontal whitespace."""
+    """Expand t.co URLs, unescape HTML entities, strip leftover t.co tokens, and normalize whitespace."""
     text = (raw_text or "").strip()
     for tco, dest in url_pairs:
         if tco and dest and tco in text:
             text = text.replace(tco, dest)
+    text = html.unescape(text)
     text = _TCO_RE.sub("", text)
     if strip_x_article:
         text = _X_ARTICLE_URL_RE.sub("", text)

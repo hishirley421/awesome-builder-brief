@@ -531,22 +531,48 @@ def fetch_socialdata_thread(
     tweet_id: str,
     api_key: str,
     *,
+    author_handle: str | None = None,
+    conversation_id: str | None = None,
     session_getter: Callable[[], requests.Session] | None = None,
 ) -> list[dict[str, Any]]:
-    """Fetch chronological thread tweets via SocialData."""
+    """Fetch chronological thread tweets via SocialData, falling back to conversation search on 404/5xx."""
+    headers = _socialdata_headers(api_key)
     resp = _provider_get(
         f"{SOCIALDATA_BASE}/twitter/thread/{tweet_id}",
         provider="socialdata",
-        headers=_socialdata_headers(api_key),
+        headers=headers,
         api_key=api_key,
         timeout=18,
-        max_attempts=2,
+        max_attempts=3,
         session_getter=session_getter,
     )
-    if resp.status_code >= 400:
-        return []
-    raw_items = _extract_tweet_list(resp.json(), "tweets", "thread", "data")
-    return [normalize_socialdata_tweet(item) for item in raw_items]
+    if resp.status_code == 200:
+        raw_items = _extract_tweet_list(resp.json(), "tweets", "thread", "data")
+        return [normalize_socialdata_tweet(item) for item in raw_items]
+
+    if resp.status_code >= 500 or resp.status_code == 404:
+        conv_target = str(conversation_id or tweet_id).strip()
+        clean_handle = str(author_handle or "").lstrip("@").strip()
+        if conv_target:
+            query = (
+                f"conversation_id:{conv_target} from:{clean_handle}"
+                if clean_handle
+                else f"conversation_id:{conv_target}"
+            )
+            search_resp = _provider_get(
+                f"{SOCIALDATA_BASE}/twitter/search",
+                provider="socialdata",
+                headers=headers,
+                api_key=api_key,
+                params={"query": query, "type": "Latest"},
+                timeout=18,
+                max_attempts=2,
+                session_getter=session_getter,
+            )
+            if search_resp.status_code == 200:
+                raw_items = _extract_tweet_list(search_resp.json(), "tweets", "data")
+                return [normalize_socialdata_tweet(item) for item in raw_items]
+    return []
 
 
 def fetch_socialdata_comments(

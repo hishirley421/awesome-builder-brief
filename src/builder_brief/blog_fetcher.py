@@ -25,6 +25,7 @@ from builder_brief.io_utils import (
     atomic_write_text,
     fetch_public_article_text,
     get_thread_session,
+    html_to_text_with_links,
     parallel_map,
     prune_blog_cache,
     prune_local_digests,
@@ -126,6 +127,13 @@ def _strip_html(raw: str) -> str:
     if not raw:
         return ""
     return _WS_RE.sub(" ", html.unescape(_HTML_TAG_RE.sub(" ", raw))).strip()
+
+
+def _plain_prose_len(text: str) -> int:
+    """Measure visible prose length excluding Markdown hyperlink targets so URLs never mask short excerpts."""
+    if not text:
+        return 0
+    return len(_MD_LINK_RE.sub(r"\1", text).strip())
 
 
 def _parse_datetime(raw: Any) -> datetime | None:
@@ -312,7 +320,8 @@ def parse_feed_xml(xml_text: str, *, base_url: str = "") -> tuple[dict[str, str]
                 if not title:
                     continue
                 dt = _parse_datetime(pub)
-                rss_text = _strip_html(content if len(content) >= len(summary) else summary)
+                raw_body = content if len(content) >= len(summary) else summary
+                rss_text = html_to_text_with_links(raw_body, base_url=link)
                 entries.append(
                     {
                         "title": title,
@@ -375,7 +384,8 @@ def parse_feed_xml(xml_text: str, *, base_url: str = "") -> tuple[dict[str, str]
             if not title:
                 continue
             dt = _parse_datetime(pub)
-            rss_text = _strip_html(encoded if len(encoded) >= len(desc) else desc)
+            raw_body = encoded if len(encoded) >= len(desc) else desc
+            rss_text = html_to_text_with_links(raw_body, base_url=link)
             entries.append(
                 {
                     "title": title,
@@ -513,26 +523,26 @@ def fetch_blog_feed(
 def detect_excerpt_only(text: str) -> tuple[bool, str]:
     """Identify paywalled or short-excerpt-only articles so drafters never fabricate content."""
     clean = (text or "").strip()
-    length = len(clean)
-    if length == 0:
+    prose_len = _plain_prose_len(clean)
+    if prose_len == 0:
         return True, "No article body text available (RSS empty and full-text fetch unavailable)"
-    if length < BLOG_PAYWALL_CHECK_MAX_CHARS:
+    if prose_len < BLOG_PAYWALL_CHECK_MAX_CHARS:
         for label, pat in _SHORT_PAYWALL_PATTERNS:
             if pat.search(clean):
-                return True, f"Paywall/subscriber marker detected ({label}); only {length} chars accessible"
+                return True, f"Paywall/subscriber marker detected ({label}); only {prose_len} chars accessible"
     else:
         tail = clean[-1000:]
         for label, pat in _STRONG_PAYWALL_PATTERNS:
             if pat.search(tail):
-                return True, f"Paywall/subscriber marker detected ({label}); only {length} chars accessible"
-    if length < BLOG_EXCERPT_MIN_CHARS:
-        return True, f"Only short public excerpt accessible ({length} chars < {BLOG_EXCERPT_MIN_CHARS} chars)"
+                return True, f"Paywall/subscriber marker detected ({label}); only {prose_len} chars accessible"
+    if prose_len < BLOG_EXCERPT_MIN_CHARS:
+        return True, f"Only short public excerpt accessible ({prose_len} chars < {BLOG_EXCERPT_MIN_CHARS} chars)"
     return False, ""
 
 
 def _best_text_len(item: dict[str, Any]) -> int:
     body = str(item.get("content") or item.get("rss_text") or "")
-    return len(body.strip())
+    return _plain_prose_len(body)
 
 
 def filter_and_rank_blog_posts(
@@ -704,17 +714,17 @@ def enrich_blog_posts(
         item = copy.deepcopy(raw)
         rss_text = str(item.get("rss_text") or "").strip()
         existing_content = str(item.get("content") or "").strip()
-        best = existing_content if len(existing_content) >= len(rss_text) else rss_text
+        best = existing_content if _plain_prose_len(existing_content) >= _plain_prose_len(rss_text) else rss_text
         fetched_text = ""
 
-        if len(best) < BLOG_EXCERPT_MIN_CHARS and item.get("url"):
+        if _plain_prose_len(best) < BLOG_EXCERPT_MIN_CHARS and item.get("url"):
             fetched_text = fetch_public_article_text(
                 str(item["url"]),
                 timeout=12.0,
                 max_chars=max_chars,
                 min_chars=180,
             )
-            if len(fetched_text) > len(best):
+            if _plain_prose_len(fetched_text) > _plain_prose_len(best):
                 best = fetched_text
 
         if max_chars > 0 and len(best) > max_chars:

@@ -1532,6 +1532,123 @@ Community benchmarks showed mixed gains at batch size 64.
         self.assertIn("Recovered body via _article_id v1 fallback", sd_rows[0]["article_text"])
         self.assertTrue(any(u.endswith("/twitter/article/99887766") for u in seen_article_urls))
 
+    def test_socialdata_thread_5xx_fallback_silent_start_probe_html_unescape_and_ref_links(self) -> None:
+        from builder_brief.x_content import expand_tweet_text
+        from builder_brief.x_fetcher import fetch_x_list, format_x_context
+
+        # 1. HTML entities unescaped cleanly
+        unescaped = expand_tweet_text(
+            "Healthcare &amp; Medical Index &gt; 70 for @A &amp; @B https://t.co/x1",
+            [("https://t.co/x1", "https://example.org/report")],
+        )
+        self.assertIn("Healthcare & Medical Index > 70 for @A & @B", unescaped)
+        self.assertNotIn("&amp;", unescaped)
+        self.assertIn("https://example.org/report", unescaped)
+
+        # 2. High-reply silent-start post (no '1/' or spool cue) probes /twitter/thread/{id},
+        #    falls back on HTTP 500 to /twitter/search (conversation_id:... from:...),
+        #    and surfaces [Referenced Links] cleanly without breaking the 24-key row schema.
+        now_dt = datetime(2026, 12, 24, 12, 0, tzinfo=timezone.utc)
+        sd_page = {
+            "tweets": [
+                {
+                    "id_str": "9501",
+                    "tweet_created_at": "2026-12-24T10:00:00.000000Z",
+                    "full_text": "How our team uses Claude Code in production this year.",
+                    "user": {"id_str": "99", "screen_name": "bcherny", "name": "Boris Cherny"},
+                    "favorite_count": 2500,
+                    "reply_count": 120,
+                    "retweet_count": 300,
+                    "conversation_id_str": "9501",
+                }
+            ],
+            "next_cursor": "",
+        }
+        seen_thread_search: list[dict] = []
+
+        def _fake_get(url: str, *, params=None, headers=None, timeout=None, **_kwargs):
+            if url.endswith("/twitter/list/2122626655709729074/tweets"):
+                return _make_response(200, sd_page)
+            if url.endswith("/twitter/thread/9501"):
+                return _make_response(500, {"error": "thread endpoint down"})
+            if url.endswith("/twitter/tweets/9501/comments"):
+                return _make_response(200, {"tweets": []})
+            if url.endswith("/twitter/search"):
+                p = dict(params or {})
+                seen_thread_search.append(p)
+                return _make_response(
+                    200,
+                    {
+                        "tweets": [
+                            {
+                                "id_str": "9502",
+                                "tweet_created_at": "2026-12-24T10:01:00.000000Z",
+                                "full_text": "1/ Auto mode &amp; docs: https://t.co/doc9502",
+                                "user": {"id_str": "99", "screen_name": "bcherny", "name": "Boris Cherny"},
+                                "conversation_id_str": "9501",
+                                "in_reply_to_status_id_str": "9501",
+                                "in_reply_to_screen_name": "bcherny",
+                                "entities": {
+                                    "urls": [
+                                        {
+                                            "url": "https://t.co/doc9502",
+                                            "expanded_url": "https://claude.com/docs/auto-mode",
+                                        }
+                                    ]
+                                },
+                            },
+                            {
+                                "id_str": "9503",
+                                "tweet_created_at": "2026-12-24T10:02:00.000000Z",
+                                "full_text": "2/ Companion repo: https://t.co/repo9503",
+                                "user": {"id_str": "99", "screen_name": "bcherny", "name": "Boris Cherny"},
+                                "conversation_id_str": "9501",
+                                "in_reply_to_status_id_str": "9502",
+                                "in_reply_to_screen_name": "bcherny",
+                                "entities": {
+                                    "urls": [
+                                        {
+                                            "url": "https://t.co/repo9503",
+                                            "expanded_url": "https://github.com/org/verify-skill",
+                                        }
+                                    ]
+                                },
+                            },
+                        ]
+                    },
+                )
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        fake_sess = MagicMock()
+        fake_sess.get.side_effect = _fake_get
+        with patch("builder_brief.x_fetcher.get_thread_session", return_value=fake_sess), patch(
+            "builder_brief.x_providers.time.sleep", return_value=None
+        ), patch("builder_brief.x_fetcher.time.sleep", return_value=None), patch(
+            "builder_brief.x_fetcher.fetch_public_article_text", return_value=""
+        ):
+            rows, stats = fetch_x_list(
+                "2122626655709729074",
+                "sd_thread_fb_key",
+                provider="socialdata",
+                now=now_dt,
+            )
+
+        self.assertEqual(stats["enriched_threads"], 1)
+        self.assertTrue(
+            any(
+                p.get("query") == "conversation_id:9501 from:bcherny" and p.get("type") == "Latest"
+                for p in seen_thread_search
+            ),
+            seen_thread_search,
+        )
+        self.assertEqual([p["id"] for p in rows[0]["thread_parts"]], ["9502", "9503"])
+        self.assertIn("Auto mode & docs:", rows[0]["thread_parts"][0]["text"])
+        self.assertNotIn("&amp;", rows[0]["thread_parts"][0]["text"])
+        ctx = format_x_context(rows, stats)
+        self.assertIn("[Referenced Links", ctx)
+        self.assertIn("https://claude.com/docs/auto-mode", ctx)
+        self.assertIn("https://github.com/org/verify-skill", ctx)
+
 
 if __name__ == "__main__":
     unittest.main()

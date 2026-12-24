@@ -39,7 +39,7 @@ Upstream `prepare-x` already scores candidates by HN-style discussion heat, hydr
 
 ### 1. [Self-Contained Headline: Subject + Action or Concrete Claim](https://x.com/<handle>/status/<id>)
 
-[Paragraph 1: Fold the author's name/role naturally into the opening if helpful. Summarize the core technical mechanism, architecture, concrete numbers, and conclusions from the post, self-thread, X Article, or linked blog. Put incremental references (repos, papers, blogs, third-party posts) on descriptive `[anchor](URL)` links.]
+[Paragraph 1: Fold the author's name/role naturally into the opening if helpful. Summarize the core technical mechanism, architecture, concrete numbers, and conclusions from the post, self-thread, X Article, or linked blog. Attach descriptive inline `[anchor](URL)` links to every referenced external doc, GitHub repo, paper, companion blog, or quoted/self-referenced post present in `[Referenced Links]`, `[Author Self-Thread]`, or `[Quoted @handle (URL)]` whenever you mention it.]
 
 [Paragraph 2 (optional): Surface 2–3 sharpest questions, counterarguments, production gotchas, or follow-up clarifications from `[Top Community Replies]`, citing exact `@handle` handles and their specific technical point. Vary transition phrasing across items; do not start every paragraph with "In the replies...". Omit this paragraph entirely if no `[Top Community Replies]` block exists.]
 
@@ -61,7 +61,7 @@ Window: `<24h|7d>` · Builders scanned: `<N>` · Posts retained: `<N>` · Deep-r
 - **Zero preamble**: start immediately after `# Title` with `## 30-Second Scan`. Never open with meta-commentary such as "This digest summarizes posts from our X list...".
 - **Self-contained clickable headlines**: every `### N. [Headline](URL)` must copy `[Tweet URL]` verbatim (never invent or alter status IDs) and name the actor plus concrete action or finding. Ban vague teasers, missing subjects, and rhetorical questions.
 - **No raw vanity metrics under headlines**: never add a `likes / replies / retweets` metadata line beneath each heading.
-- **No redundant links**: never repeat the primary `[Tweet URL]` inside the body or emit redundant `x.com/i/article/...` links.
+- **Preserve author-referenced inline links (no redundant primary link)**: when the post, `[Author Self-Thread]`, `[Quoted @handle (URL)]`, or `[Referenced Links]` cites a concrete repo, paper, documentation page, companion post, or referenced tweet that you mention in the body, attach its verbatim URL as an inline Markdown `[anchor](URL)` link (never invent or alter URLs). Never repeat the primary `[Tweet URL]` inside the body or emit redundant `x.com/i/article/...` links.
 - **No rigid sub-labels**: never use boilerplate sub-headings or default bullet lists inside main discussion items (`What happened:`, `Replies:`, `Takeaway:`). Use 1–2 dense prose paragraphs; add a short inline bullet list only when a dense article enumerates distinct parallel specs.
 - **Zero fabricated replies**: if an item has no `[Top Community Replies]` block in context, **never write "sparked heated debate" or invent commenter views** — report only the verified post, thread, X Article, and external blog text.
 - **No forced closing morals**: end cleanly on the technical facts unless a specific operational caveat comes directly from the source.

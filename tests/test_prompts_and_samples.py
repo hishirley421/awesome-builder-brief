@@ -359,6 +359,63 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
         hygiene_errors = check_repo(REPO_ROOT)
         self.assertEqual(hygiene_errors, [], msg="\n".join(hygiene_errors))
 
+    def test_delivery_recipes_telegram_and_feishu_hooks_render_cleanly_offline(self) -> None:
+        recipes_text = (REPO_ROOT / "docs" / "DELIVERY_RECIPES.md").read_text(encoding="utf-8")
+        py_blocks = re.findall(r"```python\n(.*?)```", recipes_text, flags=re.DOTALL)
+        self.assertEqual(len(py_blocks), 4)
+
+        tg_ns: dict = {}
+        exec(compile(py_blocks[0], "send_telegram.py", "exec"), tg_ns)
+        x_en = (REPO_ROOT / "samples" / "sample-x-digest.md").read_text(encoding="utf-8")
+        tg_units = tg_ns["md_to_telegram_units"](x_en)
+        tg_chunks = tg_ns["chunk_html_units"](tg_units)
+        tg_full = "\n\n".join(tg_chunks)
+
+        # Regression: nested `code` inside clickable links must NEVER leak T0 / ABBTOK / NUL bytes
+        self.assertNotIn("T0", tg_full)
+        self.assertNotIn("ABBTOK", tg_full)
+        self.assertNotIn("\x00", tg_full)
+        for token in ("research-visuals", "DestructiveActions", "cgroups", "GLM-5.4-BF16"):
+            self.assertIn(token, tg_full)
+        # All 5 Boris links + Philipp Schmid's demolab repo link survive as clickable <a> tags
+        for url in (
+            "https://claude.com/resources/articles/auto-mode-default-in-claude-code",
+            "https://claude.ai/code#settings/plugins/yours",
+            "https://claude.dev/blog/solving-code-review-at-anthropic/",
+            "https://claude.com/product/code-review",
+            "https://claude.ai/code/cshk_01VZTty5FLrbx8apND1fHQ1ZV71VoPrsZAZu2qhLPSMsGz",
+            "https://github.com/google-gemini/demolab",
+        ):
+            self.assertIn(f'href="{url}"', tg_full)
+        # @handles neutralized with ZWSP rather than blue <code> noise
+        self.assertNotIn("<code>@bcherny</code>", tg_full)
+        self.assertIn("@\u200bbcherny", tg_full)
+        self.assertIn("━━━━━━━━━━", tg_full)
+        self.assertIn("<b>▌ Deep Discussions</b>", tg_full)
+        # Atomic chunking: no Telegram message ends with an orphan numbered heading
+        for chunk in tg_chunks:
+            last_line = chunk.strip().splitlines()[-1].strip()
+            self.assertFalse(
+                bool(re.fullmatch(r"<b>\d+\.\s+<a href=.*</a></b>", last_line)),
+                f"Orphan heading at end of Telegram chunk: {last_line!r}",
+            )
+        # Mode 2 Weekly Overview table renders cleanly as numbered lines
+        pod_en = (REPO_ROOT / "samples" / "sample-podcast-weekly.md").read_text(encoding="utf-8")
+        pod_tg = tg_ns["md_to_telegram_html"](pod_en)
+        self.assertIn("<b>1.</b> Dwarkesh Patel —", pod_tg)
+        self.assertNotIn("| :--- |", pod_tg)
+
+        # Feishu hook: GFM table conversion + native hr section dividers
+        fs_ns: dict = {}
+        exec(compile(py_blocks[2], "send_feishu.py", "exec"), fs_ns)
+        x_zh = (REPO_ROOT / "samples" / "sample-x-digest.zh-CN.md").read_text(encoding="utf-8")
+        fs_elements = fs_ns["build_feishu_elements"](x_zh.split("\n", 1)[1].strip())
+        self.assertTrue(any(el.get("tag") == "hr" for el in fs_elements))
+        pod_zh = (REPO_ROOT / "samples" / "sample-podcast-weekly.zh-CN.md").read_text(encoding="utf-8")
+        pod_fs = fs_ns["normalize_feishu_markdown"](pod_zh)
+        self.assertNotIn("| :--- |", pod_fs)
+        self.assertIn("1. **Dwarkesh Patel** ·", pod_fs)
+
 
 if __name__ == "__main__":
     unittest.main()
