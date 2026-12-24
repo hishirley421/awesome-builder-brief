@@ -11,10 +11,10 @@
 
 | 模式 | 你将收到什么 | 深度与验真保障 |
 | :--- | :--- | :--- |
-| **1 · X 深度讨论** | 80 位一线 Builder 的高信噪比讨论（每日/每周） | 完整长帖、X Article 长文、自串 Thread、外链博客与高赞热评 |
-| **2 · 播客雷达** | 每周精选清单 + 按需点播单集章节导读 | 零运营噪音；3 层确定性校验 `[MM:SS]` 精准跳转链接 |
-| **3 · 开发者博客** | 14 个一线实验室与独立 Builder RSS 周报 | 实验室 PR 双层过滤、遇付费墙如实告知、可选 [`/socratic-tutor`](https://github.com/janestreet/agent_skills/tree/main/socratic-tutor) |
-| **4 · GitHub & HN** | 每日/每周 GitHub 飙升新星 + HN 热榜 Top 8 | 30 天已播去重、README 摘录与带署名的 HN 实战评论 |
+| **1&nbsp;·&nbsp;X&nbsp;深度讨论** | 80 位一线 Builder 的高信噪比讨论（每日/每周） | 完整长帖、X Article 长文、自串 Thread、外链博客与高赞热评 |
+| **2&nbsp;·&nbsp;播客雷达** | 每周精选清单 + 按需点播单集章节导读 | 零运营噪音；3 层确定性校验 `[MM:SS]` 精准跳转链接 |
+| **3&nbsp;·&nbsp;开发者博客** | 14 个一线实验室与独立 Builder RSS 周报 | 实验室 PR 双层过滤、遇付费墙如实告知、可选 [`/socratic-tutor`](https://github.com/janestreet/agent_skills/tree/main/socratic-tutor) |
+| **4&nbsp;·&nbsp;GitHub&nbsp;&amp;&nbsp;HN** | 每日/每周 GitHub 飙升新星 + HN 热榜 Top 8 | 30 天已播去重、README 摘录与带署名的 HN 实战评论 |
 
 > **首日 0 API Key 开箱（`$0`）· 随时切换私有信源（BYOK）** — 直连托管公共源，自由选英/中/双语；随时换成你自己的 X List、YouTube 频道、博客 RSS、写稿风格或推送渠道（对话内、Obsidian、Telegram、邮件、飞书、Slack、Discord）。
 
@@ -111,13 +111,13 @@ cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
 
 ## 为什么选择 Awesome Builder Brief？
 
-| 维度 | 常见轻量单源 Digest Skill | Awesome Builder Brief |
+| 维&#8288;度 | 常见轻量单源 Digest Skill | Awesome Builder Brief |
 | :--- | :--- | :--- |
-| **信源自主权** | 中心清单写死（想加账号只能提 Issue 等作者改） | **首日 0-Key 公共源 + 随时切换 BYOK**（自定义 X List、YouTube 频道与博客 RSS） |
-| **内容抓取深度** | 仅抓短推文；单期播客无章节跳转时间戳 | **X 长文/自串/外链博客/高赞热评** + 播客两步筛选与可跳转时间戳导读 |
-| **防幻觉与诚实机制** | 仅靠 Prompt 软约束，付费墙容易脑补 | **确定性 `brief verify-yt` 校验**（`video_id`、时间换算与越界）+ 付费墙诚实告知 |
-| **定时自动化与推送** | 强绑定单一常驻 Agent（普通 crontab 只能推原始 JSON） | **原生无头 `brief auto` 跑真 LLM** + Telegram / 飞书 / 邮件 / Slack / Obsidian 配方 |
-| **工程可靠性** | 每日机器人提交污染 `main` 历史；无自动化测试 | **98 项离线单测**、跨平台 CI、独立 `feeds` 分支、SSRF 校验与原子文件锁 |
+| **信&#8288;源** | 中心清单写死（想加账号只能提 Issue 等作者改） | **首日 0-Key 公共源 + 随时切换 BYOK**（自定义 X List、YouTube 频道与博客 RSS） |
+| **深&#8288;度** | 仅抓短推文；单期播客无章节跳转时间戳 | **X 长文/自串/外链博客/高赞热评** + 播客两步筛选与可跳转时间戳导读 |
+| **验&#8288;真** | 仅靠 Prompt 软约束，付费墙容易脑补 | **确定性 `brief verify-yt` 校验**（`video_id`、时间换算与越界）+ 付费墙诚实告知 |
+| **推&#8288;送** | 强绑定单一常驻 Agent（普通 crontab 只能推原始 JSON） | **原生无头 `brief auto` 跑真 LLM** + Telegram、飞书、邮件、Slack 与 Obsidian 配方 |
+| **工&#8288;程** | 每日机器人提交污染 `main` 历史；无自动化测试 | **98 项离线单测**、跨平台 CI、独立 `feeds` 分支、SSRF 校验与原子文件锁 |
 
 ---
 
