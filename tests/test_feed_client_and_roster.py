@@ -28,6 +28,7 @@ def _write_temp_prompts(repo_root: Path) -> None:
     (prompts_dir / "podcast-weekly.md").write_text("# Podcast Weekly Prompt\nZero creator stats.\n", encoding="utf-8")
     (prompts_dir / "blog-weekly.md").write_text("# Blog Weekly Prompt\nPaywall honesty.\n", encoding="utf-8")
     (prompts_dir / "blog-deep-dive.md").write_text("# Blog Deep Dive Prompt\nFull-text grounding.\n", encoding="utf-8")
+    (prompts_dir / "gh-hn.md").write_text("# GH HN Prompt\nNo raw HN counts.\n", encoding="utf-8")
     (prompts_dir / "translate.md").write_text("# Translate Prompt\nSupport en/zh/bilingual.\n", encoding="utf-8")
 
 
@@ -825,12 +826,30 @@ class FeedClientAndRosterTests(unittest.TestCase):
                 return f"UC_RESOLVED_{clean}"
 
             _ok_blog_stats = {"blogs_polled": 14, "blogs_succeeded": 14, "blogs_failed_count": 0, "failed_blogs": []}
+            def _fake_gh_hn(*, since="daily", include_hn=True, **kwargs):
+                gh_obj = {
+                    "since": since,
+                    "url": f"https://github.com/trending?since={since}",
+                    "repos": [{"repo": f"org/{since}-repo", "url": f"https://github.com/org/{since}-repo", "prev_date": None}],
+                    "fresh_repos": [{"repo": f"org/{since}-repo", "url": f"https://github.com/org/{since}-repo", "prev_date": None}],
+                    "recurring_repos": [],
+                    "raw_count": 1,
+                }
+                hn_obj = {
+                    "items": [{"id": "1", "title": "HN Story", "url": "https://example.com/hn", "hn_url": "https://news.ycombinator.com/item?id=1"}] if include_hn else [],
+                    "raw_count": 1 if include_hn else 0,
+                    "window_hours": 36,
+                    "limit": 8,
+                }
+                return {"since": since, "github": gh_obj, "hacker_news": hn_obj, "fetched_at": now.isoformat()}, {"gh_error": "", "hn_error": ""}
+
             with contextlib.ExitStack() as stack:
                 stack.enter_context(patch("builder_brief.feed_client.fetch_x_list", return_value=(daily_x_rows, daily_x_stats)))
                 mock_resolve = stack.enter_context(patch("builder_brief.podcast_funnel.resolve_channel_handle", side_effect=_fake_resolve))
                 mock_poll_fn = stack.enter_context(patch("builder_brief.feed_client.poll_channels_rss", side_effect=_fake_poll))
                 mock_enrich = stack.enter_context(patch("builder_brief.feed_client.enrich_videos_metadata", side_effect=_fake_enrich))
                 stack.enter_context(patch("builder_brief.feed_client.poll_blogs_live", return_value=([], _ok_blog_stats)))
+                stack.enter_context(patch("builder_brief.feed_client.poll_gh_hn_live", side_effect=_fake_gh_hn))
                 summary = build_central_feeds(
                     out_dir,
                     x_api_key="x_key",
@@ -868,6 +887,7 @@ class FeedClientAndRosterTests(unittest.TestCase):
                 stack.enter_context(patch("builder_brief.feed_client.poll_channels_rss", side_effect=_fake_poll))
                 stack.enter_context(patch("builder_brief.feed_client.enrich_videos_metadata", side_effect=_fake_enrich))
                 stack.enter_context(patch("builder_brief.feed_client.poll_blogs_live", return_value=([], _ok_blog_stats)))
+                stack.enter_context(patch("builder_brief.feed_client.poll_gh_hn_live", side_effect=_fake_gh_hn))
                 summary_2 = build_central_feeds(
                     out_dir_2,
                     x_api_key="x_key",
@@ -910,6 +930,7 @@ class FeedClientAndRosterTests(unittest.TestCase):
                 stack.enter_context(patch("builder_brief.feed_client.poll_channels_rss", side_effect=_fake_poll))
                 stack.enter_context(patch("builder_brief.feed_client.enrich_videos_metadata", side_effect=_fake_enrich))
                 stack.enter_context(patch("builder_brief.feed_client.poll_blogs_live", return_value=([], _ok_blog_stats)))
+                stack.enter_context(patch("builder_brief.feed_client.poll_gh_hn_live", side_effect=_fake_gh_hn))
                 summary_404 = build_central_feeds(
                     out_dir_404,
                     x_api_key="x_key",
@@ -920,7 +941,7 @@ class FeedClientAndRosterTests(unittest.TestCase):
                     repo_root=repo_fixture,
                 )
             self.assertEqual(summary_404["x_weekly_count"], 1)
-            self.assertEqual(session_404.get.call_count, 3)
+            self.assertEqual(session_404.get.call_count, 4)
 
     def test_byok_podcast_resolves_channel_ids_and_persists_enriched_metadata_in_sqlite(self) -> None:
         import sqlite3
@@ -1201,6 +1222,15 @@ class FeedClientAndRosterTests(unittest.TestCase):
                         return_value=([], {"blogs_polled": 14, "blogs_succeeded": 14, "blogs_failed_count": 0, "failed_blogs": []}),
                     )
                 )
+                stack.enter_context(
+                    patch(
+                        "builder_brief.feed_client.poll_gh_hn_live",
+                        return_value=(
+                            {"since": "daily", "github": {"repos": [{"repo": "a/b", "url": "https://github.com/a/b"}]}, "hacker_news": {"items": [{"id": "1"}]}},
+                            {"gh_error": "", "hn_error": ""},
+                        ),
+                    )
+                )
                 summary = build_central_feeds(
                     out_dir,
                     x_api_key=secret_x_key,
@@ -1333,6 +1363,12 @@ class FeedClientAndRosterTests(unittest.TestCase):
             ), patch("builder_brief.feed_client.enrich_videos_metadata", side_effect=lambda vids, **kw: vids), patch(
                 "builder_brief.feed_client.poll_blogs_live",
                 return_value=([], {"blogs_polled": 14, "blogs_succeeded": 14, "blogs_failed_count": 0, "failed_blogs": []}),
+            ), patch(
+                "builder_brief.feed_client.poll_gh_hn_live",
+                return_value=(
+                    {"since": "daily", "github": {"repos": [{"repo": "a/b", "url": "https://github.com/a/b"}]}, "hacker_news": {"items": [{"id": "1"}]}},
+                    {"gh_error": "", "hn_error": ""},
+                ),
             ):
                 summary = build_central_feeds(
                     out_dir,
@@ -1487,6 +1523,12 @@ class FeedClientAndRosterTests(unittest.TestCase):
                 "builder_brief.feed_client.poll_channels_rss", side_effect=_fake_poll_yt
             ), patch("builder_brief.feed_client.enrich_videos_metadata", return_value=[]), patch(
                 "builder_brief.feed_client.poll_blogs_live", return_value=([fresh_post], partial_stats)
+            ), patch(
+                "builder_brief.feed_client.poll_gh_hn_live",
+                return_value=(
+                    {"since": "daily", "github": {"repos": [{"repo": "a/b", "url": "https://github.com/a/b"}]}, "hacker_news": {"items": [{"id": "1"}]}},
+                    {"gh_error": "", "hn_error": ""},
+                ),
             ):
                 summary = build_central_feeds(
                     out_partial,
@@ -1516,6 +1558,12 @@ class FeedClientAndRosterTests(unittest.TestCase):
                 "builder_brief.feed_client.poll_channels_rss", side_effect=_fake_poll_yt
             ), patch("builder_brief.feed_client.enrich_videos_metadata", return_value=[]), patch(
                 "builder_brief.feed_client.poll_blogs_live", return_value=([], error_stats)
+            ), patch(
+                "builder_brief.feed_client.poll_gh_hn_live",
+                return_value=(
+                    {"since": "daily", "github": {"repos": [{"repo": "a/b", "url": "https://github.com/a/b"}]}, "hacker_news": {"items": [{"id": "1"}]}},
+                    {"gh_error": "", "hn_error": ""},
+                ),
             ):
                 err_summary = build_central_feeds(
                     out_error,
@@ -1725,6 +1773,138 @@ class FeedClientAndRosterTests(unittest.TestCase):
         self.assertIn("https://borischerny.com/ai/2026/12/13/older.html", urls)
         self.assertIn("https://mirror.example/anthropic/custom-post", urls)
         self.assertNotIn("https://www.anthropic.com/research/old-mirror", urls)
+
+    def test_build_central_feeds_gh_hn_resilience_and_prepare_gh_hn_payload(self) -> None:
+        from builder_brief.config import DEFAULT_X_LIST_ID, default_config
+        from builder_brief.feed_client import build_central_feeds, prepare_gh_hn_payload
+        from builder_brief.gh_hn_fetcher import record_gh_hn_digest
+
+        # Thursday 2026-12-24 -> auto selects daily; Sunday 2026-12-27 -> auto selects weekly
+        thu = datetime(2026, 12, 24, 10, 0, tzinfo=timezone.utc)
+        sun = datetime(2026, 12, 27, 10, 0, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo_root = root / "repo"
+            _write_temp_prompts(repo_root)
+            prev_dir = root / "prev"
+            out_dir = root / "out"
+            u_dir = root / "user"
+            prev_dir.mkdir(parents=True)
+
+            prev_gh_hn = {
+                "generated_at": (thu - timedelta(days=1)).isoformat(),
+                "daily": {
+                    "since": "daily",
+                    "github": {
+                        "since": "daily",
+                        "repos": [{"repo": "prev/daily", "url": "https://github.com/prev/daily", "prev_date": None}],
+                        "fresh_repos": [{"repo": "prev/daily", "url": "https://github.com/prev/daily", "prev_date": None}],
+                        "recurring_repos": [],
+                    },
+                    "hacker_news": {
+                        "items": [{"id": "99", "title": "Carried HN", "url": "https://example.com/hn99", "hn_url": "https://news.ycombinator.com/item?id=99"}]
+                    },
+                },
+                "weekly": {
+                    "since": "weekly",
+                    "github": {
+                        "since": "weekly",
+                        "repos": [{"repo": "prev/weekly", "url": "https://github.com/prev/weekly", "prev_date": None}],
+                        "fresh_repos": [{"repo": "prev/weekly", "url": "https://github.com/prev/weekly", "prev_date": None}],
+                        "recurring_repos": [],
+                    },
+                    "hacker_news": {"items": []},
+                },
+            }
+            (prev_dir / "feed-gh-hn.json").write_text(json.dumps(prev_gh_hn), encoding="utf-8")
+
+            def _fake_poll_yt(channels, state=None, now=None):
+                return {"version": 1, "updated_at": now.isoformat(), "videos": {}}, {"channels_polled": len(channels)}
+
+            # Partial GH-HN: daily GH succeeds, HN fails (carried forward), weekly GH succeeds
+            def _partial_gh_hn(*, since="daily", include_hn=True, **kwargs):
+                gh = {
+                    "since": since,
+                    "url": f"https://github.com/trending?since={since}",
+                    "repos": [
+                        {"repo": f"fresh/{since}-1", "url": f"https://github.com/fresh/{since}-1", "prev_date": None},
+                        {"repo": f"fresh/{since}-2", "url": f"https://github.com/fresh/{since}-2", "prev_date": None},
+                    ],
+                    "fresh_repos": [
+                        {"repo": f"fresh/{since}-1", "url": f"https://github.com/fresh/{since}-1", "prev_date": None},
+                        {"repo": f"fresh/{since}-2", "url": f"https://github.com/fresh/{since}-2", "prev_date": None},
+                    ],
+                    "recurring_repos": [],
+                    "raw_count": 2,
+                }
+                return (
+                    {"since": since, "github": gh, "hacker_news": {"items": [], "raw_count": 0}, "fetched_at": thu.isoformat()},
+                    {"gh_error": "", "hn_error": "HN timeout" if include_hn else ""},
+                )
+
+            with patch("builder_brief.feed_client.fetch_x_list", return_value=([], {"scanned": 0})), patch(
+                "builder_brief.feed_client.poll_channels_rss", side_effect=_fake_poll_yt
+            ), patch("builder_brief.feed_client.enrich_videos_metadata", return_value=[]), patch(
+                "builder_brief.feed_client.poll_blogs_live",
+                return_value=([], {"blogs_polled": 14, "blogs_succeeded": 14, "blogs_failed_count": 0, "failed_blogs": []}),
+            ), patch("builder_brief.feed_client.poll_gh_hn_live", side_effect=_partial_gh_hn):
+                summary = build_central_feeds(
+                    out_dir,
+                    x_api_key="x_key",
+                    x_list_id=DEFAULT_X_LIST_ID,
+                    prev_feeds_dir=prev_dir,
+                    now=thu,
+                )
+
+            self.assertEqual(summary["gh_hn_status"], "partial")
+            self.assertIn("HN timeout", summary["gh_hn_error"])
+            self.assertEqual(summary["gh_daily_count"], 2)
+            self.assertEqual(summary["gh_weekly_count"], 2)
+            self.assertEqual(summary["hn_count"], 1)  # Carried forward from prev_gh_hn!
+
+            built_doc = json.loads((out_dir / "feed-gh-hn.json").read_text(encoding="utf-8"))
+            self.assertEqual(built_doc["weekly"]["hacker_news"]["items"][0]["id"], "99")
+
+            # Seed local seen history (yesterday) for fresh/daily-1 -> central_feed splits dynamically & stays read-only
+            record_gh_hn_digest(
+                "### 1. [fresh/daily-1](https://github.com/fresh/daily-1)\n",
+                u_dir / "state",
+                now=thu - timedelta(days=1),
+            )
+            cfg = default_config()
+            sess = MagicMock()
+            sess.get.return_value = _make_http_resp(200, json_data=built_doc)
+            with patch("builder_brief.feed_client.get_thread_session", return_value=sess):
+                p_thu = prepare_gh_hn_payload(
+                    cfg,
+                    user_dir=u_dir,
+                    repo_root=repo_root,
+                    feed_base_url="https://feeds.example.test/feeds",
+                    now=thu,
+                )
+                p_sun = prepare_gh_hn_payload(
+                    cfg,
+                    user_dir=u_dir,
+                    repo_root=repo_root,
+                    feed_base_url="https://feeds.example.test/feeds",
+                    now=sun,
+                )
+
+            self.assertEqual(p_thu["kind"], "gh-hn")
+            self.assertEqual(p_thu["mode"], "central_feed")
+            self.assertEqual(p_thu["since"], "daily")
+            self.assertEqual([r["repo"] for r in p_thu["github"]["fresh_repos"]], ["fresh/daily-2"])
+            self.assertEqual([r["repo"] for r in p_thu["github"]["recurring_repos"]], ["fresh/daily-1"])
+            self.assertIn("gh-hn", p_thu["prompts"])
+            self.assertEqual(p_sun["since"], "weekly")
+            self.assertEqual(len(p_sun["github"]["fresh_repos"]), 2)
+
+            # Live zero-key routing (--live)
+            with patch("builder_brief.feed_client.poll_gh_hn_live", side_effect=_partial_gh_hn) as mock_live:
+                p_live = prepare_gh_hn_payload(cfg, user_dir=u_dir, live=True, since_override="weekly", repo_root=repo_root, now=thu)
+            self.assertEqual(p_live["mode"], "byok")
+            self.assertEqual(p_live["since"], "weekly")
+            self.assertEqual(mock_live.call_count, 1)
 
 
 if __name__ == "__main__":

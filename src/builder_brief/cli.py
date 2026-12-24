@@ -42,9 +42,11 @@ from builder_brief.feed_client import (
     _merge_channel_lists,
     build_central_feeds,
     prepare_blogs_payload,
+    prepare_gh_hn_payload,
     prepare_podcast_week_payload,
     prepare_x_payload,
 )
+from builder_brief.gh_hn_fetcher import record_gh_hn_digest
 from builder_brief.io_utils import atomic_write_text, get_thread_session, resolve_tz
 from builder_brief.podcast_funnel import (
     load_podcast_state,
@@ -66,6 +68,7 @@ _DEMO_SAMPLES = {
     "yt": "sample-podcast-deep-nav.md",
     "blog": "sample-blog-weekly.md",
     "blog-deep": "sample-blog-deep-dive.md",
+    "gh-hn": "sample-gh-hn.md",
 }
 
 _DOCTOR_DISPLAY_KEYS = (
@@ -394,6 +397,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     x_mode = str((cfg.get("x") or {}).get("mode") or "central_feed")
     p_mode = str((cfg.get("podcast") or {}).get("mode") or "central_feed")
     b_mode = str((cfg.get("blog") or {}).get("mode") or "central_feed")
+    g_mode = str((cfg.get("gh_hn") or {}).get("mode") or "central_feed")
     d_mode = str((cfg.get("delivery") or {}).get("mode") or "in_chat")
     retention_days = resolve_retention_days(cfg)
     retention_label = f"{retention_days}d" if retention_days > 0 else "off"
@@ -404,7 +408,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         f"Config: {cfg_status}",
         f"Timezone: {tz_name} ({resolved_tz})",
         f"Language: {language}",
-        f"Modes: x={x_mode} podcast={p_mode} blog={b_mode} delivery={d_mode}",
+        f"Modes: x={x_mode} podcast={p_mode} blog={b_mode} gh_hn={g_mode} delivery={d_mode}",
         f"Local Retention: {retention_label} (auto-prune digests & transcript cache)",
         "Optional Keys:",
     ]
@@ -431,6 +435,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         checks = (
             ("central_feed", f"{CENTRAL_FEED_BASE}/feed-x.json"),
             ("central_blogs", f"{CENTRAL_FEED_BASE}/feed-blogs.json"),
+            ("central_gh_hn", f"{CENTRAL_FEED_BASE}/feed-gh-hn.json"),
             ("youtube", "https://www.youtube.com/"),
         )
         for label, check_url in checks:
@@ -616,8 +621,48 @@ def _cmd_mute_blog(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_prepare_gh_hn(args: argparse.Namespace) -> int:
+    u_dir = _resolve_user_dir(args.user_dir)
+    apply_user_env(u_dir)
+    cfg = load_config(u_dir)
+    payload = prepare_gh_hn_payload(
+        cfg,
+        user_dir=u_dir,
+        live=bool(args.live),
+        since_override=args.since,
+        repo_root=_resolve_repo_root(args.repo_root),
+    )
+    _write_json_output(payload, args.out)
+    return 0
+
+
+def _cmd_record_gh_hn(args: argparse.Namespace) -> int:
+    u_dir = _resolve_user_dir(args.user_dir)
+    cfg = load_config(u_dir)
+    draft_text = _read_text_input(args.draft_file)
+    tz_name = str(cfg.get("timezone") or "UTC")
+
+    archive_dir: Path | None = None
+    if args.archive:
+        local_dir_raw = str((cfg.get("delivery") or {}).get("local_dir") or "").strip()
+        if not local_dir_raw or (local_dir_raw == _DEFAULT_LOCAL_DIR and args.user_dir):
+            archive_dir = u_dir / "digests" / "gh-hn"
+        else:
+            archive_dir = Path(local_dir_raw).expanduser() / "gh-hn"
+
+    summary = record_gh_hn_digest(
+        draft_text,
+        u_dir / "state",
+        tz_name=tz_name,
+        archive_dir=archive_dir,
+        retention_days=resolve_retention_days(cfg),
+    )
+    _write_json_output(summary, None)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
-    """Construct the thin deterministic `brief` CLI parser with all 21 subcommands."""
+    """Construct the thin deterministic `brief` CLI parser with all 23 subcommands."""
     parser = argparse.ArgumentParser(
         prog="brief",
         description="Awesome Builder Brief deterministic pipeline CLI",
@@ -678,7 +723,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # 7. draft
     p_dr = sub.add_parser("draft", help="Headless zero-SDK draft via AGENT_CMD or pure-requests REST")
-    p_dr.add_argument("--kind", required=True, choices=("x", "podcast-week", "yt", "blog", "blog-deep"), help="Payload kind")
+    p_dr.add_argument("--kind", required=True, choices=("x", "podcast-week", "yt", "blog", "blog-deep", "gh-hn"), help="Payload kind")
     p_dr.add_argument("--input", required=True, help="Path to prepared JSON payload (or '-' for stdin)")
     p_dr.add_argument("--out", default=None, help="Write Markdown draft atomically to FILE")
     p_dr.add_argument("--user-dir", default=None, help="Override user directory for .env lookup")
@@ -686,7 +731,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # 8. auto
     p_au = sub.add_parser("auto", help="Headless end-to-end cron entrypoint")
-    p_au.add_argument("target", choices=("x", "podcast-week", "yt", "blog", "blog-deep"), help="Pipeline target")
+    p_au.add_argument("target", choices=("x", "podcast-week", "yt", "blog", "blog-deep", "gh-hn"), help="Pipeline target")
     p_au.add_argument("--url", default=None, help="Target URL (required when target is 'yt' or 'blog-deep')")
     p_au.add_argument("--live", action="store_true", help="Force live BYOK fetch")
     p_au.add_argument("--user-dir", default=None, help="Override user state directory")
@@ -721,7 +766,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # 12. demo
     p_dm = sub.add_parser("demo", help="Print bundled offline sample Markdown brief")
-    p_dm.add_argument("mode", nargs="?", default="x", choices=("x", "podcast-week", "yt", "blog", "blog-deep"), help="Sample mode")
+    p_dm.add_argument("mode", nargs="?", default="x", choices=("x", "podcast-week", "yt", "blog", "blog-deep", "gh-hn"), help="Sample mode")
     p_dm.add_argument("--repo-root", default=None, help="Override repository root for samples")
     p_dm.set_defaults(handler=_cmd_demo)
 
@@ -808,6 +853,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_mb.add_argument("--unmute", action="store_true", help="Remove blog ID from disabled_starter_ids")
     p_mb.add_argument("--user-dir", default=None, help="Override user state directory")
     p_mb.set_defaults(handler=_cmd_mute_blog)
+
+    # 22. prepare-gh-hn
+    p_pg = sub.add_parser("prepare-gh-hn", help="Prepare GitHub Trending & Hacker News payload (central feed or live)")
+    p_pg.add_argument("--live", action="store_true", help="Force live zero-key fetch from GitHub Trending & HN")
+    p_pg.add_argument("--since", choices=("auto", "daily", "weekly"), default=None, help="Override GitHub Trending cadence")
+    p_pg.add_argument("--out", default=None, help="Write JSON payload atomically to FILE")
+    p_pg.add_argument("--user-dir", default=None, help="Override user state directory")
+    p_pg.add_argument("--repo-root", default=None, help="Override repository root for bundled prompts")
+    p_pg.set_defaults(handler=_cmd_prepare_gh_hn)
+
+    # 23. record-gh-hn
+    p_rg = sub.add_parser("record-gh-hn", help="Record published GitHub/HN URLs (30d) post-draft")
+    p_rg.add_argument("draft_file", help="Path to drafted GH-HN Markdown file (or '-' for stdin)")
+    p_rg.add_argument("--archive", action="store_true", help="Also archive Markdown digest locally")
+    p_rg.add_argument("--user-dir", default=None, help="Override user state directory")
+    p_rg.set_defaults(handler=_cmd_record_gh_hn)
 
     return parser
 

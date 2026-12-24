@@ -584,7 +584,7 @@ def filter_and_rank_blog_posts(
 
     # 2. Per-blog CMS migration timestamp-burst guard
     post_burst: list[tuple[datetime, dict[str, Any]]] = []
-    for bid, pairs in by_blog.items():
+    for _bid, pairs in by_blog.items():
         ts_counts: dict[int, int] = {}
         for dt, _rec in pairs:
             sec = int(dt.timestamp())

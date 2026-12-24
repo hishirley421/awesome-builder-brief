@@ -7,11 +7,12 @@
 
 **English** | [简体中文](./README.zh-CN.md)
 
-Follow frontier AI builders, not influencers — turning noisy X timelines, multi-hour technical podcasts, and builder engineering blogs into verified, de-AI-fied pure standard Markdown digests.
+Follow frontier AI builders, not influencers — turning noisy X timelines, multi-hour technical podcasts, builder engineering blogs, and GitHub Trending + Hacker News into verified, de-AI-fied pure standard Markdown digests.
 
 - **X Deep Debates**: Captures full Note Tweets, complete X Articles, author self-threads, linked engineering blogs, and ad-filtered top replies — filtering out hype and chatter.
 - **Two-Step Podcast Radar**: Surfaces a clean weekly shortlist first (zero creator vanity metrics), then generates timestamp-verified chapter guides on demand so you can jump straight to key moments.
 - **Two-Step Builder Blog RSS**: Polls 14 curated frontier lab & builder RSS/Atom feeds with zero API keys, surfaces a weekly overview + briefs (flagging paywalls honestly with zero guesswork), and opens full-text technical deep dives on demand — optionally paired with Jane Street's [`socratic-tutor`](https://github.com/janestreet/agent_skills/tree/main/socratic-tutor) (`/socratic-tutor`) skill for interactive Socratic Q&A and concept mastery.
+- **GitHub Trending & Hacker News**: Tracks daily/weekly GitHub Trending newcomers (30-day seen-repo dedup + README enrichment) alongside Hacker News Top 8 stories with concrete commenter viewpoints — zero API keys (`$0`).
 - **Zero-Key Day 1, Zero Delivery Lock-In**: Start free via rolling central feeds (`$0`), choose your own language (`en` / `zh` / `bilingual`), schedule, and destination (in-chat, local file, Slack, Telegram, Feishu, Email, Discord, Notion or custom hook).
 
 ---
@@ -24,7 +25,7 @@ Follow frontier AI builders, not influencers — turning noisy X timelines, mult
   <img alt="Awesome Builder Brief System Architecture" src="./docs/assets/architecture-light.svg" width="100%">
 </picture>
 
-- Preview bundled samples: [X Deep Debates](./samples/sample-x-digest.md) · [Weekly Podcast Shortlist](./samples/sample-podcast-weekly.md) · [Verified Episode Deep-Nav](./samples/sample-podcast-deep-nav.md) · [Weekly Blog Shortlist](./samples/sample-blog-weekly.md) · [Blog Technical Deep-Dive](./samples/sample-blog-deep-dive.md)
+- Preview bundled samples: [X Deep Debates](./samples/sample-x-digest.md) · [Weekly Podcast Shortlist](./samples/sample-podcast-weekly.md) · [Verified Episode Deep-Nav](./samples/sample-podcast-deep-nav.md) · [Weekly Blog Shortlist](./samples/sample-blog-weekly.md) · [Blog Technical Deep-Dive](./samples/sample-blog-deep-dive.md) · [GitHub & Hacker News](./samples/sample-gh-hn.md)
 
 <details>
 <summary><strong>Full Output Previews (click to expand)</strong></summary>
@@ -49,19 +50,21 @@ Click any cover to open the full-resolution sheet.
     <br><sub>Timestamp-verified chapter jump links</sub>
   </td>
 </tr>
-</table>
-
-<table>
 <tr>
-  <td align="center" width="50%">
+  <td align="center" width="33%">
     <a href="./docs/assets/sample-blog-weekly.webp"><img src="./docs/assets/sample-blog-weekly-thumb.webp" alt="Weekly Blog Shortlist" width="260"></a>
     <br><b>Blog Weekly Shortlist</b> · Mode 3 Step 1
     <br><sub>14 lab &amp; builder RSS feeds, paywall-honest</sub>
   </td>
-  <td align="center" width="50%">
+  <td align="center" width="33%">
     <a href="./docs/assets/sample-blog-deep-dive.webp"><img src="./docs/assets/sample-blog-deep-dive-thumb.webp" alt="Blog Technical Deep-Dive" width="260"></a>
     <br><b>Blog Technical Deep-Dive</b> · Mode 3 Step 2
     <br><sub>Full-text synthesis, optional /socratic-tutor</sub>
+  </td>
+  <td align="center" width="33%">
+    <a href="./docs/assets/sample-gh-hn.webp"><img src="./docs/assets/sample-gh-hn-thumb.webp" alt="GitHub Trending and Hacker News" width="260"></a>
+    <br><b>GitHub &amp; HN</b> · Mode 4
+    <br><sub>Trending newcomers &amp; HN Top 8, zero keys</sub>
   </td>
 </tr>
 </table>
@@ -88,10 +91,10 @@ Clone https://github.com/hishirley421/awesome-builder-brief.git (into my skills 
 ```bash
 git clone https://github.com/hishirley421/awesome-builder-brief.git
 cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
-.venv/bin/brief demo x && .venv/bin/brief demo blog && .venv/bin/brief doctor --online
+.venv/bin/brief demo x && .venv/bin/brief demo blog && .venv/bin/brief demo gh-hn && .venv/bin/brief doctor --online
 ```
 
-> **Zero-Key vs. Your Own Niche (BYOK)**: Starter sources (X, YouTube, and Blog RSS) run free (`$0`) via our rolling central `feeds` branch — and Blog RSS also fetches live locally with zero API keys. When you swap in your own X List or live X fetch, add `SOCIALDATA_API_KEY` (~`$3–4/mo`) or `X_BEARER_TOKEN` in `~/.awesome-builder-brief/.env` (optional `YOUTUBE_DATA_API_KEY` for custom channels).
+> **Zero-Key vs. Your Own Niche (BYOK)**: Starter sources (X, YouTube, Blog RSS, and GitHub & HN) run free (`$0`) via our rolling central `feeds` branch — and both Blog RSS and GitHub & HN also fetch live locally with zero API keys. When you swap in your own X List or live X fetch, add `SOCIALDATA_API_KEY` (~`$3–4/mo`) or `X_BEARER_TOKEN` in `~/.awesome-builder-brief/.env` (optional `YOUTUBE_DATA_API_KEY` for custom channels).
 
 ---
 

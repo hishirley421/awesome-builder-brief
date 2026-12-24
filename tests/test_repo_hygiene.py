@@ -116,6 +116,8 @@ class RepoHygieneTests(unittest.TestCase):
         self.assertEqual(schema["properties"]["version"]["const"], 1)
         self.assertIn("blog", schema["properties"])
         self.assertNotIn("blog", schema["required"])
+        self.assertIn("gh_hn", schema["properties"])
+        self.assertNotIn("gh_hn", schema["required"])
 
         import builder_brief
         import re
@@ -124,7 +126,7 @@ class RepoHygieneTests(unittest.TestCase):
         ver_match = re.search(r'^version\s*=\s*"([^"]+)"', pyproject_text, flags=re.MULTILINE)
         self.assertIsNotNone(ver_match)
         self.assertEqual(builder_brief.__version__, ver_match.group(1))
-        self.assertEqual(builder_brief.__version__, "1.0.1")
+        self.assertEqual(builder_brief.__version__, "1.1.0")
 
     def test_hygiene_flags_broken_link_secret_home_path_and_llm_sdk(self) -> None:
         from check_repo_hygiene import check_repo
@@ -235,6 +237,7 @@ class RepoHygieneTests(unittest.TestCase):
             self.assertIn("builder_brief/prompts/x-digest.md", names)
             self.assertIn("builder_brief/prompts/blog-weekly.md", names)
             self.assertIn("builder_brief/prompts/blog-deep-dive.md", names)
+            self.assertIn("builder_brief/prompts/gh-hn.md", names)
             self.assertIn("builder_brief/samples/sample-x-digest.md", names)
             self.assertIn("builder_brief/samples/sample-x-digest.zh-CN.md", names)
             self.assertIn("builder_brief/samples/sample-podcast-weekly.zh-CN.md", names)
@@ -243,6 +246,8 @@ class RepoHygieneTests(unittest.TestCase):
             self.assertIn("builder_brief/samples/sample-blog-weekly.zh-CN.md", names)
             self.assertIn("builder_brief/samples/sample-blog-deep-dive.md", names)
             self.assertIn("builder_brief/samples/sample-blog-deep-dive.zh-CN.md", names)
+            self.assertIn("builder_brief/samples/sample-gh-hn.md", names)
+            self.assertIn("builder_brief/samples/sample-gh-hn.zh-CN.md", names)
 
 
 if __name__ == "__main__":

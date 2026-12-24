@@ -33,9 +33,12 @@ _ENUM_SPECS: dict[str, tuple[str, ...]] = {
     "podcast.frequency": ("weekly", "biweekly", "on_demand", "off"),
     "blog.mode": ("central_feed", "byok"),
     "blog.frequency": ("daily", "every_3_days", "weekly", "on_demand", "off"),
+    "gh_hn.mode": ("central_feed", "byok"),
+    "gh_hn.frequency": ("daily", "weekly", "on_demand", "off"),
+    "gh_hn.since": ("auto", "daily", "weekly"),
     "delivery.mode": ("in_chat", "openclaw", "local_file", "custom_command", "mcp_guided"),
 }
-_BOOL_KEYS = frozenset({"onboarding_complete", "x.enabled", "podcast.enabled", "blog.enabled"})
+_BOOL_KEYS = frozenset({"onboarding_complete", "x.enabled", "podcast.enabled", "blog.enabled", "gh_hn.enabled"})
 _INT_MIN_SPECS: dict[str, int] = {
     "x.window_hours": 1,
     "x.per_account_cap": 1,
@@ -44,8 +47,10 @@ _INT_MIN_SPECS: dict[str, int] = {
     "blog.per_blog_cap": 1,
     "delivery.retention_days": 0,
 }
-_HHMM_KEYS = frozenset({"x.schedule_time", "podcast.schedule_time", "blog.schedule_time"})
-_NULLABLE_STR_KEYS = frozenset({"x.weekly_day", "podcast.weekly_day", "blog.weekly_day", "delivery.local_dir", "delivery.command"})
+_HHMM_KEYS = frozenset({"x.schedule_time", "podcast.schedule_time", "blog.schedule_time", "gh_hn.schedule_time"})
+_NULLABLE_STR_KEYS = frozenset(
+    {"x.weekly_day", "podcast.weekly_day", "blog.weekly_day", "gh_hn.weekly_day", "delivery.local_dir", "delivery.command"}
+)
 _NONEMPTY_STR_KEYS = frozenset({"timezone", "x.list_id"})
 _FREE_STR_KEYS = frozenset({"delivery.notes"})
 _VALID_CHANNEL_CATEGORIES = ("podcast", "talk", "mixed", "vendor_filtered")
@@ -118,6 +123,14 @@ def default_config() -> dict[str, Any]:
             "per_blog_cap": 3,
             "custom_blogs": [],
             "disabled_starter_ids": [],
+        },
+        "gh_hn": {
+            "enabled": True,
+            "mode": "central_feed",
+            "frequency": "daily",
+            "schedule_time": "09:00",
+            "weekly_day": None,
+            "since": "auto",
         },
         "delivery": {
             "mode": "in_chat",

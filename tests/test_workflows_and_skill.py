@@ -256,11 +256,11 @@ class WorkflowsAndSkillTests(unittest.TestCase):
         self.assertLessEqual(len(desc), 500)
         self.assertNotIn("I ", desc)
         self.assertNotIn("we ", desc.lower())
-        for workflow_leak in ("prepare-x", "record-x", "verify-yt", "fetch-yt", "prepare-blogs", "record-blogs", "fetch-blog", "5-step"):
+        for workflow_leak in ("prepare-x", "record-x", "verify-yt", "fetch-yt", "prepare-blogs", "record-blogs", "fetch-blog", "prepare-gh-hn", "record-gh-hn", "5-step"):
             self.assertNotIn(workflow_leak, desc.lower(), f"description must stay trigger-only: {desc!r}")
 
         valid_map = _subparser_choices_and_flags()
-        self.assertEqual(len(valid_map), 21)
+        self.assertEqual(len(valid_map), 23)
 
         # Every `brief <subcmd>` reference anywhere in SKILL.md must be a real CLI subcommand
         cmd_matches = re.findall(r"(?<![A-Za-z0-9_/-])brief\s+([a-z][a-z0-9-]*)", body)
@@ -303,6 +303,8 @@ class WorkflowsAndSkillTests(unittest.TestCase):
             "brief fetch-blog",
             "brief add-blog",
             "brief mute-blog",
+            "brief prepare-gh-hn",
+            "brief record-gh-hn",
         ):
             self.assertIn(required_cmd, body, f"SKILL.md missing mandatory command {required_cmd!r}")
 
@@ -451,6 +453,8 @@ class WorkflowsAndSkillTests(unittest.TestCase):
         self.assertIn("x_status", feed_runs)
         self.assertIn("feed-blogs.json", feed_runs)
         self.assertIn("blogs_status", feed_runs)
+        self.assertIn("feed-gh-hn.json", feed_runs)
+        self.assertIn("gh_hn_status", feed_runs)
         self.assertNotIn("refs/heads/main", feed_runs)
 
         hygiene_errors = check_repo(

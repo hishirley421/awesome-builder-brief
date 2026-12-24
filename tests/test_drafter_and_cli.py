@@ -1106,6 +1106,78 @@ class DrafterAndCliTests(unittest.TestCase):
             self.assertTrue(payload["cached"])
             self.assertEqual(payload["title"], "Cached Essay")
 
+    def test_gh_hn_cli_commands_and_run_auto_state_gate(self) -> None:
+        from builder_brief import cli, drafter
+
+        parser = cli.build_parser()
+        for argv in (
+            ["prepare-gh-hn", "--live", "--since", "weekly", "--out", "g.json"],
+            ["record-gh-hn", "draft.md", "--archive"],
+            ["demo", "gh-hn"],
+            ["draft", "--kind", "gh-hn", "--input", "g.json"],
+            ["auto", "gh-hn", "--live"],
+        ):
+            ns = parser.parse_args(argv)
+            self.assertEqual(ns.command, argv[0])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            u_dir = tmp_path / "u"
+            fake_repo = tmp_path / "repo"
+            (fake_repo / "samples").mkdir(parents=True)
+            (fake_repo / "samples" / "sample-gh-hn.md").write_text("# Sample GH-HN\n", encoding="utf-8")
+
+            # demo gh-hn
+            out_g = io.StringIO()
+            with contextlib.redirect_stdout(out_g):
+                self.assertEqual(cli.main(["demo", "gh-hn", "--repo-root", str(fake_repo)]), 0)
+            self.assertIn("# Sample GH-HN", out_g.getvalue())
+
+            # doctor reports gh_hn mode
+            out_doc = io.StringIO()
+            with contextlib.redirect_stdout(out_doc):
+                self.assertEqual(cli.main(["doctor", "--user-dir", str(u_dir)]), 0)
+            self.assertIn("gh_hn=central_feed", out_doc.getvalue())
+
+            # run_auto("gh-hn") commits gh_hn_seen_history.json ONLY when delivery hook succeeds
+            gh_payload = {
+                "kind": "gh-hn",
+                "mode": "central_feed",
+                "since": "daily",
+                "date": "2026-12-24",
+                "language": "en",
+                "github": {},
+                "hacker_news": {},
+                "context_text": "ctx",
+                "prompts": {"gh-hn": "# GH HN"},
+                "config": {},
+            }
+            draft_md = (
+                "# GitHub Trending & Hacker News · 2026-12-24 (Daily)\n\n"
+                "### 1. [vllm-project/vllm](https://github.com/vllm-project/vllm)\n"
+            )
+            with patch("builder_brief.drafter.prepare_gh_hn_payload", return_value=gh_payload), patch(
+                "builder_brief.drafter.draft_from_payload", return_value=draft_md
+            ), patch(
+                "builder_brief.drafter.dispatch_delivery_hook",
+                return_value={"saved_path": None, "archives_pruned": 0, "hook_ran": True, "hook_returncode": 1},
+            ):
+                with contextlib.redirect_stderr(io.StringIO()):
+                    rc_fail = drafter.run_auto("gh-hn", user_dir=u_dir)
+            self.assertNotEqual(rc_fail, 0)
+            self.assertFalse((u_dir / "state" / "gh_hn_seen_history.json").exists())
+
+            with patch("builder_brief.drafter.prepare_gh_hn_payload", return_value=gh_payload), patch(
+                "builder_brief.drafter.draft_from_payload", return_value=draft_md
+            ), patch(
+                "builder_brief.drafter.dispatch_delivery_hook",
+                return_value={"saved_path": None, "archives_pruned": 0, "hook_ran": True, "hook_returncode": 0},
+            ):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    rc_ok = drafter.run_auto("gh-hn", user_dir=u_dir)
+            self.assertEqual(rc_ok, 0)
+            self.assertTrue((u_dir / "state" / "gh_hn_seen_history.json").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

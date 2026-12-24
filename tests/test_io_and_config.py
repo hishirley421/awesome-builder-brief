@@ -174,7 +174,7 @@ class IoAndConfigTests(unittest.TestCase):
 
         # Valid public redirect succeeds and enforces allow_redirects=False
         long_para = "Deterministic verification gates prevent stale timestamps from leaking into engineering briefs. " * 4
-        html_bytes = f"<html><body><nav>Menu</nav><p>{long_para}</p></body></html>".encode("utf-8")
+        html_bytes = f"<html><body><nav>Menu</nav><p>{long_para}</p></body></html>".encode()
         sess = MagicMock()
         hop1 = MagicMock(status_code=301, headers={"Location": "https://blog.example.org/deep-dive"})
         hop1.iter_content.return_value = iter(())
@@ -326,7 +326,7 @@ class IoAndConfigTests(unittest.TestCase):
                 def __init__(self, target: Path) -> None:
                     self._target = target
 
-                def joinpath(self, child: str) -> "_StrictSingleArgTraversable":
+                def joinpath(self, child: str) -> _StrictSingleArgTraversable:
                     return _StrictSingleArgTraversable(self._target / child)
 
                 def is_file(self) -> bool:

@@ -1,13 +1,13 @@
 ---
 name: awesome-builder-brief
-description: Use when a user asks to set up, customize, schedule, or run Awesome Builder Brief digests (X Deep Debates, Builder Podcast shortlists, YouTube Deep-Nav guides, or Builder Blog RSS digests), or pastes a YouTube or engineering blog URL for a technical breakdown
+description: Use when a user asks to set up, customize, schedule, or run Awesome Builder Brief digests (X Deep Debates, Builder Podcast shortlists, YouTube Deep-Nav guides, Builder Blog RSS digests, or GitHub Trending & Hacker News briefs), or pastes a YouTube or engineering blog URL for a technical breakdown
 ---
 
 # Awesome Builder Brief
 
 ## Overview
 
-Run deterministic data collection via `.venv/bin/brief`, draft pure standard Markdown from resolved prompts, and enforce post-delivery deduplication (`brief record-x`, `brief record-blogs`), paywall honesty, and deterministic timestamp verification (`brief verify-yt`).
+Run deterministic data collection via `.venv/bin/brief`, draft pure standard Markdown from resolved prompts, and enforce post-delivery deduplication (`brief record-x`, `brief record-blogs`, `brief record-gh-hn`), paywall honesty, and deterministic timestamp verification (`brief verify-yt`).
 
 **Violating the letter of the verification and state-commit gates is violating the spirit of the pipeline.**
 
@@ -16,16 +16,17 @@ Run deterministic data collection via `.venv/bin/brief`, draft pure standard Mar
 | Task | Command / Action | Mandatory Gate |
 | :--- | :--- | :--- |
 | Bootstrap / Health | `python3 -m venv .venv && .venv/bin/pip install -e .` then `.venv/bin/brief doctor` | Never install into system Python (PEP 668) |
-| Offline Preview | `.venv/bin/brief demo x` / `podcast-week` / `yt` / `blog` / `blog-deep` | Zero network or API keys |
+| Offline Preview | `.venv/bin/brief demo x` / `podcast-week` / `yt` / `blog` / `blog-deep` / `gh-hn` | Zero network or API keys |
 | Mode 1: X Digest | `.venv/bin/brief prepare-x --out /tmp/x_payload.json` | `prepare-x` is read-only; run `brief record-x` ONLY after delivery succeeds |
 | Mode 2 Step 1: Podcast Shortlist | `.venv/bin/brief prepare-podcast-week --out /tmp/podcast_payload.json` | Strip/omit all creator analytics; never guess missing transcripts |
 | Mode 2 Step 2: YouTube Deep-Nav | `.venv/bin/brief fetch-yt <url> --out /tmp/yt_fetch.json` | Run `brief verify-yt <draft.md> --meta /tmp/yt_fetch.json` BEFORE delivering |
 | Mode 3 Step 1: Blog RSS Shortlist | `.venv/bin/brief prepare-blogs --out /tmp/blog_payload.json` | `prepare-blogs` is read-only; run `brief record-blogs` ONLY after delivery succeeds; never guess paywalled content |
 | Mode 3 Step 2: Blog Deep-Dive | `.venv/bin/brief fetch-blog <url> --out /tmp/blog_deep.json` | Disclose `[Paywalled / Excerpt Only]` honestly; optionally pair with `/socratic-tutor` |
+| Mode 4: GitHub Trending & HN | `.venv/bin/brief prepare-gh-hn --out /tmp/gh_hn_payload.json` | `prepare-gh-hn` is read-only; run `brief record-gh-hn` ONLY after delivery succeeds; never fabricate comments or print raw points/comment counts |
 | Resolve YT Handles | `.venv/bin/brief resolve-channel <@handle ...>` | Save returned `UC...` IDs in `podcast.custom_channels` |
 | Safe Config Updates | `.venv/bin/brief config set <key> <val>` / `brief add-channel` / `brief mute-channel` / `brief add-blog` / `brief mute-blog` | Schema-validated atomic edits to `config.json` |
 | Daily RSS Velocity (BYOK opt-in) | `.venv/bin/brief poll-podcasts` | Only schedule if user opts in; never install surprise crons |
-| Headless Cron Runner | `.venv/bin/brief auto <x\|podcast-week\|yt\|blog\|blog-deep>` (`--url <url>` for `yt`/`blog-deep`) | Requires `AGENT_CMD` or `LLM_API_KEY`; see [`.env.example`](./.env.example) |
+| Headless Cron Runner | `.venv/bin/brief auto <x\|podcast-week\|yt\|blog\|blog-deep\|gh-hn>` (`--url <url>` for `yt`/`blog-deep`) | Requires `AGENT_CMD` or `LLM_API_KEY`; see [`.env.example`](./.env.example) |
 
 ## 1. Platform Detection & `.venv` Bootstrap
 
@@ -55,7 +56,7 @@ Run this onboarding whenever `~/.awesome-builder-brief/config.json` is missing o
      - **Custom YouTube Channels / Guests:** resolve handles via `.venv/bin/brief resolve-channel <@handle ...>`, add entries via `brief add-channel`, mute starters via `brief mute-channel`, or boost speakers in `podcast.extra_guests` (`0` YouTube key needed; optional `YOUTUBE_DATA_API_KEY` enables 1-unit batch stats).
      - **Custom RSS/Atom Blogs:** add feeds offline via `.venv/bin/brief add-blog <feed_url>` (or `--probe` to auto-fill title/site) or mute starters via `.venv/bin/brief mute-blog <blog_id>` (`0` API key required).
 2. **Independent Frequencies & Timezone:**
-   - Ask separately for **X frequency** (`daily` | `weekly` | `on_demand` | `off`), **Podcast frequency** (`weekly` | `biweekly` | `on_demand` | `off`), **Blog RSS frequency** (`daily` | `every_3_days` | `weekly` | `on_demand` | `off`), preferred `schedule_time` (`HH:MM`) / `weekly_day`, and IANA `timezone` (e.g., `America/Los_Angeles`, `Asia/Shanghai`, `UTC`).
+   - Ask separately for **X frequency** (`daily` | `weekly` | `on_demand` | `off`), **Podcast frequency** (`weekly` | `biweekly` | `on_demand` | `off`), **Blog RSS frequency** (`daily` | `every_3_days` | `weekly` | `on_demand` | `off`), **GitHub & HN frequency** (`daily` | `weekly` | `on_demand` | `off`), preferred `schedule_time` (`HH:MM`) / `weekly_day`, and IANA `timezone` (e.g., `America/Los_Angeles`, `Asia/Shanghai`, `UTC`).
 3. **Language:**
    - Ask for output language: `en` (English), `zh` (Simplified Chinese), or `bilingual` (paragraph-interleaved English + Chinese).
 4. **User-Chosen Delivery Surface (Zero Forced Adapters):**
@@ -148,18 +149,35 @@ Triggered when the user replies `#N` from Step 1 (map `#N` to its blog URL) or p
 2. Draft pure standard Markdown following resolved `prompts["blog-deep-dive"]` and `prompts["translate"]` (defaults in [`prompts/blog-deep-dive.md`](./prompts/blog-deep-dive.md)). Keep the document itself free of embedded chat CTAs. If `excerpt_only` is `true`, explicitly disclose the paywall/excerpt limitation up front and invite the user to paste the full text if they want deeper analysis.
 3. Deliver the clean Markdown document; in interactive chat you may optionally note *outside* the document that the user can ask follow-up questions or invoke Jane Street's [`socratic-tutor`](https://github.com/janestreet/agent_skills/tree/main/socratic-tutor) (`/socratic-tutor`) to drill tricky concepts interactively.
 
-## 6. Conversational Customization & Headless Automation
+## 6. Mode 4: GitHub Trending & Hacker News (Zero-Key)
 
-- **Update sources, language, schedule, or delivery:** prefer the schema-validated CLI helpers (`.venv/bin/brief config show`, `.venv/bin/brief config set <key> <value>`, `.venv/bin/brief add-channel <@handle>`, `.venv/bin/brief mute-channel <@handle>`, `.venv/bin/brief add-blog <feed_url>`, `.venv/bin/brief mute-blog <blog_id>`). Local archived digests (`x/`, `podcast-weekly/`, `podcast-deep-nav/`, `blog-weekly/`, `blog-deep-dive/`) and cached copies (`cache/transcripts/*.json`, `cache/blogs/*.json`) are automatically pruned after `delivery.retention_days` (default `7` days; `0` disables auto-pruning). Remove temporary `/tmp/*_payload.json` / `/tmp/*_draft.md` scratch files once delivery completes.
-- **Customize editorial style persistently:** copy the target file (`x-digest.md`, `podcast-weekly.md`, `podcast-deep-nav.md`, `blog-weekly.md`, `blog-deep-dive.md`, or `translate.md`) into `~/.awesome-builder-brief/prompts/` and edit it there so `git pull` upgrades never overwrite user preferences.
-- **Optional headless automation:** use `.venv/bin/brief draft --kind <x|podcast-week|yt|blog|blog-deep> --input <json> --out <md>` or `.venv/bin/brief auto <x|podcast-week|yt|blog|blog-deep>` (with `AGENT_CMD` or `LLM_API_KEY` in `~/.awesome-builder-brief/.env` and optional `delivery.local_dir` / `delivery.command`; see [`AGENTS.md`](./AGENTS.md)).
+1. Fetch context and resolved prompts (**strictly read-only** on `gh_hn_seen_history.json` [30d]):
+   ```bash
+   .venv/bin/brief prepare-gh-hn --out /tmp/gh_hn_payload.json
+   ```
+   *(Add `--live` for zero-key direct local scraping of GitHub Trending + HN Algolia/Firebase, or `--since auto|daily|weekly` to override cadence; `auto` selects `weekly` on Sunday and `daily` Mon–Sat.)*
+2. Follow resolved `prompts["gh-hn"]` and `prompts["translate"]` inside `/tmp/gh_hn_payload.json` (defaults in [`prompts/gh-hn.md`](./prompts/gh-hn.md)):
+   - Give full 1–2 paragraph coverage only to `NEW REPOSITORIES`, keep `STILL TRENDING` items as 1-sentence bullets (omitting `## Still Trending` when empty), and cite exact `@handle` commenter viewpoints on HN Top 8 without printing raw HN points/comment counts or inventing missing comments.
+   - If `[WARNING — SINGLE-SOURCE DEGRADATION]` appears, disclose the unavailable source honestly without fabricating repos or stories.
+3. Save draft to `/tmp/gh_hn_digest.md` and deliver to the user's configured surface.
+4. **MANDATORY POST-DELIVERY COMMIT — run ONLY after delivery succeeds:**
+   ```bash
+   .venv/bin/brief record-gh-hn /tmp/gh_hn_digest.md
+   ```
+   *(Pass `--archive` when saving locally under `digests/gh-hn/`.)*
+
+## 7. Conversational Customization & Headless Automation
+
+- **Update sources, language, schedule, or delivery:** prefer the schema-validated CLI helpers (`.venv/bin/brief config show`, `.venv/bin/brief config set <key> <value>`, `.venv/bin/brief add-channel <@handle>`, `.venv/bin/brief mute-channel <@handle>`, `.venv/bin/brief add-blog <feed_url>`, `.venv/bin/brief mute-blog <blog_id>`). Local archived digests (`x/`, `podcast-weekly/`, `podcast-deep-nav/`, `blog-weekly/`, `blog-deep-dive/`, `gh-hn/`) and cached copies (`cache/transcripts/*.json`, `cache/blogs/*.json`) are automatically pruned after `delivery.retention_days` (default `7` days; `0` disables auto-pruning). Remove temporary `/tmp/*_payload.json` / `/tmp/*_draft.md` scratch files once delivery completes.
+- **Customize editorial style persistently:** copy the target file (`x-digest.md`, `podcast-weekly.md`, `podcast-deep-nav.md`, `blog-weekly.md`, `blog-deep-dive.md`, `gh-hn.md`, or `translate.md`) into `~/.awesome-builder-brief/prompts/` and edit it there so `git pull` upgrades never overwrite user preferences.
+- **Optional headless automation:** use `.venv/bin/brief draft --kind <x|podcast-week|yt|blog|blog-deep|gh-hn> --input <json> --out <md>` or `.venv/bin/brief auto <x|podcast-week|yt|blog|blog-deep|gh-hn>` (with `AGENT_CMD` or `LLM_API_KEY` in `~/.awesome-builder-brief/.env` and optional `delivery.local_dir` / `delivery.command`; see [`AGENTS.md`](./AGENTS.md)).
 
 ## Red Flags — STOP and Fix Immediately
 
 | Rationalization | Reality |
 | :--- | :--- |
-| "`brief prepare-x` / `prepare-blogs` already filtered duplicates, so I can skip `record-x` / `record-blogs`" | Both `prepare-*` commands are strictly read-only; skipping `record-*` repeats the same items next run. |
-| "I'll call `record-x` or `record-blogs` right after drafting before sending" | If delivery fails, you burned dedup state on an undelivered digest. Run `record-*` ONLY after delivery succeeds. |
+| "`brief prepare-x` / `prepare-blogs` / `prepare-gh-hn` already filtered duplicates, so I can skip `record-*`" | All `prepare-*` commands are strictly read-only; skipping `record-*` repeats the same items next run. |
+| "I'll call `record-x`, `record-blogs`, or `record-gh-hn` right after drafting before sending" | If delivery fails, you burned dedup state on an undelivered digest. Run `record-*` ONLY after delivery succeeds. |
 | "This Substack essay is paywalled, so I'll infer the rest from the title and intro" | Paywall fabrication breaks reader trust. Disclose `[Paywalled / Excerpt Only]` plainly and summarize only verified text. |
 | "The timestamps look right; skipping `brief verify-yt` saves a step" | Unverified drafts ship drifted `t=` offsets, out-of-bounds seconds, or broken links. Exit code `0` from `verify-yt` is mandatory before delivering. |
 | "For OpenClaw cron/send, `--channel last` reaches wherever the user is" | `--channel last` leaks digests into unrelated chats. Always require explicit `--channel` and `--to`. |
