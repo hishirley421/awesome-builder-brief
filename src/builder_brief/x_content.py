@@ -38,7 +38,7 @@ _SKIP_EXT_SUFFIXES = (
 )
 _THREAD_CUE_RE = re.compile(
     r"(?:(?:^|[\s(])1/\d*\b|🧵|\ba\s+thread\b|\bthread\s*[:👇↓]|[👇↓]\s*$|"
-    r"\b(?:here\s+goes\.|thread\s+below|breakdown\s+below|some\s+thoughts\s+below)\b)",
+    r"\b(?:here\s+goes(?:\.|!|:|\b)|(?:thread|breakdown|some\s+thoughts)\s+below\b))",
     re.IGNORECASE,
 )
 

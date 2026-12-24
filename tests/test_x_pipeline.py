@@ -1649,6 +1649,11 @@ Community benchmarks showed mixed gains at batch size 64.
         self.assertIn("https://claude.com/docs/auto-mode", ctx)
         self.assertIn("https://github.com/org/verify-skill", ctx)
 
+        from builder_brief.x_content import looks_like_thread_start
+
+        self.assertTrue(looks_like_thread_start("Updated workflow. Here goes."))
+        self.assertTrue(looks_like_thread_start("Full breakdown below"))
+
 
 if __name__ == "__main__":
     unittest.main()
