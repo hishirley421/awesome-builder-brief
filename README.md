@@ -7,30 +7,22 @@
 
 **English** | [简体中文](./README.zh-CN.md)
 
-Follow frontier AI builders, not influencers — turning noisy X timelines, multi-hour technical podcasts, builder engineering blogs, and GitHub Trending + Hacker News into verified, de-AI-fied pure standard Markdown digests.
+**An executable AI Agent Skill & zero-key CLI** *(not a static link list)* — follow frontier AI builders, not influencers. Turn noisy X timelines, multi-hour technical podcasts, 14 engineering blogs, and GitHub Trending + Hacker News into verified, de-AI-fied Markdown briefs.
 
-- **X Deep Debates**: Captures full Note Tweets, complete X Articles, author self-threads, linked engineering blogs, and ad-filtered top replies — filtering out hype and chatter.
-- **Two-Step Podcast Radar**: Surfaces a clean weekly shortlist first (zero creator vanity metrics), then generates timestamp-verified chapter guides on demand so you can jump straight to key moments.
-- **Two-Step Builder Blog RSS**: Polls 14 curated frontier lab & builder RSS/Atom feeds with zero API keys, surfaces a weekly overview + briefs (flagging paywalls honestly with zero guesswork), and opens full-text technical deep dives on demand — optionally paired with Jane Street's [`socratic-tutor`](https://github.com/janestreet/agent_skills/tree/main/socratic-tutor) (`/socratic-tutor`) skill for interactive Socratic Q&A and concept mastery.
-- **GitHub Trending & Hacker News**: Tracks daily/weekly GitHub Trending newcomers (30-day seen-repo dedup + README enrichment) alongside Hacker News Top 8 stories with concrete commenter viewpoints — zero API keys (`$0`).
-- **Zero-Key Day 1, Zero Delivery Lock-In**: Start free via rolling central feeds (`$0`), choose your own language (`en` / `zh` / `bilingual`), schedule, and destination (in-chat, local file, Slack, Telegram, Feishu, Email, Discord, Notion or custom hook).
+| Mode | What You Get | Depth & Verification |
+| :--- | :--- | :--- |
+| **1 · X Deep Debates** | High-signal discussions from 80 builders (daily or weekly) | Full long posts, X Articles, author threads, linked blogs & top replies |
+| **2 · Podcast Radar** | Weekly curated shortlist + on-demand episode deep-nav | Zero creator vanity metrics; 3-layer verified `[MM:SS]` jump links |
+| **3 · Builder Blogs** | Weekly shortlist across 14 lab & independent RSS feeds | Dual-layer lab PR filter, paywall-honest, optional [`/socratic-tutor`](https://github.com/janestreet/agent_skills/tree/main/socratic-tutor) |
+| **4 · GitHub & HN** | Daily/weekly rising GitHub repos + Hacker News Top 8 | 30-day newcomer dedup, README excerpts & attributed HN viewpoints |
+
+> **Zero-key Day 1 (`$0`) · Fully customizable (`BYOK`)** — Starts free on rolling central feeds (`en` / `zh` / `bilingual`). Swap in your own X List, YouTube channels, RSS blogs, prompts, or push target (in-chat, Obsidian, Telegram, Email, Feishu, Slack, Discord) anytime.
 
 ---
 
-## How It Works
+## Full Output Previews
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/architecture-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="./docs/assets/architecture-light.svg">
-  <img alt="Awesome Builder Brief System Architecture" src="./docs/assets/architecture-light.svg" width="100%">
-</picture>
-
-- Preview bundled samples: [X Deep Debates](./samples/sample-x-digest.md) · [Weekly Podcast Shortlist](./samples/sample-podcast-weekly.md) · [Verified Episode Deep-Nav](./samples/sample-podcast-deep-nav.md) · [Weekly Blog Shortlist](./samples/sample-blog-weekly.md) · [Blog Technical Deep-Dive](./samples/sample-blog-deep-dive.md) · [GitHub & Hacker News](./samples/sample-gh-hn.md)
-
-<details>
-<summary><strong>Full Output Previews (click to expand)</strong></summary>
-
-Click any cover to open the full-resolution sheet.
+Real generated outputs (click any cover to open the full-resolution sheet):
 
 <table>
 <tr>
@@ -69,24 +61,41 @@ Click any cover to open the full-resolution sheet.
 </tr>
 </table>
 
-</details>
-
-- Optional Step-2 mastery add-on: install Jane Street's open-source [`socratic-tutor`](https://github.com/janestreet/agent_skills/tree/main/socratic-tutor) skill so you can invoke `/socratic-tutor` right after a Blog Deep-Dive for diagnostic placement, a level 0–5 skill map, and Socratic Q&A.
-- Want full verbatim transcripts or illustrated long-form publications? See [`youtube-transcript-scraper-and-summary`](https://github.com/hishirley421/youtube-transcript-scraper-and-summary).
+- **Raw Markdown samples**: [X Deep Debates](./samples/sample-x-digest.md) · [Weekly Podcast Shortlist](./samples/sample-podcast-weekly.md) · [Verified Episode Deep-Nav](./samples/sample-podcast-deep-nav.md) · [Weekly Blog Shortlist](./samples/sample-blog-weekly.md) · [Blog Technical Deep-Dive](./samples/sample-blog-deep-dive.md) · [GitHub & Hacker News](./samples/sample-gh-hn.md)
+- **Optional Step-2 mastery add-on**: Install Jane Street's [`socratic-tutor`](https://github.com/janestreet/agent_skills/tree/main/socratic-tutor) skill to run `/socratic-tutor` right after a Blog Deep-Dive for diagnostic placement, a level 0–5 skill map, and Socratic Q&A.
+- **Need verbatim transcripts or illustrated long-form articles?** See [`youtube-transcript-scraper-and-summary`](https://github.com/hishirley421/youtube-transcript-scraper-and-summary).
 
 ---
 
-## Cold Start (60 Seconds, Zero API Keys)
+## Quick Start (60 Seconds, Zero API Keys)
 
-### Option A — Tell Your AI Agent (Recommended)
+### Option A — Install as an AI Agent Skill (Recommended)
 
-Paste this into Claude Code, Codex, Cursor, Antigravity, or OpenClaw:
+Works with **Claude Code, Codex, Cursor, Antigravity, and OpenClaw**:
 
-```text
-Clone https://github.com/hishirley421/awesome-builder-brief.git (into my skills folder if applicable), read SKILL.md, set up a local .venv with `pip install -e .`, ask me for my preferred frequency (daily/weekly), language (en/zh/bilingual), sources (0-key starter feed or my own X List / YouTube channels / blog RSS feeds), and delivery destination, then run my first digest.
+```bash
+npx skills add hishirley421/awesome-builder-brief
 ```
 
-### Option B — Quick Local CLI Preview
+Then just tell your agent:
+
+```text
+Set up Awesome Builder Brief and run my first digest.
+```
+
+*(Prefer not to use `npx`? Paste this directly into your agent: `Install https://github.com/hishirley421/awesome-builder-brief as a skill, follow SKILL.md, and run my first digest.` — `SKILL.md` bootstraps its isolated `.venv` automatically.)*
+
+### Talk to Your Agent
+
+Change anything in plain language after setup — no config files to hand-edit:
+
+- *"Switch to Chinese"* / *"Use bilingual mode"*
+- *"Add `https://example.com/feed.xml` to my blogs"* or *"Swap in my own X List"*
+- *"Deep-dive `#2`"* (or paste **any** YouTube or engineering blog URL)
+- *"Push daily at 09:00 to Telegram / Email / Feishu / Slack / Obsidian"* — turnkey zero-dependency hooks in [`docs/DELIVERY_RECIPES.md`](./docs/DELIVERY_RECIPES.md)
+
+<details>
+<summary><strong>Option B — Local CLI Offline Preview (3 commands, 0 keys)</strong></summary>
 
 ```bash
 git clone https://github.com/hishirley421/awesome-builder-brief.git
@@ -94,7 +103,31 @@ cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
 .venv/bin/brief demo x && .venv/bin/brief demo blog && .venv/bin/brief demo gh-hn && .venv/bin/brief doctor --online
 ```
 
-> **Zero-Key vs. Your Own Niche (BYOK)**: Starter sources (X, YouTube, Blog RSS, and GitHub & HN) run free (`$0`) via our rolling central `feeds` branch — and both Blog RSS and GitHub & HN also fetch live locally with zero API keys. When you swap in your own X List or live X fetch, add `SOCIALDATA_API_KEY` (~`$3–4/mo`) or `X_BEARER_TOKEN` in `~/.awesome-builder-brief/.env` (optional `YOUTUBE_DATA_API_KEY` for custom channels).
+> **Zero-Key vs. Your Own Niche (BYOK)**: Starter sources (X, YouTube, Blog RSS, and GitHub & HN) run free (`$0`) via the rolling central `feeds` branch, and both Blog RSS and GitHub & HN also fetch live locally with zero API keys. To track your own X List live, add `SOCIALDATA_API_KEY` (~`$3–4/mo`) or `X_BEARER_TOKEN` in `~/.awesome-builder-brief/.env` (optional `YOUTUBE_DATA_API_KEY` for custom YouTube channels).
+
+</details>
+
+---
+
+## Why Awesome Builder Brief?
+
+| Capability | Typical Single-Feed Digest Skills | Awesome Builder Brief |
+| :--- | :--- | :--- |
+| **Source Ownership** | Fixed central list (open a GitHub issue to request additions) | **Zero-key starter feed Day 1 + full BYOK** (`x.list_id`, `add-channel`, `add-blog`, `mute-*`) |
+| **Extraction Depth** | Short tweets only; single podcast recap without timestamps | **Full X Articles, threads, linked blogs & top replies** + 2-step podcast shortlist → chapter jump guide |
+| **Verification & Honesty** | Prompt-only guardrails; paywalled blogs often extrapolated | **Deterministic `brief verify-yt`** (`video_id`, `[MM:SS]`↔`?t=<S>`, bounds) + strict paywall disclosure |
+| **Headless Automation & Push** | Tied to one persistent agent (crontab pipes raw JSON) | **Real headless `brief auto`** (`AGENT_CMD` or zero-SDK REST) + turnkey Telegram/Email/Feishu/Slack/Obsidian hooks |
+| **Engineering Hygiene** | Daily feed commits pollute `main`; zero automated tests | **98 offline unit tests**, CI matrix, orphan `feeds` branch, SSRF checks & atomic locked state |
+
+---
+
+## How It Works
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/architecture-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="./docs/assets/architecture-light.svg">
+  <img alt="Awesome Builder Brief System Architecture" src="./docs/assets/architecture-light.svg" width="100%">
+</picture>
 
 ---
 
@@ -135,5 +168,6 @@ Starter X List: [https://x.com/i/lists/2122626655709729074](https://x.com/i/list
 
 ## Docs & Advanced Reference
 
-- **Full CLI, 3-Layer Verification, BYOK & Headless Cron**: [`docs/REFERENCE.md`](./docs/REFERENCE.md)
+- **Turnkey Delivery Recipes (Telegram, Email, Feishu, Slack, Discord, Obsidian)**: [`docs/DELIVERY_RECIPES.md`](./docs/DELIVERY_RECIPES.md)
+- **Full CLI (23 Subcommands), 3-Layer Verification, BYOK & Headless Cron**: [`docs/REFERENCE.md`](./docs/REFERENCE.md)
 - **Agent Skill, Prompts & Config**: [`SKILL.md`](./SKILL.md) · [`prompts/`](./prompts/) · [`.env.example`](./.env.example) · [`LICENSE`](./LICENSE)

@@ -7,30 +7,22 @@
 
 [English](./README.md) | **简体中文**
 
-只跟一线 AI Builder，不跟流量博主——把高噪 X 时间线、数小时技术播客、前沿技术博客与 GitHub Trending + Hacker News 变成经过验真、去 AI 味的 Markdown 简报。
+**可运行的 AI Agent Skill 与零密钥命令行工具**（*不是静态书签合集*）——只跟一线 AI Builder，不跟流量博主。把高噪 X 时间线、数小时技术播客、14 个前沿博客与 GitHub Trending + Hacker News 变成经过验真、去 AI 味的 Markdown 简报。
 
-- **X 深度讨论**：自动抓取完整 Note Tweet 长帖、完整 X Article 长文、作者自串 Thread、外链技术博客与高赞热评，按讨论热度过滤水帖。
-- **两步式播客雷达**：先按周输出精简筛选表（零播放量/点赞等运营噪音），挑中某期或粘贴任意 YouTube 链接后再生成带精准可跳转时间戳的章节导读。
-- **两步式博客 RSS 雷达**：零密钥抓取 14 个一线实验室与独立 AI Builder 技术博客（Step 1 总览表 + 30 秒速览 + 关键要点，遇付费墙如实告知绝不脑补；Step 2 按编号或任意链接做原文深度拆解，可选配合 Jane Street 开源技能 [`socratic-tutor`](https://github.com/janestreet/agent_skills/tree/main/socratic-tutor) `/socratic-tutor` 进行苏格拉底式难点精学）。
-- **GitHub Trending & Hacker News**：零密钥追踪每日/每周 GitHub 飙升新星（30 天已播去重 + README 摘录）与 Hacker News 热榜 Top 8 高赞实战评论（`$0`）。
-- **0-Key 冷启动**：开箱直连托管公共源（`$0`），自由选择语言（英/中/双语）、频率与去向（留在对话、存本地，或让 Agent 接 Slack / Telegram / 飞书 / Email / Discord / Notion 等）。
+| 模式 | 你将收到什么 | 深度与验真保障 |
+| :--- | :--- | :--- |
+| **1 · X 深度讨论** | 80 位一线 Builder 的高信噪比讨论（每日/每周） | 完整长帖、X Article 长文、自串 Thread、外链博客与高赞热评 |
+| **2 · 播客雷达** | 每周精选清单 + 按需点播单集章节导读 | 零运营噪音；3 层确定性校验 `[MM:SS]` 精准跳转链接 |
+| **3 · 开发者博客** | 14 个一线实验室与独立 Builder RSS 周报 | 实验室 PR 双层过滤、遇付费墙如实告知、可选 [`/socratic-tutor`](https://github.com/janestreet/agent_skills/tree/main/socratic-tutor) |
+| **4 · GitHub & HN** | 每日/每周 GitHub 飙升新星 + HN 热榜 Top 8 | 30 天已播去重、README 摘录与带署名的 HN 实战评论 |
+
+> **首日 0 API Key 开箱（`$0`）· 随时切换私有信源（BYOK）** — 直连托管公共源，自由选英/中/双语；随时换成你自己的 X List、YouTube 频道、博客 RSS、写稿风格或推送渠道（对话内、Obsidian、Telegram、邮件、飞书、Slack、Discord）。
 
 ---
 
-## 实际工作流
+## 真实成品预览
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/architecture-zh-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="./docs/assets/architecture-zh-light.svg">
-  <img alt="Awesome Builder Brief 系统架构图" src="./docs/assets/architecture-zh-light.svg" width="100%">
-</picture>
-
-- 离线示例预览：[X 深度讨论](./samples/sample-x-digest.zh-CN.md) · [每周播客精选](./samples/sample-podcast-weekly.zh-CN.md) · [单集时间戳导读](./samples/sample-podcast-deep-nav.zh-CN.md) · [每周博客精选](./samples/sample-blog-weekly.zh-CN.md) · [博客原文精读](./samples/sample-blog-deep-dive.zh-CN.md) · [GitHub & Hacker News](./samples/sample-gh-hn.zh-CN.md)
-
-<details>
-<summary><strong>完整成稿长图预览（点击展开）</strong></summary>
-
-点击任意封面即可打开完整高清原图。
+基于真实信源生成的完整成稿（点击任意封面即可打开高清原图）：
 
 <table>
 <tr>
@@ -69,24 +61,41 @@
 </tr>
 </table>
 
-</details>
-
-- 可选 Step 2 精学联动：安装 Jane Street 开源技能 [`socratic-tutor`](https://github.com/janestreet/agent_skills/tree/main/socratic-tutor) 后，可在任意博客原文精读后直接调用 `/socratic-tutor`，进入摸底诊断、0–5 级技能图谱与逐题苏格拉底追问。
-- 如需完整逐字稿或图文精读出版级工作流，可查看配套仓库：[`youtube-transcript-scraper-and-summary`](https://github.com/hishirley421/youtube-transcript-scraper-and-summary)。
+- **原始 Markdown 示例**：[X 深度讨论](./samples/sample-x-digest.zh-CN.md) · [每周播客精选](./samples/sample-podcast-weekly.zh-CN.md) · [单集时间戳导读](./samples/sample-podcast-deep-nav.zh-CN.md) · [每周博客精选](./samples/sample-blog-weekly.zh-CN.md) · [博客原文精读](./samples/sample-blog-deep-dive.zh-CN.md) · [GitHub & Hacker News](./samples/sample-gh-hn.zh-CN.md)
+- **可选 Step 2 精学联动**：安装 Jane Street 开源技能 [`socratic-tutor`](https://github.com/janestreet/agent_skills/tree/main/socratic-tutor) 后，可在任意博客原文精读后直接调用 `/socratic-tutor`，进入摸底诊断、0–5 级技能图谱与逐题苏格拉底追问。
+- **需要完整逐字稿或图文出版级长文？** 查看配套仓库：[`youtube-transcript-scraper-and-summary`](https://github.com/hishirley421/youtube-transcript-scraper-and-summary)。
 
 ---
 
 ## 60 秒零密钥冷启动
 
-### 方式 A — 直接发给你的 AI Agent（推荐）
+### 方式 A — 一键安装为 AI Agent Skill（推荐）
 
-复制下面这段话发给 Claude Code、Codex、Cursor、Antigravity 或 OpenClaw：
+支持 **Claude Code、Codex、Cursor、Antigravity 与 OpenClaw**：
 
-```text
-帮我克隆 https://github.com/hishirley421/awesome-builder-brief.git（如支持请放到我的 skills 目录），阅读 SKILL.md，建好本地 .venv 并执行 `pip install -e .`，然后先问我想要的更新频率（每日/每周）、语言（英/中/双语）、信源（先用 0-Key 默认公共源还是换成我自己的 X List / YouTube 频道 / 博客 RSS）以及推送方式，帮我跑通第一份简报。
+```bash
+npx skills add hishirley421/awesome-builder-brief
 ```
 
-### 方式 B — 本地终端 3 行体验离线示例
+安装后只需对你的 Agent 说一句话：
+
+```text
+帮我配置 Awesome Builder Brief，先跑一份今天的中文简报。
+```
+
+*（不用 `npx` 也可以：直接把这句话发给 Agent——`帮我安装 https://github.com/hishirley421/awesome-builder-brief 技能，阅读 SKILL.md 并帮我跑通第一份中文简报`，`SKILL.md` 会自动创建独立 `.venv`，无需手动敲环境命令。）*
+
+### 像聊天一样随时调整
+
+装好后无需手改任何配置文件，直接对 Agent 说话即可：
+
+- *「切换成双语模式」* / *「改为每周六早上 10 点更新」*
+- *「把 `https://example.com/feed.xml` 加到我的博客清单」* 或 *「换成我自己的 X List」*
+- *「深度拆解 `#2`」*（或直接粘贴**任意** YouTube 链接 / 英文技术博客链接）
+- *「配置每天 09:00 自动推到 Telegram / 飞书 / 邮件 / Slack / Obsidian」* —— 零依赖即插即用脚本见 [`docs/DELIVERY_RECIPES.md`](./docs/DELIVERY_RECIPES.md)
+
+<details>
+<summary><strong>方式 B — 本地终端 3 行体验离线示例（0 密钥）</strong></summary>
 
 ```bash
 git clone https://github.com/hishirley421/awesome-builder-brief.git
@@ -94,7 +103,31 @@ cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
 .venv/bin/brief demo x && .venv/bin/brief demo blog && .venv/bin/brief demo gh-hn && .venv/bin/brief doctor --online
 ```
 
-> **零密钥 vs. 定制自己的赛道（BYOK）**：使用默认起始信源（X、YouTube、博客 RSS 与 GitHub & HN）完全免费（`$0`，直读托管 `feeds` 公共源），且博客 RSS 与 GitHub & HN 在本地也可完全零密钥实时抓取。如果要换自己的 X List 或实时抓取 X，在 `~/.awesome-builder-brief/.env` 填入 `SOCIALDATA_API_KEY`（约 `$3–4/月`）或 `X_BEARER_TOKEN` 即可（自定义 YouTube 频道可选配 `YOUTUBE_DATA_API_KEY`）。
+> **零密钥 vs. 定制自己的赛道（BYOK）**：使用默认起始信源（X、YouTube、博客 RSS 与 GitHub & HN）完全免费（`$0`，直读托管 `feeds` 公共源），且博客 RSS 与 GitHub & HN 在本地也可零密钥实时抓取。如需换自己的 X List 实时抓 X，在 `~/.awesome-builder-brief/.env` 填入 `SOCIALDATA_API_KEY`（约 `$3–4/月`）或 `X_BEARER_TOKEN`（自定义 YouTube 频道可选配 `YOUTUBE_DATA_API_KEY`）。
+
+</details>
+
+---
+
+## 为什么选择 Awesome Builder Brief？
+
+| 维度 | 常见轻量单源 Digest Skill | Awesome Builder Brief |
+| :--- | :--- | :--- |
+| **信源自主权** | 中心清单写死（想加账号只能提 Issue 等作者改） | **首日 0-Key 公共源 + 随时切换 BYOK**（自定义 X List、YouTube 频道与博客 RSS） |
+| **内容抓取深度** | 仅抓短推文；单期播客无章节跳转时间戳 | **X 长文/自串/外链博客/高赞热评** + 播客两步筛选与可跳转时间戳导读 |
+| **防幻觉与诚实机制** | 仅靠 Prompt 软约束，付费墙容易脑补 | **确定性 `brief verify-yt` 校验**（`video_id`、时间换算与越界）+ 付费墙诚实告知 |
+| **定时自动化与推送** | 强绑定单一常驻 Agent（普通 crontab 只能推原始 JSON） | **原生无头 `brief auto` 跑真 LLM** + Telegram / 飞书 / 邮件 / Slack / Obsidian 配方 |
+| **工程可靠性** | 每日机器人提交污染 `main` 历史；无自动化测试 | **98 项离线单测**、跨平台 CI、独立 `feeds` 分支、SSRF 校验与原子文件锁 |
+
+---
+
+## 实际工作流
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/architecture-zh-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="./docs/assets/architecture-zh-light.svg">
+  <img alt="Awesome Builder Brief 系统架构图" src="./docs/assets/architecture-zh-light.svg" width="100%">
+</picture>
 
 ---
 
@@ -135,5 +168,6 @@ Starter X List: [https://x.com/i/lists/2122626655709729074](https://x.com/i/list
 
 ## 完整技术参考
 
-- **完整 CLI、三层验真机制、BYOK 与无头定时任务**：[`docs/REFERENCE.md`](./docs/REFERENCE.md)
+- **即插即用推送配方（Telegram、邮件、飞书、Slack、Discord、Obsidian）**：[`docs/DELIVERY_RECIPES.md`](./docs/DELIVERY_RECIPES.md)
+- **完整 CLI（23 个子命令）、三层验真机制、BYOK 与无头定时任务**：[`docs/REFERENCE.md`](./docs/REFERENCE.md)
 - **Agent 技能、写稿提示词与配置模板**：[`SKILL.md`](./SKILL.md) · [`prompts/`](./prompts/) · [`.env.example`](./.env.example) · [`LICENSE`](./LICENSE)

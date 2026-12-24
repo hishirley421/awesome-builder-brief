@@ -308,8 +308,11 @@ class WorkflowsAndSkillTests(unittest.TestCase):
         ):
             self.assertIn(required_cmd, body, f"SKILL.md missing mandatory command {required_cmd!r}")
 
-        # Platform detection + .venv bootstrap
+        # Platform detection + cross-directory SKILL_DIR + .venv bootstrap
+        self.assertIn("SKILL_DIR", body)
         self.assertIn(".venv", body)
+        self.assertIn("docs/DELIVERY_RECIPES.md", body)
+        self.assertTrue((REPO_ROOT / "docs" / "DELIVERY_RECIPES.md").is_file())
         self.assertIn("openclaw", body.lower())
         for agent in ("claude code", "cursor", "codex", "antigravity"):
             self.assertIn(agent, body.lower())
