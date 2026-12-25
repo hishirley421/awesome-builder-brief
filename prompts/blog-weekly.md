@@ -48,6 +48,7 @@ Window: `<7d|3d|24h|14d>` · Blogs polled: `<N>` · Posts retained: `<N>` · Exc
 
 ### Strict Item Rules
 
+- **Non-breaking overview metadata cells**: in `## Weekly Overview` table cells, use Unicode non-breaking space (`U+00A0`) inside multi-word `Blog` names and Unicode non-breaking hyphen (`U+2011`) inside `YYYY‑MM‑DD` `Published` dates (with zero raw HTML tags or HTML entities) so narrow columns do not wrap mid-name or mid-date.
 - **Zero preamble**: start immediately after `# Title` with `## Weekly Overview`.
 - **Verbatim primary URLs & inline references**: copy each post's `[URL]` verbatim in both the overview table and the matching `### N.` heading; when `[Grounded Article Text]` includes verified `[anchor](URL)` citations to papers, repos, benchmarks, or referenced posts that you mention inside a card, preserve them as inline `[anchor](URL)` links verbatim (never invent URLs or repeat the article's own primary `[URL]` inside the body).
 - **Keep `#N` numbering identical** between `## Weekly Overview` and `## Article Briefs` so `#N` maps unambiguously to Step 2 (`brief fetch-blog <url>`).
