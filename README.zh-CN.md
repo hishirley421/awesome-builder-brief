@@ -119,7 +119,7 @@ cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
 | **深&#8288;度** | 仅抓短推文；单期播客无章节跳转时间戳 | **X 长文/自串/外链博客/高赞热评** + 播客两步筛选与可跳转时间戳导读 |
 | **验&#8288;真** | 仅靠 Prompt 软约束，付费墙容易脑补 | **确定性 `brief verify-yt` 校验**（`video_id`、时间换算与越界）+ 付费墙诚实告知 |
 | **推&#8288;送** | 强绑定单一常驻 Agent（普通 crontab 只能推原始 JSON） | **原生无头 `brief auto` 跑真 LLM** + Telegram、飞书、邮件、Slack 与 Obsidian 配方 |
-| **工&#8288;程** | 每日机器人提交污染 `main` 历史；无自动化测试 | **101 项离线单测**、跨平台 CI、独立 `feeds` 分支、SSRF 校验与原子文件锁 |
+| **工&#8288;程** | 每日机器人提交污染 `main` 历史；无自动化测试 | **103 项离线单测**、跨平台 CI、独立 `feeds` 分支、SSRF 校验与原子文件锁 |
 
 ---
 

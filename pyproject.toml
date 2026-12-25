@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "awesome-builder-brief"
-version = "1.1.0"
+version = "1.1.1"
 description = "Zero-key Day-1 / BYOK-ready AI builder intelligence engine for X Deep Debates, Podcasts, Blog RSS, and GitHub & HN"
 requires-python = ">=3.9"
 license = "MIT"
