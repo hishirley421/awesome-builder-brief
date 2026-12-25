@@ -119,7 +119,7 @@ cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
 | **Depth** | Short tweets only; single podcast recap without timestamps | **Full X Articles, threads, linked blogs & top replies** + 2-step podcast shortlist → chapter jump guide |
 | **Verification** | Prompt-only guardrails; paywalled blogs often extrapolated | **Deterministic `brief verify-yt`** (`video_id`, `[MM:SS]` timestamps & bounds) + strict paywall disclosure |
 | **Automation** | Tied to one persistent agent (crontab pipes raw JSON) | **Real headless `brief auto`** (`AGENT_CMD` or zero-SDK REST) + Telegram, Email, Feishu, Slack & Obsidian hooks |
-| **Engineering** | Daily feed commits pollute `main`; zero automated tests | **101 offline unit tests**, CI matrix, orphan `feeds` branch, SSRF checks & atomic locked state |
+| **Engineering** | Daily feed commits pollute `main`; zero automated tests | **103 offline unit tests**, CI matrix, orphan `feeds` branch, SSRF checks & atomic locked state |
 
 ---
 

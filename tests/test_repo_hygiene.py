@@ -126,7 +126,7 @@ class RepoHygieneTests(unittest.TestCase):
         ver_match = re.search(r'^version\s*=\s*"([^"]+)"', pyproject_text, flags=re.MULTILINE)
         self.assertIsNotNone(ver_match)
         self.assertEqual(builder_brief.__version__, ver_match.group(1))
-        self.assertEqual(builder_brief.__version__, "1.1.0")
+        self.assertEqual(builder_brief.__version__, "1.1.1")
 
     def test_hygiene_flags_broken_link_secret_home_path_and_llm_sdk(self) -> None:
         from check_repo_hygiene import check_repo
