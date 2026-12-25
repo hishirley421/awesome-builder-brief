@@ -125,7 +125,7 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
         )
         self.assertNotRegex(
             gh_hn_prompt,
-            r"^\(Category · Language · ★ Total · \+Delta\)$",
+            r"(?m)^\(Category · Language · ★ Total · \+Delta\)$",
         )
 
         translate_prompt = prompts["translate"]
@@ -480,6 +480,7 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             "sample-podcast-weekly.md",
             "sample-podcast-weekly.zh-CN.md",
             "sample-gh-hn.md",
+            "sample-gh-hn.zh-CN.md",
         ):
             sample_md = (REPO_ROOT / "samples" / sample_name).read_text(encoding="utf-8")
             tg_rendered = "\n\n".join(tg_ns["chunk_html_units"](tg_ns["md_to_telegram_units"](sample_md)))
@@ -501,6 +502,21 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
                 self.assertIn("(1h 10m)", tg_rendered, sample_name)
                 self.assertIn("1. **Dwarkesh Patel** ·", fs_rendered, sample_name)
                 self.assertIn("(`1h 10m`)", fs_rendered, sample_name)
+                self.assertIn(
+                    '<b>4.</b> Ryan Peterman — <a href="https://youtu.be/F3NZJxrE3Fo">'
+                    "Internet Co-Creator: What He'd Change, Agent Swarms, Interplanetary Networks | Vint Cerf</a> (48m)",
+                    tg_rendered,
+                    sample_name,
+                )
+                self.assertNotIn("\\ · ", tg_rendered, sample_name)
+                self.assertIn(
+                    "4. **Ryan Peterman** · "
+                    "[Internet Co-Creator: What He'd Change, Agent Swarms, Interplanetary Networks | Vint Cerf]"
+                    "(https://youtu.be/F3NZJxrE3Fo) (`48m`)",
+                    fs_rendered,
+                    sample_name,
+                )
+                self.assertNotIn("\\ · ", fs_rendered, sample_name)
             elif sample_name == "sample-gh-hn.md":
                 self.assertIn(
                     '<b>1. <a href="https://github.com/mlflow/mlflow">mlflow/mlflow</a>'
@@ -510,6 +526,17 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
                 self.assertIn(
                     "### 1. [mlflow/mlflow](https://github.com/mlflow/mlflow)"
                     " (AI Engineering Platform · Python · ★ 29,454 · +14 today)",
+                    fs_rendered,
+                )
+            elif sample_name == "sample-gh-hn.zh-CN.md":
+                self.assertIn(
+                    '<b>1. <a href="https://github.com/mlflow/mlflow">mlflow/mlflow</a>'
+                    " (AI 工程平台 · Python · ★ 29,454 · 今日 +14)</b>",
+                    tg_rendered,
+                )
+                self.assertIn(
+                    "### 1. [mlflow/mlflow](https://github.com/mlflow/mlflow)"
+                    " (AI 工程平台 · Python · ★ 29,454 · 今日 +14)",
                     fs_rendered,
                 )
 

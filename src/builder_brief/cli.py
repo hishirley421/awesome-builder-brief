@@ -744,7 +744,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_rc.set_defaults(handler=_cmd_resolve_channel)
 
     # 10. sync-roster
-    p_sr = sub.add_parser("sync-roster", help="Update README clickable X List and YouTube starter rosters")
+    p_sr = sub.add_parser("sync-roster", help="Update README clickable X List, YouTube, and Blog starter rosters")
     p_sr.add_argument("--list-id", default=None, help="Override X List ID or URL")
     p_sr.add_argument("--repo-root", default=None, help="Repository root containing README files")
     p_sr.add_argument("--members-json", default=None, help="Offline JSON file of X List members")
