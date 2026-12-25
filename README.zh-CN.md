@@ -61,26 +61,6 @@
 </tr>
 </table>
 
-<details>
-<summary><strong>手机端推送效果预览 — Telegram 与飞书（点击展开）</strong></summary>
-
-所有模式（`x`、`podcast-week`、`blog`、`gh-hn`）均可按需推送至手机端（零依赖脚本见 [`docs/DELIVERY_RECIPES.md`](./docs/DELIVERY_RECIPES.md)），以下以模式一为例（点击任意卡片可查看完整原图）：
-
-<table>
-<tr>
-  <td align="center" width="50%" valign="top">
-    <a href="./docs/assets/mobile-telegram-en-full.webp"><img src="./docs/assets/mobile-telegram-en-card.webp" alt="Telegram 手机端推送预览（英文）" width="320"></a>
-    <br><sub><b>Telegram · English</b></sub>
-  </td>
-  <td align="center" width="50%" valign="top">
-    <a href="./docs/assets/mobile-feishu-zh-full.webp"><img src="./docs/assets/mobile-feishu-zh-card.webp" alt="飞书 Card 2.0 手机端推送预览（中文）" width="320"></a>
-    <br><sub><b>Feishu · 简体中文</b></sub>
-  </td>
-</tr>
-</table>
-
-</details>
-
 - **原始 Markdown 示例**：[X 深度讨论](./samples/sample-x-digest.zh-CN.md) · [每周播客精选](./samples/sample-podcast-weekly.zh-CN.md) · [单集时间戳导读](./samples/sample-podcast-deep-nav.zh-CN.md) · [每周博客精选](./samples/sample-blog-weekly.zh-CN.md) · [博客原文精读](./samples/sample-blog-deep-dive.zh-CN.md) · [GitHub & Hacker News](./samples/sample-gh-hn.zh-CN.md)
 - **推荐组合搭配的开源 Skill**：
   - **高清纸张长图导出**：上方成品长图视觉灵感源自 Tw93 开源的 [`kami`](https://github.com/tw93/kami) 技能——按需安装 [`kami`](https://github.com/tw93/kami) 即可将任意 Markdown 简报渲染为可分享的高清纸张长图。
@@ -157,8 +137,7 @@ cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
 
 > 把你自己的 X List、YouTube 频道或技术博客 RSS 发给你的 Agent，即可一键改造成你的专属简报。
 
-<details>
-<summary><strong>起始 X List — 80 位 AI Builder（点击展开）</strong></summary>
+### 起始 X List — 80 位 AI Builder
 
 <!-- ROSTER:X:START -->
 Starter X List: [https://x.com/i/lists/2122626655709729074](https://x.com/i/lists/2122626655709729074) (80 builders)
@@ -166,25 +145,17 @@ Starter X List: [https://x.com/i/lists/2122626655709729074](https://x.com/i/list
 [Tibo](https://x.com/thsottiaux) · [SemiAnalysis](https://x.com/SemiAnalysis_) · [Artificial Analysis](https://x.com/ArtificialAnlys) · [Unsloth AI](https://x.com/UnslothAI) · [METR](https://x.com/METR_Evals) · [Woosuk Kwon](https://x.com/woosuk_k) · [Noam Shazeer](https://x.com/NoamShazeer) · [Zach Lloyd](https://x.com/zachlloydtweets) · [Alex Albert](https://x.com/alexalbert__) · [Aman Sanger](https://x.com/amanrsanger) · [Hyung Won Chung](https://x.com/hwchung27) · [Jason Wei](https://x.com/_jasonwei) · [Emil Kowalski](https://x.com/emilkowalski) · [Philipp Schmid](https://x.com/_philschmid) · [Geoffrey Hinton](https://x.com/geoffreyhinton) · [Sergey Levine](https://x.com/svlevine) · [cat](https://x.com/_catwu) · [Sholto Douglas](https://x.com/_sholtodouglas) · [Lianmin Zheng](https://x.com/lm_zheng) · [Jeff Dean](https://x.com/JeffDean) · [DAIR.AI](https://x.com/dair_ai) · [Dario Amodei](https://x.com/DarioAmodei) · [Noam Brown](https://x.com/polynoamial) · [Mihail Eric](https://x.com/mihail_eric) · [Aravind Srinivas](https://x.com/AravSrinivas) · [Amanda Askell](https://x.com/AmandaAskell) · [Junyang Lin](https://x.com/JustinLin610) · [Oriol Vinyals](https://x.com/OriolVinyalsML) · [Craig Weiss](https://x.com/craigweiss) · [Georgi Gerganov](https://x.com/ggerganov) · [Brett Adcock](https://x.com/adcock_brett) · [Nathan Lambert](https://x.com/natolambert) · [hardmaru](https://x.com/hardmaru) · [lauren](https://x.com/poteto) · [Michael Truell](https://x.com/mntruell) · [Harrison Chase](https://x.com/hwchase17) · [Chelsea Finn](https://x.com/chelseabfinn) · [Trenton Bricken](https://x.com/TrentonBricken) · [Ilya Sutskever](https://x.com/ilyasut) · [Demis Hassabis](https://x.com/demishassabis) · [Rowan Cheung](https://x.com/rowancheung) · [Stratechery](https://x.com/stratechery) · [Jim Fan](https://x.com/DrJimFan) · [Sebastian Raschka](https://x.com/rasbt) · [Hamel Husain](https://x.com/HamelHusain) · [Alexandr Wang](https://x.com/alexandr_wang) · [Tri Dao](https://x.com/tri_dao) · [Jerry Liu](https://x.com/jerryjliu0) · [Thariq](https://x.com/trq212) · [Matt Pocock (will be back 1st Jan)](https://x.com/mattpocockuk) · [Logan Kilpatrick](https://x.com/OfficialLoganK) · [Josh Woodward](https://x.com/joshwoodward) · [clem 🤗](https://x.com/ClementDelangue) · [Mira Murati](https://x.com/miramurati) · [Amjad Masad](https://x.com/amasad) · [Boris Cherny](https://x.com/bcherny) · [Fei-Fei Li](https://x.com/drfeifei) · [Lilian Weng](https://x.com/lilianweng) · [Anton Osika](https://x.com/antonosika) · [Julian Lehr](https://x.com/julianlehr) · [Soumith Chintala](https://x.com/soumithchintala) · [François Chollet](https://x.com/fchollet) · [Yann LeCun](https://x.com/ylecun) · [Ethan Mollick](https://x.com/emollick) · [Addy Osmani](https://x.com/addyosmani) · [Eugene Yan](https://x.com/eugeneyan) · [Andrej Karpathy](https://x.com/karpathy) · [swyx](https://x.com/swyx) · [Gergely Orosz](https://x.com/GergelyOrosz) · [Felix Rieseberg](https://x.com/felixrieseberg) · [Peter Steinberger](https://x.com/steipete) · [Ryo Lu](https://x.com/ryolu_) · [jason](https://x.com/jxnlco) · [Nan Yu](https://x.com/thenanyu) · [Guillermo Rauch](https://x.com/rauchg) · [Armin Ronacher ⇌](https://x.com/mitsuhiko) · [Mitchell Hashimoto](https://x.com/mitchellh) · [Aaron Levie](https://x.com/levie) · [Simon Willison](https://x.com/simonw) · [Sam Altman](https://x.com/sama)
 <!-- ROSTER:X:END -->
 
-</details>
-
-<details>
-<summary><strong>起始 YouTube 频道 — 16 个精选频道（点击展开）</strong></summary>
+### 起始 YouTube 频道 — 16 个精选频道
 
 <!-- ROSTER:YT:START -->
 [Dwarkesh Patel](https://www.youtube.com/@dwarkeshpatel) · [Latent Space](https://www.youtube.com/@latentspacepod) · [Cognitive Revolution](https://www.youtube.com/@CognitiveRevolutionPodcast) · [No Priors](https://www.youtube.com/@NoPriorsPodcast) · [Y Combinator](https://www.youtube.com/@ycombinator) · [AI Engineer](https://www.youtube.com/@aiDotEngineer) · [Welch Labs](https://www.youtube.com/@WelchLabs) · [Andrej Karpathy](https://www.youtube.com/@AndrejKarpathy) · [The Pragmatic Engineer](https://www.youtube.com/@pragmaticengineer) · [SemiAnalysis](https://www.youtube.com/@SemiAnalysis) · [Lenny's Podcast](https://www.youtube.com/@LennysPodcast) · [Sequoia Capital](https://www.youtube.com/@SequoiaCapital) · [a16z](https://www.youtube.com/@a16z) · [Lex Fridman](https://www.youtube.com/@lexfridman) · [Ryan Peterman](https://www.youtube.com/@RyanLPeterman) · [LangChain](https://www.youtube.com/@LangChain)
 <!-- ROSTER:YT:END -->
 
-</details>
-
-<details>
-<summary><strong>起始技术博客 — 14 个精选 RSS/Atom 信源（点击展开）</strong></summary>
+### 起始技术博客 — 14 个精选 RSS/Atom 信源
 
 <!-- ROSTER:BLOG:START -->
 [Anthropic Engineering](https://www.anthropic.com/engineering) · [Hugging Face Blog](https://huggingface.co/blog) · [LangChain Blog](https://www.langchain.com/blog) · [Andrej Karpathy](https://karpathy.bearblog.dev/) · [Boris Cherny](https://borischerny.com/) · [Lilian Weng (Lil'Log)](https://lilianweng.github.io/) · [Simon Willison](https://simonwillison.net/) · [Sebastian Raschka (Ahead of AI)](https://magazine.sebastianraschka.com/) · [Nathan Lambert (Interconnects)](https://www.interconnects.ai/) · [Chip Huyen](https://huyenchip.com/blog/) · [Eugene Yan](https://eugeneyan.com/) · [Hamel Husain](https://hamel.dev/) · [Armin Ronacher (Lucumr)](https://lucumr.pocoo.org/) · [Mitchell Hashimoto](https://mitchellh.com/writing)
 <!-- ROSTER:BLOG:END -->
-
-</details>
 
 ---
 
