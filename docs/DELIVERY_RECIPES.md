@@ -168,10 +168,11 @@ def _inline_to_html(text: str) -> str:
 
 def _format_table_row(cells: list[str]) -> str:
     normalized = [c.replace("\u00a0", " ").replace("\u2011", "-").strip() for c in cells]
-    rendered = [_inline_to_html(c) for c in normalized if c]
-    if not rendered:
+    non_empty = [c for c in normalized if c]
+    if not non_empty:
         return ""
-    if len(rendered) >= 3 and re.fullmatch(r"\d+", normalized[0]):
+    rendered = [_inline_to_html(c) for c in non_empty]
+    if len(rendered) >= 3 and re.fullmatch(r"\d+", non_empty[0]):
         idx_num, rest = rendered[0], rendered[1:]
         if len(rest) == 3:
             return f"<b>{idx_num}.</b> {rest[0]} — {rest[1]} ({rest[2]})"
@@ -254,7 +255,7 @@ def md_to_telegram_units(md_text: str) -> list[str]:
             continue
 
         if stripped.startswith("|") and stripped.endswith("|"):
-            cells = [c.strip() for c in stripped.strip("|").split("|")]
+            cells = [c.replace(r"\|", "|").strip() for c in re.split(r"(?<!\\)\|", stripped.strip("|"))]
             if all(re.fullmatch(r":?-+:?", c) for c in cells if c):
                 in_table_header = False
                 continue
@@ -518,8 +519,8 @@ def normalize_feishu_markdown(md_text: str) -> str:
                 if not (row_s.startswith("|") and row_s.endswith("|")):
                     break
                 cells = [
-                    c.replace("\u00a0", " ").replace("\u2011", "-").strip()
-                    for c in row_s.strip("|").split("|")
+                    c.replace(r"\|", "|").replace("\u00a0", " ").replace("\u2011", "-").strip()
+                    for c in re.split(r"(?<!\\)\|", row_s.strip("|"))
                 ]
                 cells = [c for c in cells if c]
                 if len(cells) >= 3 and re.fullmatch(r"\d+", cells[0]):
