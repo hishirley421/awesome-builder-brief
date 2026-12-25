@@ -7,7 +7,7 @@
 
 **English** | [简体中文](./README.zh-CN.md)
 
-**An executable AI Agent Skill & zero-key CLI** *(not a static link list)* — follow frontier AI builders, not influencers. Turn noisy X timelines, multi-hour technical podcasts, 14 engineering blogs, and GitHub Trending + Hacker News into verified, de-AI-fied Markdown briefs.
+**An executable AI Agent Skill & zero-key CLI** — follow 80 frontier AI builders on X, 16 Curated YouTube Channels, and 14 RSS feeds. Turn noisy X timelines, multi-hour technical podcasts, engineering blogs, GitHub Trending and Hacker News into verified, de-AI-fied Markdown briefs.
 
 | Mode | What You Get | Depth & Verification |
 | :--- | :--- | :--- |
@@ -151,7 +151,7 @@ Starter X List: [https://x.com/i/lists/2122626655709729074](https://x.com/i/list
 [Dwarkesh Patel](https://www.youtube.com/@dwarkeshpatel) · [Latent Space](https://www.youtube.com/@latentspacepod) · [Cognitive Revolution](https://www.youtube.com/@CognitiveRevolutionPodcast) · [No Priors](https://www.youtube.com/@NoPriorsPodcast) · [Y Combinator](https://www.youtube.com/@ycombinator) · [AI Engineer](https://www.youtube.com/@aiDotEngineer) · [Welch Labs](https://www.youtube.com/@WelchLabs) · [Andrej Karpathy](https://www.youtube.com/@AndrejKarpathy) · [The Pragmatic Engineer](https://www.youtube.com/@pragmaticengineer) · [SemiAnalysis](https://www.youtube.com/@SemiAnalysis) · [Lenny's Podcast](https://www.youtube.com/@LennysPodcast) · [Sequoia Capital](https://www.youtube.com/@SequoiaCapital) · [a16z](https://www.youtube.com/@a16z) · [Lex Fridman](https://www.youtube.com/@lexfridman) · [Ryan Peterman](https://www.youtube.com/@RyanLPeterman) · [LangChain](https://www.youtube.com/@LangChain)
 <!-- ROSTER:YT:END -->
 
-### Starter Builder Blogs — 14 Curated RSS/Atom Feeds
+### Starter Builder Blogs — 14 Curated RSS
 
 <!-- ROSTER:BLOG:START -->
 [Anthropic Engineering](https://www.anthropic.com/engineering) · [Hugging Face Blog](https://huggingface.co/blog) · [LangChain Blog](https://www.langchain.com/blog) · [Andrej Karpathy](https://karpathy.bearblog.dev/) · [Boris Cherny](https://borischerny.com/) · [Lilian Weng (Lil'Log)](https://lilianweng.github.io/) · [Simon Willison](https://simonwillison.net/) · [Sebastian Raschka (Ahead of AI)](https://magazine.sebastianraschka.com/) · [Nathan Lambert (Interconnects)](https://www.interconnects.ai/) · [Chip Huyen](https://huyenchip.com/blog/) · [Eugene Yan](https://eugeneyan.com/) · [Hamel Husain](https://hamel.dev/) · [Armin Ronacher (Lucumr)](https://lucumr.pocoo.org/) · [Mitchell Hashimoto](https://mitchellh.com/writing)
