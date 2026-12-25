@@ -14,8 +14,8 @@ for _p in (str(SRC_DIR), str(SCRIPTS_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from builder_brief.config import load_prompts, load_starter_sources, resolve_bundled_text  # noqa: E402
-from builder_brief.roster_sync import (  # noqa: E402
+from builder_brief.config import load_prompts, load_starter_sources, resolve_bundled_text
+from builder_brief.roster_sync import (
     BLOG_ROSTER_END,
     BLOG_ROSTER_START,
     X_ROSTER_END,
@@ -26,8 +26,8 @@ from builder_brief.roster_sync import (  # noqa: E402
     render_x_roster_markdown,
     render_youtube_roster_markdown,
 )
-from builder_brief.verify_digest import verify_deep_nav_markdown  # noqa: E402
-from check_repo_hygiene import check_repo  # noqa: E402
+from builder_brief.verify_digest import verify_deep_nav_markdown
+from check_repo_hygiene import check_repo
 
 _FORBIDDEN_HTML_TAGS = ("<b>", "</b>", "<a href=", "<br>", "<br/>", "<i>", "<code>")
 _COMPANION_REPO_URL = "https://github.com/hishirley421/youtube-transcript-scraper-and-summary"
@@ -349,6 +349,16 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             self.assertIn("YouTube", text, fname)
         self.assertIn("personal", en_readme.lower())
 
+        en_starter_section = en_readme.split("## Starter Sources", 1)[1].split("## Docs & Advanced Reference", 1)[0]
+        zh_starter_section = zh_readme.split("## 默认起始信源", 1)[1].split("## 完整技术参考", 1)[0]
+        for fname, starter_section in (
+            ("README.md", en_starter_section),
+            ("README.zh-CN.md", zh_starter_section),
+        ):
+            self.assertNotIn("<details>", starter_section, fname)
+            self.assertNotIn("click to expand", starter_section, fname)
+            self.assertNotIn("点击展开", starter_section, fname)
+
         claude_md = (REPO_ROOT / "CLAUDE.md").read_text(encoding="utf-8")
         agents_md = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
         self.assertIn("SKILL.md", claude_md)
@@ -397,18 +407,21 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             "mobile-feishu-zh-card.webp",
             "mobile-feishu-zh-full.webp",
         ):
-            self.assertIn(f"./assets/{mobile_asset}", recipes_text)
-            self.assertTrue((REPO_ROOT / "docs" / "assets" / mobile_asset).is_file(), mobile_asset)
+            self.assertFalse((REPO_ROOT / "docs" / "assets" / mobile_asset).exists(), mobile_asset)
         en_readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
         zh_readme = (REPO_ROOT / "README.zh-CN.md").read_text(encoding="utf-8")
-        for mobile_asset in (
-            "docs/assets/mobile-telegram-en-card.webp",
-            "docs/assets/mobile-telegram-en-full.webp",
-            "docs/assets/mobile-feishu-zh-card.webp",
-            "docs/assets/mobile-feishu-zh-full.webp",
+        for doc_name, doc_text in (
+            ("README.md", en_readme),
+            ("README.zh-CN.md", zh_readme),
+            ("docs/DELIVERY_RECIPES.md", recipes_text),
         ):
-            self.assertIn(mobile_asset, en_readme)
-            self.assertIn(mobile_asset, zh_readme)
+            for forbidden_tok in (
+                "Mobile Push Previews",
+                "手机端推送效果预览",
+                "mobile-telegram-",
+                "mobile-feishu-",
+            ):
+                self.assertNotIn(forbidden_tok, doc_text, f"{doc_name} must not contain {forbidden_tok!r}")
         self.assertIn("━━━━━━━━━━", tg_full)
         self.assertIn("<b>▌ Deep Discussions</b>", tg_full)
         # Atomic chunking: no Telegram message ends with an orphan numbered heading

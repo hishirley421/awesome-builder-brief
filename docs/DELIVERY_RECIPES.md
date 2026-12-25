@@ -8,32 +8,13 @@ Awesome Builder Brief keeps its Python core free of messaging SDK bloat by outpu
 
 ---
 
-## Mobile Push Previews
-
-Any mode (`x`, `podcast-week`, `blog`, `gh-hn`) pushes the same `SKILL.md` Markdown digest through `delivery.command` — shown below with Mode 1 (click either card to open the full-length capture):
-
-<table>
-<tr>
-  <td align="center" width="50%" valign="top">
-    <a href="./assets/mobile-telegram-en-full.webp"><img src="./assets/mobile-telegram-en-card.webp" alt="Telegram Mobile Push Preview (English)" width="320"></a>
-    <br><sub><b>Telegram · English</b></sub>
-  </td>
-  <td align="center" width="50%" valign="top">
-    <a href="./assets/mobile-feishu-zh-full.webp"><img src="./assets/mobile-feishu-zh-card.webp" alt="Feishu Card 2.0 Mobile Push Preview (Chinese)" width="320"></a>
-    <br><sub><b>Feishu · 简体中文</b></sub>
-  </td>
-</tr>
-</table>
-
----
-
 ## How `delivery.command` Works
 
 When `delivery.mode` is `"custom_command"` (or `"local_file"` with a command set), `brief auto` executes `delivery.command` with `shell=False` and passes:
 
 - **`stdin`**: the final pure standard Markdown digest (UTF-8)
 - **`BRIEF_KIND`**: one of `x`, `podcast-week`, `yt`, `blog`, `blog-deep`, `gh-hn`
-- **`BRIEF_TARGET_ID`**: optional target identifier (e.g., YouTube video ID or blog URL)
+- **`BRIEF_TARGET_ID`**: optional target identifier (e.g., YouTube video ID or sanitized blog slug/hash)
 - **`BRIEF_FILE`**: path to the archived Markdown file (when local archiving is enabled)
 
 For `x`, `blog`, and `gh-hn`, `brief auto` commits deduplication state (`record-x` / `record-blogs` / `record-gh-hn`) **only after `delivery.command` exits with status `0`**.
