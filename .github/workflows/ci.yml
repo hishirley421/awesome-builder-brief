@@ -68,5 +68,14 @@ jobs:
       - name: Offline CLI smoke check (demo yt)
         run: brief demo yt
 
+      - name: Offline CLI smoke check (demo blog)
+        run: brief demo blog
+
+      - name: Offline CLI smoke check (demo blog-deep)
+        run: brief demo blog-deep
+
+      - name: Offline CLI smoke check (demo gh-hn)
+        run: brief demo gh-hn
+
       - name: Offline CLI smoke check (doctor)
         run: brief doctor

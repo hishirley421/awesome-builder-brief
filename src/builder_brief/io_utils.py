@@ -148,7 +148,7 @@ _ARTICLE_ALLOWED_CT = ("text/html", "application/xhtml+xml", "text/plain")
 _MAX_REDIRECT_HOPS = 5
 
 DEFAULT_LOCAL_RETENTION_DAYS = 7
-_MANAGED_DIGEST_SUBDIRS = ("x", "podcast-weekly", "podcast-deep-nav", "blog-weekly", "blog-deep-dive")
+_MANAGED_DIGEST_SUBDIRS = ("x", "podcast-weekly", "podcast-deep-nav", "blog-weekly", "blog-deep-dive", "gh-hn")
 _DIGEST_DATE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:-[A-Za-z0-9_-]+)?\.(?:md|txt)$")
 _DIGEST_WEEK_RE = re.compile(r"^(\d{4})-W(\d{2})(?:-[A-Za-z0-9_-]+)?\.(?:md|txt)$")
 _TRANSCRIPT_CACHE_RE = re.compile(r"^[A-Za-z0-9_-]{11}\.json$")

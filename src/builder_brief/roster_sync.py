@@ -319,7 +319,7 @@ def sync_readme_rosters(
     x_members: list[dict[str, Any]] | None = None,
     list_id: str | None = None,
 ) -> list[Path]:
-    """Replace only X and YouTube roster marker blocks inside README.md and README.zh-CN.md."""
+    """Replace only X, YouTube, and Blog roster marker blocks inside README.md and README.zh-CN.md."""
     root = Path(repo_root)
     starter_candidate = root / "config" / "starter-sources.json"
     starter = load_starter_sources(repo_root=root) if starter_candidate.is_file() else load_starter_sources()

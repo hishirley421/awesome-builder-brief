@@ -1063,8 +1063,9 @@ class DrafterAndCliTests(unittest.TestCase):
                 "builder_brief.drafter.draft_from_payload",
                 side_effect=lambda _t, p, **kw: f"# {p['title']}\n\nBody for {p['url']}",
             ):
-                rc_a = drafter.run_auto("blog-deep", url=url_a, user_dir=u_dir, repo_root=REPO_ROOT)
-                rc_b = drafter.run_auto("blog-deep", url=url_b, user_dir=u_dir, repo_root=REPO_ROOT)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    rc_a = drafter.run_auto("blog-deep", url=url_a, user_dir=u_dir, repo_root=REPO_ROOT)
+                    rc_b = drafter.run_auto("blog-deep", url=url_b, user_dir=u_dir, repo_root=REPO_ROOT)
 
             self.assertEqual(rc_a, 0)
             self.assertEqual(rc_b, 0)

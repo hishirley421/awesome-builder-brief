@@ -13,6 +13,7 @@ from typing import Any
 from builder_brief.blog_fetcher import fetch_blog_feed, record_blog_digest
 from builder_brief.config import (
     CENTRAL_FEED_BASE,
+    DEFAULT_LOCAL_DIR,
     DEFAULT_USER_DIR,
     DEFAULT_X_LIST_ID,
     SETTABLE_CONFIG_KEYS,
@@ -31,7 +32,6 @@ from builder_brief.config import (
 )
 from builder_brief.drafter import (
     _collect_env_secrets,
-    _DEFAULT_LOCAL_DIR,
     draft_from_payload,
     prepare_blog_deep_payload,
     prepare_yt_payload,
@@ -148,7 +148,7 @@ def _cmd_record_x(args: argparse.Namespace) -> int:
     archive_dir: Path | None = None
     if args.archive:
         local_dir_raw = str((cfg.get("delivery") or {}).get("local_dir") or "").strip()
-        if not local_dir_raw or (local_dir_raw == _DEFAULT_LOCAL_DIR and args.user_dir):
+        if not local_dir_raw or (local_dir_raw == DEFAULT_LOCAL_DIR and args.user_dir):
             archive_dir = u_dir / "digests" / "x"
         else:
             archive_dir = Path(local_dir_raw).expanduser() / "x"
@@ -554,7 +554,7 @@ def _cmd_record_blogs(args: argparse.Namespace) -> int:
     archive_dir: Path | None = None
     if args.archive:
         local_dir_raw = str((cfg.get("delivery") or {}).get("local_dir") or "").strip()
-        if not local_dir_raw or (local_dir_raw == _DEFAULT_LOCAL_DIR and args.user_dir):
+        if not local_dir_raw or (local_dir_raw == DEFAULT_LOCAL_DIR and args.user_dir):
             archive_dir = u_dir / "digests" / "blog-weekly"
         else:
             archive_dir = Path(local_dir_raw).expanduser() / "blog-weekly"
@@ -645,7 +645,7 @@ def _cmd_record_gh_hn(args: argparse.Namespace) -> int:
     archive_dir: Path | None = None
     if args.archive:
         local_dir_raw = str((cfg.get("delivery") or {}).get("local_dir") or "").strip()
-        if not local_dir_raw or (local_dir_raw == _DEFAULT_LOCAL_DIR and args.user_dir):
+        if not local_dir_raw or (local_dir_raw == DEFAULT_LOCAL_DIR and args.user_dir):
             archive_dir = u_dir / "digests" / "gh-hn"
         else:
             archive_dir = Path(local_dir_raw).expanduser() / "gh-hn"
