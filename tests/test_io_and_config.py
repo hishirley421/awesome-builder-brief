@@ -660,6 +660,41 @@ class IoAndConfigTests(unittest.TestCase):
             self.assertTrue(fresh_rel_hist.exists())
             self.assertFalse(old_rel_hist.exists())
 
+    def test_prune_local_digests_includes_gh_hn_and_preserves_fresh_and_unrelated(self) -> None:
+        from builder_brief import io_utils
+
+        fixed_now = datetime(2026, 12, 22, 10, 0, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            digests_dir = Path(tmp) / "digests"
+            x_dir = digests_dir / "x"
+            bw_dir = digests_dir / "blog-weekly"
+            gh_dir = digests_dir / "gh-hn"
+            unrelated_dir = digests_dir / "custom-notes"
+            for d in (x_dir, bw_dir, gh_dir, unrelated_dir):
+                d.mkdir(parents=True, exist_ok=True)
+
+            old_x = x_dir / "2026-12-10.md"
+            old_bw = bw_dir / "2026-W49.md"
+            old_gh = gh_dir / "2026-12-10.md"
+            fresh_gh = gh_dir / "2026-12-21.md"
+            unrelated_old = unrelated_dir / "2026-01-01.md"
+            for p in (old_x, old_bw, old_gh, fresh_gh, unrelated_old):
+                p.write_text("# digest\n", encoding="utf-8")
+
+            pruned = io_utils.prune_local_digests(
+                digests_dir,
+                retention_days=7,
+                leaf_subdir=False,
+                now=fixed_now,
+            )
+
+            self.assertEqual(pruned, 3)
+            self.assertFalse(old_x.exists())
+            self.assertFalse(old_bw.exists())
+            self.assertFalse(old_gh.exists())
+            self.assertTrue(fresh_gh.exists())
+            self.assertTrue(unrelated_old.exists())
+
     def test_set_config_value_add_channel_and_mute_channel_validation(self) -> None:
         from builder_brief import config
 

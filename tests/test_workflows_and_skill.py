@@ -14,8 +14,8 @@ for _p in (str(SRC_DIR), str(SCRIPTS_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from builder_brief import cli  # noqa: E402
-from check_repo_hygiene import check_repo  # noqa: E402
+from builder_brief import cli
+from check_repo_hygiene import check_repo
 
 
 def _strip_yaml_comment(text: str) -> str:

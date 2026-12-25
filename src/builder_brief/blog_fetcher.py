@@ -1097,10 +1097,6 @@ def _blog_cache_path(cache_dir: Path, url: str) -> Path:
     return Path(cache_dir) / f"{digest}.json"
 
 
-def _extract_html_title_best_effort(url: str) -> str:
-    return _title_from_slug(url)
-
-
 def fetch_blog_article(
     url: str,
     *,
@@ -1141,7 +1137,7 @@ def fetch_blog_article(
                         c_excerpt, c_reason = detect_excerpt_only(cached_body)
                     return {
                         "url": str(cached_doc.get("url") or clean_url),
-                        "title": str(cached_doc.get("title") or "").strip() or _extract_html_title_best_effort(clean_url),
+                        "title": str(cached_doc.get("title") or "").strip() or _title_from_slug(clean_url),
                         "blog_name": str(cached_doc.get("blog_name") or parsed.hostname or "").strip(),
                         "published_at": str(cached_doc.get("published_at") or "").strip(),
                         "content": cached_body,
@@ -1187,7 +1183,7 @@ def fetch_blog_article(
         )
 
     excerpt_only, excerpt_reason = detect_excerpt_only(content)
-    title = str((matched_feed or {}).get("title") or "").strip() or _extract_html_title_best_effort(clean_url)
+    title = str((matched_feed or {}).get("title") or "").strip() or _title_from_slug(clean_url)
     blog_name = str((matched_feed or {}).get("blog_name") or parsed.hostname or "").strip()
     published_at = str((matched_feed or {}).get("published_at") or "").strip()
 

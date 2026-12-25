@@ -46,7 +46,6 @@ from builder_brief.verify_digest import verify_deep_nav_markdown
 from builder_brief.x_fetcher import record_x_digest
 from builder_brief.youtube_transcript import build_chapter_buckets, fetch_transcript
 
-_DEFAULT_LOCAL_DIR = DEFAULT_LOCAL_DIR
 _SUPPORTED_KINDS = frozenset({"x", "podcast-week", "yt", "blog", "blog-deep", "gh-hn"})
 _SUPPORTED_PROVIDERS = frozenset({"openai", "gemini", "anthropic"})
 
@@ -672,12 +671,12 @@ def _resolve_local_archive_root(
     mode = str(delivery_cfg.get("mode") or "in_chat").strip().lower()
     local_dir_raw = delivery_cfg.get("local_dir")
     local_dir_str = str(local_dir_raw).strip() if isinstance(local_dir_raw, str) else ""
-    has_custom_dir = bool(local_dir_str and local_dir_str != _DEFAULT_LOCAL_DIR)
+    has_custom_dir = bool(local_dir_str and local_dir_str != DEFAULT_LOCAL_DIR)
 
     if mode != "local_file" and not has_custom_dir:
         return None
 
-    if not local_dir_str or (local_dir_str == _DEFAULT_LOCAL_DIR and user_dir is not None):
+    if not local_dir_str or (local_dir_str == DEFAULT_LOCAL_DIR and user_dir is not None):
         base = Path(user_dir) if user_dir is not None else DEFAULT_USER_DIR
         return base / "digests"
     return Path(local_dir_str).expanduser()
@@ -768,7 +767,7 @@ def run_auto(
     repo_root: Path | None = None,
     env: dict[str, str] | None = None,
 ) -> int:
-    """Headless end-to-end runner for x, podcast-week, or yt."""
+    """Headless end-to-end runner for x, podcast-week, yt, blog, blog-deep, or gh-hn."""
     target_norm = (target or "").strip().lower()
     if target_norm not in _SUPPORTED_KINDS:
         raise ValueError(f"Unsupported auto target: {target!r} (expected one of: {', '.join(sorted(_SUPPORTED_KINDS))})")

@@ -69,8 +69,8 @@ Reply `#N` from Step 1 or paste **any** engineering blog URL to run `brief fetch
 
 `brief prepare-gh-hn` (and maintainer `brief feed-build` → `feed-gh-hn.json`) collects GitHub Trending (`daily` Mon–Sat / `weekly` Sunday under `since=auto`) and Hacker News Top 8 stories with zero API keys (`$0`):
 
-- **GitHub Trending Newcomer Split & README Enrichment**: parses GitHub Trending HTML via stdlib regex/unescape, cross-checks against the user's local 30-day `gh_hn_seen_history.json` (`apply_seen_history_to_snapshot` in `central_feed` mode or inline in `--live`), promotes unseen repos (`fresh_repos`, backfilling from weekly if needed) while compacting `recurring_repos` into `Still Trending`, and fetches cleaned raw README excerpts concurrently.
-- **Hacker News Best+Top Heat & Commenter Grounding**: queries Algolia HN search across a 36-hour window, ranks by `points + 3 * num_comments`, fetches top comment trees via Firebase HN API + SSRF-safe article excerpts via `fetch_public_article_text`, and isolates GitHub vs. HN failures so one outage never blocks the other.
+- **GitHub Trending Newcomer Split & README Enrichment**: parses GitHub Trending HTML via stdlib regex/unescape, cross-checks against the user's local 30-day `gh_hn_seen_history.json` (`apply_seen_history_to_snapshot` in `central_feed` mode or inline in `--live`), promotes unseen repos (`fresh_repos`, backfilling from Python and TypeScript trending sub-pages if needed) while compacting `recurring_repos` into `Still Trending`, and fetches cleaned raw README excerpts concurrently.
+- **Hacker News Best+Top Heat & Commenter Grounding**: queries Algolia HN search across a 36-hour window, ranks by `points + int(num_comments * 1.2)` plus Top/Best list bonuses, fetches top comment trees via Firebase HN API + SSRF-safe article excerpts via `fetch_public_article_text`, and isolates GitHub vs. HN failures so one outage never blocks the other.
 - **Read-Only Prepare & Post-Delivery Commit**: `brief prepare-gh-hn` never mutates `gh_hn_seen_history.json`; commit published URLs via `brief record-gh-hn <draft.md>` only after delivery succeeds.
 
 ---
