@@ -4,16 +4,16 @@
 
 | # | Blog | Title | Published |
 | :--- | :--- | :--- | ---: |
-| 1 | Simon Willison | [Claude 5.6 Sonnet and Opus, provided Anthropic will let them work for you](https://simonwillison.net/2026/Dec/21/claude-5-6/) | 2026-12-21 |
-| 2 | Sebastian Raschka | [Is It Still Worth Learning to Code in the Age of AI?](https://magazine.sebastianraschka.com/p/is-it-still-worth-learning-to-code-60925b42) | 2026-12-21 |
-| 3 | Boris Cherny | [We are entering the software singularity](https://borischerny.com/ai/2026/12/21/software-singularity.html) | 2026-12-21 |
-| 4 | Nathan Lambert | [Anthropic's guardrails against open science will rapidly increase AI risk](https://www.interconnects.ai/p/anthropics-guardrails-against-open) | 2026-12-19 |
-| 5 | Sebastian Raschka | [Looped Transformers, Qwen4 on the DGX Spark, and the Open-Weight Gap](https://magazine.sebastianraschka.com/p/roundup-looped-transformers-qwen4) | 2026-12-19 |
-| 6 | Hamel Husain | [Lies, Damned Lies, and AI Benchmarks](https://hamel.dev/blog/posts/benchmarks/) | 2026-12-17 |
-| 7 | LangChain Blog | [Everything You Need to Take an Agent to Production](https://www.langchain.com/blog/everything-you-need-to-take-an-agent-to-production) | 2026-12-23 |
-| 8 | LangChain Blog | [What classic machine learning finds in your eval scores](https://www.langchain.com/blog/machine-learning-eval-scores) | 2026-12-23 |
-| 9 | LangChain Blog | [How current models misbehave](https://www.langchain.com/blog/how-current-models-misbehave) | 2026-12-23 |
-| 10 | Hugging Face Blog | [The finest Qwen4 harness adapters: a single LoRA adapter for efficient agentic coding at every reasoning level](https://huggingface.co/blog/qwen4-harness-adapters) | 2026-12-18 |
+| 1 | Simon Willison | [Claude 5.6 Sonnet and Opus, provided Anthropic will let them work for you](https://simonwillison.net/2026/Dec/21/claude-5-6/) | 2026‑12‑21 |
+| 2 | Sebastian Raschka | [Is It Still Worth Learning to Code in the Age of AI?](https://magazine.sebastianraschka.com/p/is-it-still-worth-learning-to-code-60925b42) | 2026‑12‑21 |
+| 3 | Boris Cherny | [We are entering the software singularity](https://borischerny.com/ai/2026/12/21/software-singularity.html) | 2026‑12‑21 |
+| 4 | Nathan Lambert | [Anthropic's guardrails against open science will rapidly increase AI risk](https://www.interconnects.ai/p/anthropics-guardrails-against-open) | 2026‑12‑19 |
+| 5 | Sebastian Raschka | [Looped Transformers, Qwen4 on the DGX Spark, and the Open-Weight Gap](https://magazine.sebastianraschka.com/p/roundup-looped-transformers-qwen4) | 2026‑12‑19 |
+| 6 | Hamel Husain | [Lies, Damned Lies, and AI Benchmarks](https://hamel.dev/blog/posts/benchmarks/) | 2026‑12‑17 |
+| 7 | LangChain Blog | [Everything You Need to Take an Agent to Production](https://www.langchain.com/blog/everything-you-need-to-take-an-agent-to-production) | 2026‑12‑23 |
+| 8 | LangChain Blog | [What classic machine learning finds in your eval scores](https://www.langchain.com/blog/machine-learning-eval-scores) | 2026‑12‑23 |
+| 9 | LangChain Blog | [How current models misbehave](https://www.langchain.com/blog/how-current-models-misbehave) | 2026‑12‑23 |
+| 10 | Hugging Face Blog | [The finest Qwen4 harness adapters: a single LoRA adapter for efficient agentic coding at every reasoning level](https://huggingface.co/blog/qwen4-harness-adapters) | 2026‑12‑18 |
 
 ## Article Briefs
 

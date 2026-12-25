@@ -37,17 +37,13 @@ Write a high-signal, de-AI-fied builder digest covering GitHub Trending and Hack
 
 ## GitHub Trending Newcomers
 
-### 1. [owner/repo](https://github.com/owner/repo)
-
-(Category · Language · ★ Total · +Delta)
+### 1. [owner/repo](https://github.com/owner/repo) (Category · Language · ★ Total · +Delta)
 
 [Paragraph 1: State the exact engineering problem the repository targets and how its core architecture or mechanism works, grounded strictly in `[Description]` and `[README Excerpt]`.]
 
 [Paragraph 2 (optional): Give concrete practical build fit — when a practicing builder should adopt or benchmark it, or give direct skip/overkill advice when existing tools cover the job better.]
 
-### 2. [owner/repo](https://github.com/owner/repo)
-
-(Category · Language · ★ Total · +Delta)
+### 2. [owner/repo](https://github.com/owner/repo) (Category · Language · ★ Total · +Delta)
 
 [1–2 dense prose paragraphs; no rigid bullet templates.]
 
@@ -74,6 +70,7 @@ Mode: `<Daily|Weekly>` · GitHub new: `<N>` · Still trending: `<N>` · HN stori
 
 ### Strict Item Rules
 
+- **Inline newcomer metadata**: keep `(Category · Language · ★ Total · +Delta)` inline on the `### N. [owner/repo](URL)` heading line separated by one space, never on a separate paragraph line below the heading.
 - **Verbatim URLs**: copy every `[Repo URL]`, `[Story URL]`, and `[HN Discussion URL]` verbatim; never invent, shorten, or alter links.
 - **No rigid bullet templates inside newcomers or HN items**: never use boilerplate sub-headings or templated bullet lists (`Problem:`, `Architecture:`, `Pros/Cons:`, `Verdict:`) inside `### N.` entries. Write 1–2 crisp, natural prose paragraphs.
 - **Self-contained HN headlines**: every HN `### N.` heading must name the subject and concrete technical claim or finding. Ban vague clickbait and rhetorical questions.

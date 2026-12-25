@@ -167,10 +167,11 @@ def _inline_to_html(text: str) -> str:
 
 
 def _format_table_row(cells: list[str]) -> str:
-    rendered = [_inline_to_html(c) for c in cells if c]
+    normalized = [c.replace("\u00a0", " ").replace("\u2011", "-").strip() for c in cells]
+    rendered = [_inline_to_html(c) for c in normalized if c]
     if not rendered:
         return ""
-    if len(rendered) >= 3 and re.fullmatch(r"\d+", cells[0].strip()):
+    if len(rendered) >= 3 and re.fullmatch(r"\d+", normalized[0]):
         idx_num, rest = rendered[0], rendered[1:]
         if len(rest) == 3:
             return f"<b>{idx_num}.</b> {rest[0]} — {rest[1]} ({rest[2]})"
@@ -516,7 +517,11 @@ def normalize_feishu_markdown(md_text: str) -> str:
                 row_s = raw_lines[i].strip()
                 if not (row_s.startswith("|") and row_s.endswith("|")):
                     break
-                cells = [c.strip() for c in row_s.strip("|").split("|") if c.strip()]
+                cells = [
+                    c.replace("\u00a0", " ").replace("\u2011", "-").strip()
+                    for c in row_s.strip("|").split("|")
+                ]
+                cells = [c for c in cells if c]
                 if len(cells) >= 3 and re.fullmatch(r"\d+", cells[0]):
                     if len(cells) == 4:
                         out.append(f"{cells[0]}. **{cells[1]}** · {cells[2]} (`{cells[3]}`)")

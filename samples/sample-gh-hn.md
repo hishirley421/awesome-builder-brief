@@ -9,65 +9,49 @@
 
 ## GitHub Trending Newcomers
 
-### 1. [mlflow/mlflow](https://github.com/mlflow/mlflow)
-
-(AI Engineering Platform · Python · ★ 29,454 · +14 today)
+### 1. [mlflow/mlflow](https://github.com/mlflow/mlflow) (AI Engineering Platform · Python · ★ 29,454 · +14 today)
 
 MLflow has expanded from classical ML experiment tracking into a self-hostable AI engineering platform covering agent and LLM tracing, evaluation, prompt management, prompt optimization, and an AI Gateway for model access and spend limits. The stack runs on Docker, Kubernetes, or standard cloud deployments and reports over 60 million monthly downloads.
 
 For teams that need open-source observability and a unified gateway without vendor lock-in, MLflow is a practical default to self-host. Solo builders running a single script or lightweight agent loop should skip standing up the full server stack until prompt versioning and multi-run eval tracking become real bottlenecks.
 
-### 2. [pydantic/pydantic](https://github.com/pydantic/pydantic)
-
-(Data Validation · Python · ★ 30,140 · +34 today)
+### 2. [pydantic/pydantic](https://github.com/pydantic/pydantic) (Data Validation · Python · ★ 30,140 · +34 today)
 
 Pydantic enforces runtime data validation and schema serialization directly from Python type hints, with V2 built as a ground-up rewrite that still ships `pydantic.v1` compatibility for incremental migrations. Its ecosystem also pairs with Logfire for tracing agent execution and evaluating model outputs.
 
 For Python agent builders handling structured LLM outputs and tool arguments, Pydantic V2 remains table stakes; stick to standard models and avoid pulling in the broader observability suite unless you actually want hosted trace ingestion.
 
-### 3. [apache/kafka](https://github.com/apache/kafka)
-
-(Event Streaming · Java · ★ 34,448 · +17 today)
+### 3. [apache/kafka](https://github.com/apache/kafka) (Event Streaming · Java · ★ 34,448 · +17 today)
 
 Apache Kafka is a distributed event streaming platform built for high-throughput data pipelines, streaming analytics, and mission-critical event integration, built and tested against Java 17 and 25 with Java 11 client/streams compatibility and Scala 2.13 support.
 
 Unless you operate multi-service ingestion pipelines requiring durable partitioned replay at scale, Kafka is clear overkill for solo builders and small AI apps—use SQLite, Redis Streams, or Postgres queues first.
 
-### 4. [solidjs/solid](https://github.com/solidjs/solid)
-
-(UI Framework · TypeScript · ★ 37,183 · +1 today)
+### 4. [solidjs/solid](https://github.com/solidjs/solid) (UI Framework · TypeScript · ★ 37,183 · +1 today)
 
 Solid compiles declarative JSX templates straight into real DOM operations at build time without a Virtual DOM. Each component function runs once on mount, while fine-grained signals (`createSignal`) track per-expression updates so only the exact DOM binding depending on changed state re-runs.
 
 Solid fits latency-sensitive dashboards, streaming token interfaces, and interactive data tools where React re-render overhead gets noisy, though teams reliant on large third-party React component libraries should weigh the smaller ecosystem before switching.
 
-### 5. [sveltejs/svelte](https://github.com/sveltejs/svelte)
-
-(UI Compiler · JavaScript · ★ 90,230 · +24 today)
+### 5. [sveltejs/svelte](https://github.com/sveltejs/svelte) (UI Compiler · JavaScript · ★ 90,230 · +24 today)
 
 Svelte takes a compiler-first approach to web UI, transforming declarative component files into minimal imperative JavaScript that updates the DOM directly without shipping a heavy runtime reconciler.
 
 It remains one of the lowest-friction choices for solo builders shipping lean web frontends or local developer tools, though like Solid it trades off React's deeper off-the-shelf enterprise UI ecosystem.
 
-### 6. [golang/go](https://github.com/golang/go)
-
-(Systems Language · Go · ★ 138,395 · +45 today)
+### 6. [golang/go](https://github.com/golang/go) (Systems Language · Go · ★ 138,395 · +45 today)
 
 The canonical GitHub mirror of the Go programming language, maintained alongside `go.googlesource.com/go` under a BSD-style license for building static-binary concurrent services and CLI tooling.
 
 Go remains a pragmatic workhorse for agent sandboxes, proxies, and cross-platform developer CLIs where single-binary distribution and low memory overhead matter more than Python's ML library ecosystem.
 
-### 7. [dmlc/xgboost](https://github.com/dmlc/xgboost)
-
-(Gradient Boosting · C++ · ★ 29,161 · +5 today)
+### 7. [dmlc/xgboost](https://github.com/dmlc/xgboost) (Gradient Boosting · C++ · ★ 29,161 · +5 today)
 
 XGBoost provides parallel, portable gradient-boosted decision trees across Python, R, Java, Scala, and C, scaling from single workstations to distributed Spark, Dask, Flink, Hadoop, and Kubernetes clusters across billions of rows.
 
 For tabular prediction, ranking, and lightweight surrogate models over structured agent traces, XGBoost still beats LLMs on latency, cost, and interpretability; skip it only if your problem is purely unstructured text or multimodal generation.
 
-### 8. [vllm-project/vllm](https://github.com/vllm-project/vllm)
-
-(LLM Serving Engine · Python · ★ 99,416 · +55 today)
+### 8. [vllm-project/vllm](https://github.com/vllm-project/vllm) (LLM Serving Engine · Python · ★ 99,416 · +55 today)
 
 Originated at UC Berkeley's Sky Computing Lab and maintained by over 2,000 contributors, vLLM is the high-throughput open-source LLM inference engine built around PagedAttention KV-cache management, continuous batching, chunked prefill, prefix caching, and piecewise/full CUDA and HIP graph capture. It supports quantization formats spanning FP8, MXFP8/MXFP4, NVFP4, INT8/INT4, GPTQ/AWQ, and GGUF.
 

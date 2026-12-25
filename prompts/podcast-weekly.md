@@ -43,6 +43,7 @@ Write a scannable, strictly transcript-grounded weekly or biweekly podcast short
 
 ### Strict Rules
 
+- **Non-breaking overview metadata cells**: in `## Weekly Overview` table cells, use Unicode non-breaking space (`U+00A0`) inside multi-word `Channel` names and `1h 10m` `Duration` values (with zero raw HTML tags or HTML entities) so narrow columns do not wrap mid-name or mid-duration.
 - **Summary budget**: `<= 5` sentences per episode card.
 - **Adaptive bullet density**:
   - Episodes under 60 minutes (`duration_seconds < 3600`): **3–5 sharp bullets**.

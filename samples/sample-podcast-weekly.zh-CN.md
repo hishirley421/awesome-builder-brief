@@ -4,13 +4,13 @@
 
 | # | 频道 | 标题 | 时长 |
 | :--- | :--- | :--- | ---: |
-| 1 | Dwarkesh Patel | [Are the big labs about to eat robotics? – Sergey Levine](https://youtu.be/ZEheHVY89Iw) | 1h 10m |
-| 2 | No Priors | [A Conversation with Jensen Huang: Rebuilding Trust Through Action](https://youtu.be/RW2ExRs1U3o) | 39m |
+| 1 | Dwarkesh Patel | [Are the big labs about to eat robotics? – Sergey Levine](https://youtu.be/ZEheHVY89Iw) | 1h 10m |
+| 2 | No Priors | [A Conversation with Jensen Huang: Rebuilding Trust Through Action](https://youtu.be/RW2ExRs1U3o) | 39m |
 | 3 | a16z | [Gemini's Post-Training VP and API Lead on How Google Accelerated Its AI Breakthroughs](https://youtu.be/6XL5RtYNyTc) | 52m |
-| 4 | Ryan Peterman | [Internet Co-Creator: What He'd Change, Agent Swarms, Interplanetary Networks \| Vint Cerf](https://youtu.be/F3NZJxrE3Fo) | 48m |
-| 5 | Latent Space | [How Y Combinator Reinvented Itself for AI — Jared Friedman \| Forward Deployed](https://youtu.be/Jb9useQG_TE) | 1h 08m |
-| 6 | Lex Fridman | [Anthropic, Claude, Claude Code, AI Agents & the Future of Programming \| Lex Fridman Podcast #507](https://youtu.be/Ghu6Od2nCuA) | 2h 33m |
-| 7 | Cognitive Revolution | [From Cage to Kradle: Multi-Agent Real-Time Evals & Raising Independent AIs w/ Kemal El Moujahid](https://youtu.be/mAmsZtWst5w) | 1h 58m |
+| 4 | Ryan Peterman | [Internet Co-Creator: What He'd Change, Agent Swarms, Interplanetary Networks \| Vint Cerf](https://youtu.be/F3NZJxrE3Fo) | 48m |
+| 5 | Latent Space | [How Y Combinator Reinvented Itself for AI — Jared Friedman \| Forward Deployed](https://youtu.be/Jb9useQG_TE) | 1h 08m |
+| 6 | Lex Fridman | [Anthropic, Claude, Claude Code, AI Agents & the Future of Programming \| Lex Fridman Podcast #507](https://youtu.be/Ghu6Od2nCuA) | 2h 33m |
+| 7 | Cognitive Revolution | [From Cage to Kradle: Multi-Agent Real-Time Evals & Raising Independent AIs w/ Kemal El Moujahid](https://youtu.be/mAmsZtWst5w) | 1h 58m |
 
 ## 单集导读
 

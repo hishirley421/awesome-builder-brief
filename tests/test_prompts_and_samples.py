@@ -30,6 +30,7 @@ from builder_brief.verify_digest import verify_deep_nav_markdown
 from check_repo_hygiene import check_repo
 
 _FORBIDDEN_HTML_TAGS = ("<b>", "</b>", "<a href=", "<br>", "<br/>", "<i>", "<code>")
+_FORBIDDEN_HTML_ENTITIES = ("&nbsp;", "&#8209;", "&#8288;")
 _COMPANION_REPO_URL = "https://github.com/hishirley421/youtube-transcript-scraper-and-summary"
 _SOCRATIC_TUTOR_URL = "https://github.com/janestreet/agent_skills/tree/main/socratic-tutor"
 
@@ -64,6 +65,12 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
                     lowered,
                     f"Prompt {name!r} must use pure standard Markdown without HTML tag {tag!r}",
                 )
+            for entity in _FORBIDDEN_HTML_ENTITIES:
+                self.assertNotIn(
+                    entity,
+                    lowered,
+                    f"Prompt {name!r} must not contain HTML entity {entity!r}",
+                )
 
         x_prompt = prompts["x-digest"]
         self.assertIn("30-Second Scan", x_prompt)
@@ -77,6 +84,7 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
         self.assertIn("6–8+", weekly_prompt)
         self.assertIn("view", weekly_prompt.lower())
         self.assertIn("like", weekly_prompt.lower())
+        self.assertIn("U+00A0", weekly_prompt)
         self.assertNotIn("Reply with any number", weekly_prompt)
 
         deep_prompt = prompts["podcast-deep-nav"]
@@ -92,6 +100,8 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
         self.assertIn("2,500", blog_weekly_prompt)
         self.assertIn("3,500", blog_weekly_prompt)
         self.assertIn("Filtered lab PR/updates", blog_weekly_prompt)
+        self.assertIn("U+00A0", blog_weekly_prompt)
+        self.assertIn("U+2011", blog_weekly_prompt)
         self.assertNotIn("Reply with any number", blog_weekly_prompt)
 
         blog_deep_prompt = prompts["blog-deep-dive"]
@@ -105,6 +115,18 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
         self.assertIn("Hacker News Top 8", gh_hn_prompt)
         self.assertIn("Sources", gh_hn_prompt)
         self.assertIn("fabricat", gh_hn_prompt.lower())
+        self.assertIn(
+            "### 1. [owner/repo](https://github.com/owner/repo) (Category · Language · ★ Total · +Delta)",
+            gh_hn_prompt,
+        )
+        self.assertIn(
+            "### 2. [owner/repo](https://github.com/owner/repo) (Category · Language · ★ Total · +Delta)",
+            gh_hn_prompt,
+        )
+        self.assertNotRegex(
+            gh_hn_prompt,
+            r"^\(Category · Language · ★ Total · \+Delta\)$",
+        )
 
         translate_prompt = prompts["translate"]
         for mode_tok in ("en", "zh", "bilingual"):
@@ -143,6 +165,8 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             lowered = sample_text.lower()
             for tag in _FORBIDDEN_HTML_TAGS:
                 self.assertNotIn(tag, lowered, f"{label} must not contain raw HTML {tag!r}")
+            for entity in _FORBIDDEN_HTML_ENTITIES:
+                self.assertNotIn(entity, lowered, f"{label} must not contain HTML entity {entity!r}")
 
         # Verify GH-HN samples stay clean without raw HN points/comment counts or chat CTAs
         for label, gh_text in (("sample-gh-hn.md", gh_hn_sample), ("sample-gh-hn.zh-CN.md", gh_hn_sample_zh)):
@@ -447,6 +471,111 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
         pod_fs = fs_ns["normalize_feishu_markdown"](pod_zh)
         self.assertNotIn("| :--- |", pod_fs)
         self.assertIn("1. **Dwarkesh Patel** ·", pod_fs)
+
+        # Regression: non-breaking chars in Blog/Podcast tables normalize to clean ASCII spaces/hyphens,
+        # and GH-HN inline metadata headings render cleanly with zero HTML entity leaks.
+        for sample_name in (
+            "sample-blog-weekly.md",
+            "sample-blog-weekly.zh-CN.md",
+            "sample-podcast-weekly.md",
+            "sample-podcast-weekly.zh-CN.md",
+            "sample-gh-hn.md",
+        ):
+            sample_md = (REPO_ROOT / "samples" / sample_name).read_text(encoding="utf-8")
+            tg_rendered = "\n\n".join(tg_ns["chunk_html_units"](tg_ns["md_to_telegram_units"](sample_md)))
+            fs_rendered = fs_ns["normalize_feishu_markdown"](sample_md)
+            for conv_name, rendered in (("telegram", tg_rendered), ("feishu", fs_rendered)):
+                self.assertNotIn("\u00a0", rendered, f"{conv_name} leaked NBSP for {sample_name}")
+                self.assertNotIn("\u2011", rendered, f"{conv_name} leaked NBHY for {sample_name}")
+                for entity in _FORBIDDEN_HTML_ENTITIES:
+                    self.assertNotIn(entity, rendered.lower(), f"{conv_name} leaked {entity} for {sample_name}")
+                self.assertNotIn("| :--- |", rendered, f"{conv_name} left raw table for {sample_name}")
+
+            if "blog-weekly" in sample_name:
+                self.assertIn("<b>1.</b> Simon Willison —", tg_rendered, sample_name)
+                self.assertIn("(2026-12-21)", tg_rendered, sample_name)
+                self.assertIn("1. **Simon Willison** ·", fs_rendered, sample_name)
+                self.assertIn("(`2026-12-21`)", fs_rendered, sample_name)
+            elif "podcast-weekly" in sample_name:
+                self.assertIn("<b>1.</b> Dwarkesh Patel —", tg_rendered, sample_name)
+                self.assertIn("(1h 10m)", tg_rendered, sample_name)
+                self.assertIn("1. **Dwarkesh Patel** ·", fs_rendered, sample_name)
+                self.assertIn("(`1h 10m`)", fs_rendered, sample_name)
+            elif sample_name == "sample-gh-hn.md":
+                self.assertIn(
+                    '<b>1. <a href="https://github.com/mlflow/mlflow">mlflow/mlflow</a>'
+                    " (AI Engineering Platform · Python · ★ 29,454 · +14 today)</b>",
+                    tg_rendered,
+                )
+                self.assertIn(
+                    "### 1. [mlflow/mlflow](https://github.com/mlflow/mlflow)"
+                    " (AI Engineering Platform · Python · ★ 29,454 · +14 today)",
+                    fs_rendered,
+                )
+
+    def test_sample_tables_use_non_breaking_chars_and_gh_hn_metadata_is_inline(self) -> None:
+        for fname in ("sample-blog-weekly.md", "sample-blog-weekly.zh-CN.md"):
+            text = (REPO_ROOT / "samples" / fname).read_text(encoding="utf-8")
+            for entity in _FORBIDDEN_HTML_ENTITIES:
+                self.assertNotIn(entity, text.lower(), f"{fname} must not contain {entity!r}")
+            rows = [ln for ln in text.splitlines() if re.match(r"^\|\s*\d+\s*\|", ln)]
+            self.assertEqual(len(rows), 10, fname)
+            for row in rows:
+                cells = [c.strip() for c in re.split(r"(?<!\\)\|", row)[1:-1]]
+                self.assertEqual(len(cells), 4, f"{fname} row: {row!r}")
+                blog_cell, date_cell = cells[1], cells[3]
+                self.assertNotIn(" ", blog_cell, f"{fname} Blog cell has ASCII space: {blog_cell!r}")
+                self.assertIn("\u00a0", blog_cell, f"{fname} multi-word Blog cell missing U+00A0: {blog_cell!r}")
+                self.assertNotIn("-", date_cell, f"{fname} Published cell has ASCII hyphen: {date_cell!r}")
+                self.assertRegex(date_cell, r"^\d{4}\u2011\d{2}\u2011\d{2}$", f"{fname} date: {date_cell!r}")
+
+        for fname in ("sample-podcast-weekly.md", "sample-podcast-weekly.zh-CN.md"):
+            text = (REPO_ROOT / "samples" / fname).read_text(encoding="utf-8")
+            for entity in _FORBIDDEN_HTML_ENTITIES:
+                self.assertNotIn(entity, text.lower(), f"{fname} must not contain {entity!r}")
+            rows = [ln for ln in text.splitlines() if re.match(r"^\|\s*\d+\s*\|", ln)]
+            self.assertEqual(len(rows), 7, fname)
+            for row in rows:
+                cells = [c.strip() for c in re.split(r"(?<!\\)\|", row)[1:-1]]
+                self.assertEqual(len(cells), 4, f"{fname} row: {row!r}")
+                channel_cell, duration_cell = cells[1], cells[3]
+                self.assertNotIn(" ", channel_cell, f"{fname} Channel cell has ASCII space: {channel_cell!r}")
+                if channel_cell != "a16z":
+                    self.assertIn(
+                        "\u00a0",
+                        channel_cell,
+                        f"{fname} multi-word Channel cell missing U+00A0: {channel_cell!r}",
+                    )
+                self.assertNotIn(" ", duration_cell, f"{fname} Duration cell has ASCII space: {duration_cell!r}")
+                self.assertRegex(duration_cell, r"^(?:\d+h\u00a0\d{2}m|\d+m)$", f"{fname} duration: {duration_cell!r}")
+
+        for fname, sec_header, next_header in (
+            ("sample-gh-hn.md", "## GitHub Trending Newcomers", "## Hacker News Top 8"),
+            ("sample-gh-hn.zh-CN.md", "## GitHub 今日飙升新星", "## Hacker News 热榜 Top 8"),
+        ):
+            text = (REPO_ROOT / "samples" / fname).read_text(encoding="utf-8")
+            section = text.split(sec_header, 1)[1].split(next_header, 1)[0]
+            lines = section.splitlines()
+            headings = [ln for ln in lines if ln.startswith("### ")]
+            self.assertEqual(len(headings), 8, fname)
+            for heading in headings:
+                self.assertRegex(
+                    heading,
+                    r"^### \d+\. \[[^\]]+\]\(https://github\.com/[^)]+\) \([^()]+\s·\s★\s[\d,]+\s·\s[^()]+\)$",
+                    f"{fname} heading missing inline metadata: {heading!r}",
+                )
+            for idx, ln in enumerate(lines):
+                if ln.startswith("### "):
+                    next_nonempty = next((cand for cand in lines[idx + 1 :] if cand.strip()), "")
+                    self.assertFalse(
+                        next_nonempty.startswith("("),
+                        f"{fname} still has standalone metadata line below heading: {next_nonempty!r}",
+                    )
+                    self.assertEqual(
+                        lines[idx + 1],
+                        "",
+                        f"{fname} must keep one blank line after heading {ln!r}",
+                    )
 
 
 if __name__ == "__main__":

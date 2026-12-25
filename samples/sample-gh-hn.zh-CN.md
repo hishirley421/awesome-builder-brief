@@ -9,65 +9,49 @@
 
 ## GitHub 今日飙升新星
 
-### 1. [mlflow/mlflow](https://github.com/mlflow/mlflow)
-
-(AI 工程平台 · Python · ★ 29,454 · 今日 +14)
+### 1. [mlflow/mlflow](https://github.com/mlflow/mlflow) (AI 工程平台 · Python · ★ 29,454 · 今日 +14)
 
 MLflow 已从传统机器学习实验追踪扩展为可完整自托管的 AI 工程平台，覆盖 Agent 与 LLM 调用链追踪、自动化评测、提示词管理与优化，以及用于成本与权限控制的 AI Gateway，月下载量超过 6,000 万次，支持 Docker 与 Kubernetes 部署。
 
 对于需要开源可观测性与统一模型网关、又不愿被 SaaS 锁定的研发团队，MLflow 是稳妥的自托管选项；如果只是个人跑轻量脚本或单 Agent 原型，没必要过早搭整套平台，等提示词版本与回归评测真正成为痛点再接入。
 
-### 2. [pydantic/pydantic](https://github.com/pydantic/pydantic)
-
-(数据校验 · Python · ★ 30,140 · 今日 +34)
+### 2. [pydantic/pydantic](https://github.com/pydantic/pydantic) (数据校验 · Python · ★ 30,140 · 今日 +34)
 
 Pydantic 基于 Python 类型标注提供运行时数据校验与序列化，V2 版本经过底层重写大幅提升性能，同时内置 `from pydantic import v1` 便于存量项目渐进迁移；官方生态还配套提供面向 AI 与 Agent 的 Logfire 可观测平台。
 
 对开发结构化 LLM 输出与工具参数校验的 Python 开发者而言，Pydantic V2 仍是标配依赖；单兵开发只需用好核心校验模型即可，无需为了基础解析强行引入托管监控套件。
 
-### 3. [apache/kafka](https://github.com/apache/kafka)
-
-(分布式事件流 · Java · ★ 34,448 · 今日 +17)
+### 3. [apache/kafka](https://github.com/apache/kafka) (分布式事件流 · Java · ★ 34,448 · 今日 +17)
 
 Apache Kafka 是面向高吞吐数据管道、流式分析与关键任务事件集成的分布式流平台，当前基于 Java 17 与 25 构建测试，客户端与 Streams 模块向下兼容 Java 11，并支持 Scala 2.13。
 
 除非业务已进入多服务高并发、需要持久化分区回放的阶段，否则个人开发者和中小 AI 应用直接上 Kafka 属于明显过度设计，优先用 SQLite、Redis Streams 或 Postgres 队列更省运维成本。
 
-### 4. [solidjs/solid](https://github.com/solidjs/solid)
-
-(前端 UI 框架 · TypeScript · ★ 37,183 · 今日 +1)
+### 4. [solidjs/solid](https://github.com/solidjs/solid) (前端 UI 框架 · TypeScript · ★ 37,183 · 今日 +1)
 
 Solid 不使用 Virtual DOM，而是在构建阶段将声明式 JSX 模板直接编译为真实 DOM 操作。组件函数仅在挂载时执行一次，配合 `createSignal` 细粒度响应式依赖追踪，状态变化时只更新对应的 DOM 表达式。
 
 适合流式 token 渲染、实时监控面板等对 React 重渲染开销敏感的前端工具，但重度依赖成熟 React 组件库的团队切换前需权衡生态体量。
 
-### 5. [sveltejs/svelte](https://github.com/sveltejs/svelte)
-
-(前端编译器 · JavaScript · ★ 90,230 · 今日 +24)
+### 5. [sveltejs/svelte](https://github.com/sveltejs/svelte) (前端编译器 · JavaScript · ★ 90,230 · 今日 +24)
 
 Svelte 以编译器为核心将声明式组件转换为直接操作 DOM 的精简 JavaScript，省去运行时比对开销，以 MIT 协议开源维护。
 
 对独立开发者交付轻量 Web 应用或本地开发工具界面来说上手摩擦很低，取舍同样在于第三方现成企业级组件不如 React 丰富。
 
-### 6. [golang/go](https://github.com/golang/go)
-
-(系统编程语言 · Go · ★ 138,395 · 今日 +45)
+### 6. [golang/go](https://github.com/golang/go) (系统编程语言 · Go · ★ 138,395 · 今日 +45)
 
 Go 语言官方 GitHub 镜像仓，主仓位于 `go.googlesource.com/go`，采用 BSD 协议开源，主打高并发服务、简洁静态单二进制分发与稳定工具链。
 
 在构建 Agent 沙盒守护进程、本地代理和跨平台 CLI 时，Go 的低内存占用与零运行时依赖优势明显，适合与 Python 模型侧分工配合。
 
-### 7. [dmlc/xgboost](https://github.com/dmlc/xgboost)
-
-(梯度提升树 · C++ · ★ 29,161 · 今日 +5)
+### 7. [dmlc/xgboost](https://github.com/dmlc/xgboost) (梯度提升树 · C++ · ★ 29,161 · 今日 +5)
 
 XGBoost 是高性能分布式梯度提升决策树库，提供 Python、R、Java、Scala 和 C 接口，同一套代码可从单机平滑扩展至 Kubernetes、Spark、Dask、Flink 与 Hadoop，支撑十亿级样本训练。
 
 在表格预测、排序和基于结构化 Agent Trace 训练轻量代理模型等任务上，XGBoost 在延迟、成本和可解释性上仍远胜大模型；纯非结构化文本或跨模态生成任务则可直接跳过。
 
-### 8. [vllm-project/vllm](https://github.com/vllm-project/vllm)
-
-(大模型推理引擎 · Python · ★ 99,416 · 今日 +55)
+### 8. [vllm-project/vllm](https://github.com/vllm-project/vllm) (大模型推理引擎 · Python · ★ 99,416 · 今日 +55)
 
 源自 UC Berkeley Sky Computing Lab、现由 2,000 余名贡献者维护的高吞吐 LLM 推理服务引擎，核心集成 PagedAttention 显存管理、连续批处理、分块预填充、前缀缓存与分段/全量 CUDA/HIP Graph，并覆盖 FP8、MXFP8/MXFP4、NVFP4、INT8/INT4、GPTQ/AWQ 与 GGUF 量化格式。
 
