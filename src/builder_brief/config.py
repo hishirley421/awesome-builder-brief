@@ -26,7 +26,6 @@ _LIST_ID_URL_RE = re.compile(r"/lists/(\d+)")
 
 _ENUM_SPECS: dict[str, tuple[str, ...]] = {
     "platform": ("openclaw", "claude-code", "antigravity", "cursor", "codex", "other"),
-    "language": ("en", "zh", "bilingual"),
     "x.mode": ("central_feed", "byok"),
     "x.frequency": ("daily", "weekly", "on_demand", "off"),
     "podcast.mode": ("central_feed", "byok"),
@@ -84,6 +83,7 @@ SETTABLE_CONFIG_KEYS = tuple(
         | _NULLABLE_STR_KEYS
         | _NONEMPTY_STR_KEYS
         | _FREE_STR_KEYS
+        | {"language"}
     )
 )
 
@@ -340,6 +340,22 @@ def _parse_bool_str(raw: str, key: str) -> bool:
 def _coerce_config_value(key: str, raw_value: str) -> Any:
     raw = str(raw_value)
     stripped = raw.strip()
+    if key == "language":
+        if any(ord(c) < 32 or ord(c) == 127 for c in raw):
+            raise ValueError(f"Invalid control characters in {key}: {raw!r}")
+        if not stripped:
+            raise ValueError(f"Value for {key} must not be empty")
+        if len(stripped) > 64:
+            raise ValueError(f"Value for {key} must be <= 64 characters (got {len(stripped)})")
+        low = stripped.lower()
+        if low in ("en", "zh", "bilingual"):
+            return low
+        if low.startswith("bilingual:"):
+            pair_lang = stripped[len("bilingual:") :].strip()
+            if not pair_lang:
+                raise ValueError(f"Invalid value for {key}: {raw!r} (expected bilingual:<lang>)")
+            return f"bilingual:{pair_lang}"
+        return stripped
     if key in _ENUM_SPECS:
         allowed = _ENUM_SPECS[key]
         low = stripped.lower()

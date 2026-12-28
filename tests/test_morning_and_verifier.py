@@ -701,6 +701,47 @@ class MorningAndVerifierTests(unittest.TestCase):
             self.assertTrue((u_dir / "state" / "morning_state.json").is_file())
             self.assertTrue((u_dir / "state" / "x_sent_urls.json").is_file())
 
+    def test_morning_brief_samples_use_split_shortlists_and_pass_verifier(self) -> None:
+        from builder_brief.verify_digest import verify_digest_markdown
+
+        en_sample = (REPO_ROOT / "samples" / "sample-morning-brief.md").read_text(encoding="utf-8")
+        zh_sample = (REPO_ROOT / "samples" / "sample-morning-brief.zh-CN.md").read_text(encoding="utf-8")
+
+        for heading in (
+            "## Weekly Podcast Shortlist",
+            "## Podcast Highlights",
+            "## Weekly Blog Shortlist",
+            "## Blog Summaries",
+        ):
+            self.assertIn(heading, en_sample)
+        self.assertNotIn("## Weekly Radar", en_sample)
+        self.assertNotIn("**Metadata Summary:**", en_sample)
+        self.assertIn("**Summary:**", en_sample)
+        for n in range(1, 5):
+            self.assertIn(f"### {n}. ", en_sample)
+        for n in range(5, 12):
+            self.assertIn(f"### {n}. ", en_sample)
+
+        for heading in (
+            "## 本周播客清单",
+            "## 播客导读",
+            "## 本周博客清单",
+            "## 博客摘要",
+        ):
+            self.assertIn(heading, zh_sample)
+        self.assertNotIn("## 本周雷达", zh_sample)
+        self.assertNotIn("（元数据摘要）", zh_sample)
+        self.assertNotIn("**元数据摘要：**", zh_sample)
+        self.assertIn("**导读：**", zh_sample)
+        for n in range(1, 5):
+            self.assertIn(f"### {n}. ", zh_sample)
+        for n in range(5, 12):
+            self.assertIn(f"### {n}. ", zh_sample)
+
+        for label, text in (("sample-morning-brief.md", en_sample), ("sample-morning-brief.zh-CN.md", zh_sample)):
+            ok, errs = verify_digest_markdown("morning", text, {"context_text": text}, check_urls=False)
+            self.assertTrue(ok, f"{label} failed verification: {errs}")
+
 
 if __name__ == "__main__":
     unittest.main()

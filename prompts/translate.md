@@ -1,6 +1,6 @@
-# Localization, Voice & Anti-AI Rules (`en` / `zh` / `bilingual`)
+# Localization, Voice & Anti-AI Rules (Any Language + `bilingual:<lang>`)
 
-Apply these rules across every digest mode (`en`, `zh`, or `bilingual`) while keeping **pure standard Markdown only** (zero raw HTML formatting tags).
+Apply these rules across every digest language (`en`, `zh`, `bilingual`, any target `<lang>`, or `bilingual:<lang>`) while keeping **pure standard Markdown only** (zero raw HTML formatting tags).
 
 ## 1. Editorial Posture: Invisible Technical Editor
 
@@ -32,12 +32,18 @@ Write as an **invisible technical editor** condensing primary engineering materi
   - Output idiomatic, concrete Chinese technical prose written natively for practicing engineers — never stiff word-for-word translationese or bloated `被` passives.
   - Keep English proper nouns, person names, X `@handles`, company/lab names, model/framework/repo names, CLI commands, and code identifiers untranslated in original ASCII/casing (e.g., `Claude Code`, `KV cache`, `vLLM`, `FlashAttention-3`, `@karpathy`).
   - Use explicit calendar dates (e.g., `12 月 16 日`) rather than vague relative phrasing where exact dates are known.
-- **`bilingual` (Paragraph-Interleaved English + Chinese):**
-  - **Strictly paragraph-interleaved**: never output a complete English document followed by a complete Chinese document.
+- **`<lang>` (Any Other Monolingual Language — e.g., `zh-TW`, `ja`, `fr`, `fa`, `ko`, `de`, `es`):**
+  - Write crisp, concrete, idiomatic technical prose directly in `<lang>` for practicing engineers — never stiff word-for-word translationese, narrator commentary, or bloated passive constructions.
+  - Keep domain terminology, proper nouns, X `@handles`, company/lab names, model/framework/repo names, CLI commands, and code identifiers untranslated in original ASCII/casing (e.g., `Claude Code`, `KV cache`, `vLLM`, `FlashAttention-3`, `@karpathy`).
+  - Use explicit calendar dates in `<lang>` conventions where exact dates are known, and enforce the same Invisible Technical Editor posture (zero meta-signposting, zero unsolicited textbook definitions, zero fabricated endings or chat CTAs).
+- **`bilingual` / `bilingual:<lang>` (Paragraph-Interleaved English + Target Language):**
+  - Bare **`bilingual`** remains a backward-compatible alias for **`bilingual:zh`** (English + Simplified Chinese).
+  - **`bilingual:<lang>`** (e.g., `bilingual:fr`, `bilingual:ja`, `bilingual:fa`, `bilingual:zh-TW`) pairs English with `<lang>` using the exact same paragraph-interleaved layout.
+  - **Strictly paragraph-interleaved**: never output a complete English document followed by a complete `<lang>` document.
   - Render `# Title` and `## Section` headings cleanly (e.g., `# X Deep Debates · 2026-12-16` or `# X Deep Debates / X 深度讨论 · 2026-12-16`).
-  - For X and Blog topic items (`### N. [Title](URL)`), keep **one clickable topic heading** containing the bilingual title (`### 1. [English Headline / 中文标题](URL)`) so URLs are not duplicated and post-draft deduplication extracts a single clean headline.
-  - Under each heading or inside every bulleted section, emit the **English paragraph (or bullet) first, immediately followed by its idiomatic Chinese counterpart** before moving to the next paragraph or item.
-  - In podcast and blog overview tables (`## Weekly Overview`), keep column names concise (`Channel | Title | Duration` / `Blog | Title | Published`) and retain original episode/post titles without breaking Markdown table pipes.
+  - For X and Blog topic items (`### N. [Title](URL)`), keep **one clickable topic heading** containing the bilingual title (`### 1. [English Headline / Target-Language Title](URL)`) so URLs are not duplicated and post-draft deduplication extracts a single clean headline.
+  - Under each heading or inside every bulleted section, emit the **English paragraph (or bullet) first, immediately followed by its idiomatic `<lang>` (or Simplified Chinese for bare `bilingual`) counterpart** before moving to the next paragraph or item.
+  - In podcast and blog overview tables (`## Weekly Podcast Shortlist`, `## Weekly Blog Shortlist`, `## Weekly Overview`), keep column names concise (`Channel | Title | Duration` / `Blog | Title | Published`) and retain original episode/post titles without breaking Markdown table pipes.
 
 ## 3. Invariants Across All Languages
 

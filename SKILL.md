@@ -64,7 +64,7 @@ Run this onboarding whenever `~/.awesome-builder-brief/config.json` is missing o
 2. **Unified Morning Brief & Independent Frequencies + Timezone:**
    - Ask whether they prefer the unified **Morning Brief** (`morning.enabled`, `morning.schedule_time`, `morning.include_weekly_on_weekend`) and/or standalone per-source cadences: **X frequency** (`daily` | `weekly` | `on_demand` | `off`), **Podcast frequency** (`weekly` | `biweekly` | `on_demand` | `off`), **Blog RSS frequency** (`daily` | `every_3_days` | `weekly` | `on_demand` | `off`), **GitHub & HN frequency** (`daily` | `weekly` | `on_demand` | `off`), preferred `schedule_time` (`HH:MM`) / `weekly_day`, and IANA `timezone` (e.g., `America/Los_Angeles`, `Asia/Shanghai`, `UTC`).
 3. **Language:**
-   - Ask for output language: `en` (English), `zh` (Simplified Chinese), or `bilingual` (paragraph-interleaved English + Chinese).
+   - Ask for output language: `en` (English), `zh` (Simplified Chinese), `bilingual` (English + Simplified Chinese), any language code or name (e.g., `zh-TW`, `ja`, `fr`, `fa`, `ko`, `de`), or `bilingual:<lang>` (English-first paragraph-interleaved output such as `bilingual:fr`, `bilingual:ja`, `bilingual:zh-TW`).
 4. **User-Chosen Delivery Surface (Zero Forced Adapters):**
    - Never force Slack, Discord, Telegram, Feishu, or Notion SDKs. Let the user choose one of the schema delivery modes:
      - `in_chat` (default): print pure standard Markdown directly in chat.
@@ -80,15 +80,15 @@ Run this onboarding whenever `~/.awesome-builder-brief/config.json` is missing o
 
 ## 3. Unified Morning Brief (`brief morning`)
 
-Default daily entrypoint combining X Deep Debates + GitHub Trending & Hacker News on Mon–Fri, and automatically appending the unified `#1–#N` **Weekly Radar** (metadata-only Podcasts + Engineering Blogs) on Sat–Sun (or whenever `--include-weekly` is passed).
+Default daily entrypoint combining X Deep Debates + GitHub Trending & Hacker News on Mon–Fri, and automatically appending metadata-only **Weekly Podcast Shortlist** + **Podcast Highlights** and **Weekly Blog Shortlist** + **Blog Summaries** with sequential `#1–#N` numbering on Sat–Sun (or whenever `--include-weekly` is passed).
 
 1. Prepare context and resolved prompts (**strictly read-only** across X, Blog, and GH/HN dedup state):
    ```bash
    .venv/bin/brief morning --prepare --out /tmp/morning_payload.json
    ```
-   *(Add `--include-weekly` to force weekend Radar on weekdays, or `--live` for BYOK/live local fetch.)*
+   *(Add `--include-weekly` to force weekend weekly lists on weekdays, or `--live` for BYOK/live local fetch.)*
 2. Follow resolved `prompts["morning-brief"]` and `prompts["translate"]` inside `/tmp/morning_payload.json` (defaults in [`prompts/morning-brief.md`](./prompts/morning-brief.md)):
-   - Keep `#1–#N` numbering consistent across `## Weekly Radar`, `## Weekly Podcast Highlights`, and `## Weekly Engineering Blogs` so `#k` maps unambiguously to Step-2 Deep-Dive.
+   - Keep sequential `#1–#N` numbering consistent across `## Weekly Podcast Shortlist`, `## Podcast Highlights`, `## Weekly Blog Shortlist`, and `## Blog Summaries` so `#k` maps unambiguously to Step-2 Deep-Dive.
    - Ground Podcast Highlights strictly in metadata (`title`, `description`, `chapters`, `duration`) without inventing spoken claims or exposing creator analytics; obey paywall honesty (`[Paywalled / Excerpt Only]` disclosed once in `## Sources`) and zero raw HN score/comment counts.
 3. Save draft to `/tmp/morning_digest.md` and deliver to the user's chosen delivery surface.
 4. **MANDATORY POST-DELIVERY COMMIT — run ONLY after delivery succeeds:**

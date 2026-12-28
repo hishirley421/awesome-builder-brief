@@ -26,12 +26,13 @@ This reference documents the 5-command `brief` CLI, `builder_brief.maintainer` t
 
 ---
 
-## 2. Unified Morning Brief (`brief morning`) & Morning Radar
+## 2. Unified Morning Brief (`brief morning`) & Weekly Shortlists
 
 `brief morning` unifies daily and weekly intelligence into one coherent digest ([`prompts/morning-brief.md`](../prompts/morning-brief.md)):
 
 - **Weekday Mode (`included_weekly=false`, Mon–Fri)**: combines daily **X Deep Debates** + **GitHub Trending & Hacker News** with zero invented podcast/blog sections.
-- **Weekend / Weekly Mode (`included_weekly=true`, Sat–Sun or `--include-weekly`)**: appends a unified **`#1–#N` Weekly Radar** overview table across surviving Podcasts and Engineering Blogs, followed by metadata-only **Weekly Podcast Highlights** and **Weekly Engineering Blogs** sharing the same `#1–#N` deep-dive index.
+- **Weekend / Weekly Mode (`included_weekly=true`, Sat–Sun or `--include-weekly`)**: appends sequential **`#1–#N` Weekly Podcast Shortlist** + metadata-only **Podcast Highlights**, followed by **Weekly Blog Shortlist** + **Blog Summaries** sharing the same `#1–#N` deep-dive index.
+- **Localization (`language`)**: supports presets (`en`, `zh`, `bilingual`), any monolingual language code or name (`zh-TW`, `ja`, `fr`, `fa`, `ko`, `de`, etc.), or `bilingual:<lang>` (English-first paragraph-interleaved output such as `bilingual:fr` or `bilingual:zh-TW`).
 - **Partial Source Degradation**: if one upstream source fails during `prepare_morning_payload`, `morning-brief.md` discloses the unavailable source transparently instead of fabricating items, and ISO-week weekly tracking only marks the week complete when weekly data was actually included.
 
 ---
@@ -49,7 +50,7 @@ This reference documents the 5-command `brief` CLI, `builder_brief.maintainer` t
 
 ### Step 2 — On-Demand Verified Deep-Nav (`brief deep <youtube_url> --prepare` + `brief deep --verify`)
 
-Pick any numbered episode from Step 1 / Morning Radar (reusing the local transcript cache with zero extra network call) or paste **any** YouTube URL or 11-character video ID. Output (**Direct Linked Title → Guest & Context → Core Takeaways → Chapter-by-Chapter `[MM:SS](https://youtu.be/<VID>?t=<S>)` Breakdown**) is protected by three verification gates:
+Pick any numbered episode from Step 1 / Morning Shortlist (reusing the local transcript cache with zero extra network call) or paste **any** YouTube URL or 11-character video ID. Output (**Direct Linked Title → Guest & Context → Core Takeaways → Chapter-by-Chapter `[MM:SS](https://youtu.be/<VID>?t=<S>)` Breakdown**) is protected by three verification gates:
 
 - **Layer 1 (Deterministic Input Integrity)**: `>= 90%` transcript duration coverage and `>= 60%` Latin-character ratio check for English tracks (`youtube-transcript-api` first, optional paid `youtube-transcript.io` fallback).
 - **Layer 2 (Editorial Self-Audit)**: strict transcript grounding, ASR proper-noun check against title/description, host-vs-guest attribution, and AI-cliché blacklist in [`prompts/podcast-deep-nav.md`](../prompts/podcast-deep-nav.md).
@@ -71,7 +72,7 @@ Pick any numbered episode from Step 1 / Morning Radar (reusing the local transcr
 
 ### Step 2 — On-Demand Technical Deep-Dive (`brief deep <blog_url> --prepare`) + Optional `/socratic-tutor`
 
-Reply `#N` from Step 1 / Morning Radar or paste **any** engineering blog URL to run `brief deep <url> --prepare`. Resolution checks the local 7-day cache (`cache/blogs/*.json`), then live SSRF-validated HTML fetch (`<= 24,000` chars), with automatic fallback to pre-enriched central `feed-blogs.json` text (useful behind local TUN fake-IP proxies). Output follows [`prompts/blog-deep-dive.md`](../prompts/blog-deep-dive.md) and pairs optionally with Jane Street's open-source [`socratic-tutor`](https://github.com/janestreet/agent_skills/tree/main/socratic-tutor) skill for diagnostic placement, level 0–5 skill maps, and interactive Socratic mastery.
+Reply `#N` from Step 1 / Morning Shortlist or paste **any** engineering blog URL to run `brief deep <url> --prepare`. Resolution checks the local 7-day cache (`cache/blogs/*.json`), then live SSRF-validated HTML fetch (`<= 24,000` chars), with automatic fallback to pre-enriched central `feed-blogs.json` text (useful behind local TUN fake-IP proxies). Output follows [`prompts/blog-deep-dive.md`](../prompts/blog-deep-dive.md) and pairs optionally with Jane Street's open-source [`socratic-tutor`](https://github.com/janestreet/agent_skills/tree/main/socratic-tutor) skill for diagnostic placement, level 0–5 skill maps, and interactive Socratic mastery.
 
 ---
 
@@ -122,7 +123,7 @@ When running on `crontab`, `launchd`, or CI without an interactive agent session
 | `brief morning [x\|gh-hn\|blog\|podcast]` | Run end-to-end headless Morning Brief (or single scope), prepare read-only JSON, draft from `--input`, record state, or preview demo | `--include-weekly`, `--live`, `--window daily\|weekly`, `--days 1\|3\|7\|14`, `--since auto\|daily\|weekly`, `--demo`, `--prepare`, `--record`, `--archive`, `--input FILE`, `--out FILE`, `--user-dir DIR`, `--repo-root DIR` |
 | `brief deep [<url_or_id>]` | Auto-detect YouTube vs. engineering blog URL for end-to-end deep-dive, `--prepare` JSON, draft from `--input`, `--demo`, or deterministic `--verify` | `--prefer-free`, `--prefer-paid`, `--demo`, `--prepare`, `--verify`, `--meta FILE`, `--input FILE`, `--out FILE`, `--user-dir DIR`, `--repo-root DIR` |
 | `brief source <add\|mute\|resolve\|poll>` | Manage custom YouTube channels & RSS/Atom blogs (auto-detects YouTube vs. Blog), resolve `@handle` → `UC...`, or poll YouTube Atom RSS into `podcast_radar.db` | `add`: `--type yt\|blog`, `--name`, `--category`, `--weight`, `--light-ai-filter`, `--channel-id`, `--site-url`, `--id`, `--prefer-official-path`, `--probe`; `mute`: `--type yt\|blog`, `--unmute` |
-| `brief config <show\|set KEY VALUE>` | Print boxed configuration panel (or `--json`) or atomically update a schema-validated dot-path key | `show`: `--json`, `--user-dir`; `set`: `--user-dir` |
+| `brief config <show\|set KEY VALUE>` | Print boxed configuration panel (or `--json`) or atomically update a schema-validated dot-path key (including `language`: `en`/`zh`/`bilingual`, any language, or `bilingual:<lang>`) | `show`: `--json`, `--user-dir`; `set`: `--user-dir` |
 | `brief doctor` | Inspect Python version, config validity, timezone, optional keys, retention window, and `--online` feed/YouTube caption diagnostics | `--online`, `--json`, `--user-dir` |
 
 ### Maintainer CLI (`python -m builder_brief.maintainer`)

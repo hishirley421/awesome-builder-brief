@@ -5,7 +5,7 @@
 - Boris Cherny (`@bcherny`) detailed 12 updated Claude Code practices centered on cloud-hosted Projects, Auto Mode, and nested `.claude/skills/verify` checks, matching his essay tracking Claude's share of merged Anthropic code approaching 100%.
 - Philipp Schmid (`@_philschmid`) shared DeepMind's 30-line `research-visuals` skill for Gemini 4 Neon, splitting exact charts into HTML/SVG and illustrations into Nano Banana 3 for a 97.5% blind-eval win rate across 40 topics.
 - `vllm-project/vllm` (+55 today, 99.4k stars) and `mlflow/mlflow` (+14 today, 29.5k stars) led GitHub Trending AI infrastructure slots, while Hacker News debated model over-refusal on Daybreak 6.1-Sol and VectorWare's Rust-vs-CUDA claims.
-- Across Weekly Radar (`#1–#11`), Sergey Levine (`#1`) argued robotics still hinges on real-world outcome optimization rather than simulation alone, while Hamel Husain (`#9`) compiled Epoch AI audits flagging 12 of 19 public AI benchmarks as flawed.
+- Across this week's podcasts and blogs (`#1–#11`), Sergey Levine (`#1`) argued robotics still hinges on real-world outcome optimization rather than simulation alone, while Hamel Husain (`#9`) compiled Epoch AI audits flagging 12 of 19 public AI benchmarks as flawed.
 
 ## X Deep Debates
 
@@ -97,41 +97,46 @@ Author `erfanzar` released Inferrax, a Rust and Metal 4.1 local LLM inference en
 
 In the [HN discussion](https://news.ycombinator.com/item?id=51022963), `@Aurornis` flagged missing reproducibility details and `@heywire` could not tell which weight format the README serve command expects, while `@acceptable-scar` asked for direct throughput numbers against Splash on M5 Max.
 
-## Weekly Radar
+## Weekly Podcast Shortlist
 
-| # | Source | Title | Format · Meta |
+| # | Channel | Title | Duration |
 | :--- | :--- | :--- | ---: |
-| 1 | Dwarkesh Patel | [Are the big labs about to eat robotics? – Sergey Levine](https://youtu.be/ZEheHVY89Iw) | Podcast · 1h 10m |
-| 2 | No Priors | [A Conversation with Jensen Huang: Rebuilding Trust Through Action](https://youtu.be/RW2ExRs1U3o) | Podcast · 39m |
-| 3 | a16z | [Gemini's Post-Training VP and API Lead on How Google Accelerated Its AI Breakthroughs](https://youtu.be/6XL5RtYNyTc) | Podcast · 52m |
-| 4 | Lex Fridman | [Anthropic, Claude, Claude Code, AI Agents & the Future of Programming \| Lex Fridman Podcast #507](https://youtu.be/Ghu6Od2nCuA) | Podcast · 2h 33m |
-| 5 | Simon Willison | [Claude 5.6 Sonnet and Opus, provided Anthropic will let them work for you](https://simonwillison.net/2026/Dec/21/claude-5-6/) | Blog · 2026‑12‑21 |
-| 6 | Sebastian Raschka | [Is It Still Worth Learning to Code in the Age of AI?](https://magazine.sebastianraschka.com/p/is-it-still-worth-learning-to-code-60925b42) | Blog · 2026‑12‑21 |
-| 7 | Boris Cherny | [We are entering the software singularity](https://borischerny.com/ai/2026/12/21/software-singularity.html) | Blog · 2026‑12‑21 |
-| 8 | Nathan Lambert | [Anthropic's guardrails against open science will rapidly increase AI risk](https://www.interconnects.ai/p/anthropics-guardrails-against-open) | Blog · 2026‑12‑19 |
-| 9 | Hamel Husain | [Lies, Damned Lies, and AI Benchmarks](https://hamel.dev/blog/posts/benchmarks/) | Blog · 2026‑12‑17 |
-| 10 | LangChain Blog | [How current models misbehave](https://www.langchain.com/blog/how-current-models-misbehave) | Blog · 2026‑12‑23 |
-| 11 | Hugging Face Blog | [The finest Qwen4 harness adapters: a single LoRA adapter for efficient agentic coding at every reasoning level](https://huggingface.co/blog/qwen4-harness-adapters) | Blog · 2026‑12‑18 |
+| 1 | Dwarkesh Patel | [Are the big labs about to eat robotics? – Sergey Levine](https://youtu.be/ZEheHVY89Iw) | 1h 10m |
+| 2 | No Priors | [A Conversation with Jensen Huang: Rebuilding Trust Through Action](https://youtu.be/RW2ExRs1U3o) | 39m |
+| 3 | a16z | [Gemini's Post-Training VP and API Lead on How Google Accelerated Its AI Breakthroughs](https://youtu.be/6XL5RtYNyTc) | 52m |
+| 4 | Lex Fridman | [Anthropic, Claude, Claude Code, AI Agents & the Future of Programming \| Lex Fridman Podcast #507](https://youtu.be/Ghu6Od2nCuA) | 2h 33m |
 
-## Weekly Podcast Highlights
+## Podcast Highlights
 
 ### 1. [Dwarkesh Patel: Are the big labs about to eat robotics? – Sergey Levine](https://youtu.be/ZEheHVY89Iw)
 
-**Metadata Summary:** Physical Intelligence co-founder and UC Berkeley professor Sergey Levine joins Dwarkesh Patel (1h 10m) to examine whether frontier LLM labs will absorb robotics through synthetic simulation and automated ML research. Episode chapters cover real-world outcome optimization, deployed-fleet data flywheels, foundation-model common sense, bounded IKEA assembly versus Airbnb turnover, task-duration scaling metrics, and continual weight updates.
+**Summary:** Physical Intelligence co-founder and UC Berkeley professor Sergey Levine joins Dwarkesh Patel (1h 10m) to examine whether frontier LLM labs will absorb robotics through synthetic simulation and automated ML research. Episode chapters cover real-world outcome optimization, deployed-fleet data flywheels, foundation-model common sense, bounded IKEA assembly versus Airbnb turnover, task-duration scaling metrics, and continual weight updates.
 
 ### 2. [No Priors: A Conversation with Jensen Huang: Rebuilding Trust Through Action](https://youtu.be/RW2ExRs1U3o)
 
-**Metadata Summary:** NVIDIA CEO Jensen Huang joins Sarah Guo and Gavin Baker (39m) to discuss personal conduct, board-level compliance reforms, and NVIDIA's transition toward critical national infrastructure. Listed topics span supply-chain infrastructure ownership for export-control enforcement, recurring revenue models, domestic manufacturing capacity, and open-source models for cybersecurity defense.
+**Summary:** NVIDIA CEO Jensen Huang joins Sarah Guo and Gavin Baker (39m) to discuss personal conduct, board-level compliance reforms, and NVIDIA's transition toward critical national infrastructure. Listed topics span supply-chain infrastructure ownership for export-control enforcement, recurring revenue models, domestic manufacturing capacity, and open-source models for cybersecurity defense.
 
 ### 3. [a16z: Gemini's Post-Training VP and API Lead on How Google Accelerated Its AI Breakthroughs](https://youtu.be/6XL5RtYNyTc)
 
-**Metadata Summary:** Google DeepMind's Melvin Johnson and Logan Kilpatrick (52m) break down compressing Gemini release cycles from over 200 days to two releases in 28 days. Episode notes highlight pairing internal feedback from 100,000 Google engineers with external developer critiques, Gemini Neon prose quality, API coding agents, and scaling across model intelligence, test-time compute, and agent swarms.
+**Summary:** Google DeepMind's Melvin Johnson and Logan Kilpatrick (52m) break down compressing Gemini release cycles from over 200 days to two releases in 28 days. Episode notes highlight pairing internal feedback from 100,000 Google engineers with external developer critiques, Gemini Neon prose quality, API coding agents, and scaling across model intelligence, test-time compute, and agent swarms.
 
 ### 4. [Lex Fridman: Anthropic, Claude, Claude Code, AI Agents & the Future of Programming | Lex Fridman Podcast #507](https://youtu.be/Ghu6Od2nCuA)
 
-**Metadata Summary:** Claude Code creator Boris Cherny and Claude Platform Engineering lead Katelyn Lesse join Lex Fridman (2h 33m) to explain how Anthropic ships software now that Claude authors essentially all of Claude Code's codebase. Metadata covers desktop Projects, voice-first prompting, multi-agent platform engineering, Rich Sutton's *The Bitter Lesson*, and replacing traditional coding interviews with AI-collaboration assessments.
+**Summary:** Claude Code creator Boris Cherny and Claude Platform Engineering lead Katelyn Lesse join Lex Fridman (2h 33m) to explain how Anthropic ships software now that Claude authors essentially all of Claude Code's codebase. Metadata covers desktop Projects, voice-first prompting, multi-agent platform engineering, Rich Sutton's *The Bitter Lesson*, and replacing traditional coding interviews with AI-collaboration assessments.
 
-## Weekly Engineering Blogs
+## Weekly Blog Shortlist
+
+| # | Blog | Title | Published |
+| :--- | :--- | :--- | ---: |
+| 5 | Simon Willison | [Claude 5.6 Sonnet and Opus, provided Anthropic will let them work for you](https://simonwillison.net/2026/Dec/21/claude-5-6/) | 2026‑12‑21 |
+| 6 | Sebastian Raschka | [Is It Still Worth Learning to Code in the Age of AI?](https://magazine.sebastianraschka.com/p/is-it-still-worth-learning-to-code-60925b42) | 2026‑12‑21 |
+| 7 | Boris Cherny | [We are entering the software singularity](https://borischerny.com/ai/2026/12/21/software-singularity.html) | 2026‑12‑21 |
+| 8 | Nathan Lambert | [Anthropic's guardrails against open science will rapidly increase AI risk](https://www.interconnects.ai/p/anthropics-guardrails-against-open) | 2026‑12‑19 |
+| 9 | Hamel Husain | [Lies, Damned Lies, and AI Benchmarks](https://hamel.dev/blog/posts/benchmarks/) | 2026‑12‑17 |
+| 10 | LangChain Blog | [How current models misbehave](https://www.langchain.com/blog/how-current-models-misbehave) | 2026‑12‑23 |
+| 11 | Hugging Face Blog | [The finest Qwen4 harness adapters: a single LoRA adapter for efficient agentic coding at every reasoning level](https://huggingface.co/blog/qwen4-harness-adapters) | 2026‑12‑18 |
+
+## Blog Summaries
 
 ### 5. [Simon Willison: Claude 5.6 Sonnet and Opus, provided Anthropic will let them work for you](https://simonwillison.net/2026/Dec/21/claude-5-6/)
 
@@ -199,4 +204,4 @@ In the [HN discussion](https://news.ycombinator.com/item?id=51022963), `@Aurorni
 
 ## Sources
 
-Date: `2026-12-24` · X posts retained: `48` · GitHub new: `8` · HN stories: `8` · Weekly Radar items: `11` (`4` podcasts, `7` blogs) · Excerpt-only / paywalled: `1` (`#6`)
+Date: `2026-12-24` · X posts retained: `48` · GitHub new: `8` · HN stories: `8` · Weekly items: `11` (`4` podcasts, `7` blogs) · Excerpt-only / paywalled: `1` (`#6`)

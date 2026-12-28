@@ -624,6 +624,7 @@ class FeedClientAndRosterTests(unittest.TestCase):
     def test_sync_readme_rosters_replaces_only_marker_blocks(self) -> None:
         from builder_brief.config import DEFAULT_X_LIST_ID, load_starter_sources
         from builder_brief.roster_sync import (
+            README_FILENAMES,
             fetch_x_list_members,
             render_x_roster_markdown,
             render_youtube_roster_markdown,
@@ -672,10 +673,21 @@ class FeedClientAndRosterTests(unittest.TestCase):
         starter = load_starter_sources()
         x_md = render_x_roster_markdown(members, DEFAULT_X_LIST_ID)
         yt_md = render_youtube_roster_markdown(starter["youtube_channels"])
-        self.assertIn("[Andrej Karpathy](https://x.com/karpathy)", x_md)
-        self.assertIn(f"https://x.com/i/lists/{DEFAULT_X_LIST_ID}", x_md)
+        self.assertEqual(
+            x_md,
+            "[Andrej Karpathy](https://x.com/karpathy) · [swyx](https://x.com/swyx) · [Simon Willison](https://x.com/simonw)",
+        )
+        self.assertNotIn("x.com/i/lists/", x_md)
+        self.assertNotIn("Starter X List:", x_md)
+        empty_x_md = render_x_roster_markdown([], DEFAULT_X_LIST_ID)
+        self.assertNotIn("x.com/i/lists/", empty_x_md)
+        self.assertIn("sync-roster", empty_x_md)
         self.assertIn("[Dwarkesh Patel](https://www.youtube.com/@dwarkeshpatel)", yt_md)
         self.assertIn("[LangChain](https://www.youtube.com/@LangChain)", yt_md)
+        self.assertEqual(
+            README_FILENAMES,
+            ("README.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.fr.md"),
+        )
 
         en_template = (
             "# Awesome Builder Brief\n\nIntro top section.\n\n"
@@ -695,20 +707,30 @@ class FeedClientAndRosterTests(unittest.TestCase):
             repo_dir = Path(tmp)
             en_path = repo_dir / "README.md"
             zh_path = repo_dir / "README.zh-CN.md"
+            tw_path = repo_dir / "README.zh-TW.md"
+            ja_path = repo_dir / "README.ja.md"
+            fr_path = repo_dir / "README.fr.md"
             en_path.write_text(en_template, encoding="utf-8")
             zh_path.write_text(zh_template, encoding="utf-8")
+            tw_path.write_text(zh_template, encoding="utf-8")
+            ja_path.write_text(zh_template, encoding="utf-8")
+            fr_path.write_text(en_template, encoding="utf-8")
 
             updated = sync_readme_rosters(repo_dir, x_members=members)
-            self.assertEqual(set(updated), {en_path, zh_path})
+            self.assertEqual(set(updated), {en_path, zh_path, tw_path, ja_path, fr_path})
 
             en_after = en_path.read_text(encoding="utf-8")
             zh_after = zh_path.read_text(encoding="utf-8")
+            tw_after = tw_path.read_text(encoding="utf-8")
+            ja_after = ja_path.read_text(encoding="utf-8")
+            fr_after = fr_path.read_text(encoding="utf-8")
 
-            for content in (en_after, zh_after):
+            for content in (en_after, zh_after, tw_after, ja_after, fr_after):
                 self.assertNotIn("OLD_X_STUFF", content)
                 self.assertNotIn("OLD_YT_STUFF", content)
                 self.assertNotIn("旧X列表", content)
                 self.assertNotIn("旧YT列表", content)
+                self.assertNotIn("x.com/i/lists/", content)
                 self.assertIn("[Andrej Karpathy](https://x.com/karpathy)", content)
                 self.assertIn("[AI Engineer](https://www.youtube.com/@aiDotEngineer)", content)
                 self.assertIn("<!-- ROSTER:X:START -->", content)

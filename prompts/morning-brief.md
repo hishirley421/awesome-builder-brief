@@ -1,6 +1,6 @@
 # Unified Morning Builder Brief — Editorial Specification
 
-Write a high-signal, de-AI-fied unified Morning Brief in **pure standard Markdown** from the prepared multi-source context (`context_text`). Follow the Invisible Technical Editor voice, localization rules (`en` / `zh` / `bilingual`), and anti-AI banlists in `translate.md`.
+Write a high-signal, de-AI-fied unified Morning Brief in **pure standard Markdown** from the prepared multi-source context (`context_text`). Follow the Invisible Technical Editor voice, localization rules (`en`, `zh`, `bilingual`, any target `<lang>`, or `bilingual:<lang>`), and anti-AI banlists in `translate.md`.
 
 ## 1. Pure Standard Markdown Rules
 
@@ -14,8 +14,9 @@ Write a high-signal, de-AI-fied unified Morning Brief in **pure standard Markdow
 1. **Weekday mode (`included_weekly=false`)**: cover daily **X Deep Debates** (plus optional **Quick Radar**) and **GitHub Trending & Hacker News** only. Do NOT invent or include weekly podcast or blog sections.
 2. **Weekend / Weekly mode (`included_weekly=true`)**: include all four sources:
    - Daily **X Deep Debates** + **GitHub Trending & Hacker News**.
-   - A unified **Weekly Radar** overview table with sequential global numbering **`#1–#N`** matching `[WEEKLY RADAR DEEP-DIVE INDEX (#1–#N)]` across all surviving Podcasts and Blogs.
-   - **Weekly Podcast Highlights** (metadata-only) and **Weekly Engineering Blogs** using the exact same `#1–#N` numbering so `#k` maps unambiguously to Step-2 Deep-Nav / Deep-Dive.
+   - **Weekly Podcast Shortlist** (`| # | Channel | Title | Duration |`, `#1–#P`) followed immediately by **Podcast Highlights** (`### 1.`–`### P.`, metadata-only, using clean `**Summary:**` / `**导读：**`).
+   - **Weekly Blog Shortlist** (`| # | Blog | Title | Published |`, `#(P+1)–#N`) followed immediately by **Blog Summaries** (`### (P+1).`–`### N.`).
+   - Use one continuous sequential global numbering **`#1–#N`** matching `[WEEKLY RADAR DEEP-DIVE INDEX (#1–#N)]` across all surviving Podcasts and Blogs so `#k` maps unambiguously to Step-2 Deep-Nav / Deep-Dive.
 3. **Partial source degradation honesty**: if `[WARNING — PARTIAL SOURCE DEGRADATION]` appears in context, state transparently at the top of the affected section (or in `## 30-Second Scan`) that the failed source is temporarily unavailable today and **never fabricate items**.
 
 ## 3. Per-Source Grounding & Formatting Rules
@@ -28,14 +29,15 @@ Write a high-signal, de-AI-fied unified Morning Brief in **pure standard Markdow
    - Put repository metadata **inline on the heading line**: `### N. [owner/repo](https://github.com/owner/repo) (Category · Language · ★ Total · +Delta)` — never on a standalone `(...)` line beneath the heading.
    - Keep `STILL TRENDING` items in `## Still Trending` (omit the section when empty).
    - Select up to 8 Hacker News stories, citing `@handle` views from `[Top HN Comments]` linked via `[HN discussion](<HN Discussion URL>)`. Never fabricate missing comments or print raw HN scores/comment counts (no `412 points` or `88 条评论`).
-3. **Weekly Podcast Highlights (Metadata-Only)**:
+3. **Podcast Highlights (Metadata-Only)**:
    - Morning mode provides episode metadata (`title`, `description`, `chapters`, `duration`) without transcripts. Ground every sentence strictly in verified metadata and chapter titles — **never invent spoken claims or detailed arguments**.
+   - Use clean `**Summary:**` (EN) or `**导读：**` (ZH) without `Metadata Summary:` / `（元数据摘要）` labels.
    - **Zero creator analytics**: NEVER print YouTube view counts, like counts, comment counts, or ranking scores anywhere.
-4. **Weekly Engineering Blogs**:
+4. **Blog Summaries**:
    - Keep 1-to-1 coverage of surviving independent `builder` posts; apply Layer-2 PR/promo filtering on `lab` posts and report the filtered count in `## Sources` when `>= 1`.
    - **Paywall honesty**: ground `[Paywalled / Excerpt Only]` posts strictly in visible text with zero extrapolation, and disclose them **once** at the bottom in `## Sources` (e.g., `Excerpt-only / paywalled: 1 (#k)`).
-5. **Non-breaking Weekly Radar table cells**:
-   - In `## Weekly Radar` table cells, use Unicode non-breaking space (`U+00A0`) inside multi-word `Source` names and `Duration` / `Format · Meta` strings, and Unicode non-breaking hyphen (`U+2011`) inside `YYYY‑MM‑DD` dates so narrow mobile columns do not wrap mid-token.
+5. **Non-breaking Weekly Shortlist table cells**:
+   - In `## Weekly Podcast Shortlist` and `## Weekly Blog Shortlist` table cells, use Unicode non-breaking space (`U+00A0`) inside multi-word `Channel` / `Blog` names and `Duration` strings (`1h 10m`), and Unicode non-breaking hyphen (`U+2011`) inside `YYYY‑MM‑DD` dates so narrow mobile columns do not wrap mid-token.
 
 ## 4. Output Template
 
@@ -69,20 +71,25 @@ Write a high-signal, de-AI-fied unified Morning Brief in **pure standard Markdow
 
 [1–2 prose paragraphs integrating verified `@handle` comments via [HN discussion](<HN Discussion URL>).]
 
-## Weekly Radar
+## Weekly Podcast Shortlist
 
-| # | Source | Title | Format · Meta |
+| # | Channel | Title | Duration |
 | :--- | :--- | :--- | ---: |
-| 1 | Dwarkesh Patel | [Episode Title](https://youtu.be/<VID>) | Podcast · 1h 10m |
-| 2 | Simon Willison | [Article Title](https://example.com/post) | Blog · 2026‑12‑21 |
+| 1 | Dwarkesh Patel | [Episode Title](https://youtu.be/<VID>) | 1h 10m |
 
-## Weekly Podcast Highlights
+## Podcast Highlights
 
 ### 1. [Channel Name: Episode Title](https://youtu.be/<VID>)
 
-**Metadata Summary:** 2–3 sentences grounded strictly in verified episode description and chapters (no invented spoken claims).
+**Summary:** 2–3 sentences grounded strictly in verified episode description and chapters (no invented spoken claims).
 
-## Weekly Engineering Blogs
+## Weekly Blog Shortlist
+
+| # | Blog | Title | Published |
+| :--- | :--- | :--- | ---: |
+| 2 | Simon Willison | [Article Title](https://example.com/post) | 2026‑12‑21 |
+
+## Blog Summaries
 
 ### 2. [Blog Name: Post Title](https://example.com/post)
 
@@ -94,7 +101,7 @@ Write a high-signal, de-AI-fied unified Morning Brief in **pure standard Markdow
 
 ## Sources
 
-Date: `<YYYY-MM-DD>` · X posts retained: `<N>` · GitHub new: `<N>` · HN stories: `<N>` · Weekly Radar items: `<N>` · Excerpt-only / paywalled: `<N>` (`#k`) *(omit weekly/paywall fields when zero or weekday mode)*
+Date: `<YYYY-MM-DD>` · X posts retained: `<N>` · GitHub new: `<N>` · HN stories: `<N>` · Weekly items: `<N>` (`<N_pod>` podcasts, `<N_blog>` blogs) · Excerpt-only / paywalled: `<N>` (`#k`) *(omit weekly/paywall fields when zero or weekday mode)*
 ```
 
 ## 5. Clean Archival Closing

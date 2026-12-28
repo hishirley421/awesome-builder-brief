@@ -5,7 +5,7 @@
 - Claude Code 作者 Boris Cherny（`@bcherny`）分享转向云端 Projects、Auto Mode 与嵌套 `.claude/skills/verify` 的 12 条新工作流，与其长文中 Anthropic 合并代码近 100% 由 Claude 编写的数据相印证。
 - Google DeepMind 的 Philipp Schmid（`@_philschmid`）公开 30 行 `research-visuals` 技能，将数据图表交给 HTML/SVG、插图交给 Nano Banana 3，40 个主题盲测胜率达 97.5%。
 - GitHub 今日飙升榜聚焦 `vllm-project/vllm`（今日 +55，总星 99.4k）与 `mlflow/mlflow`（今日 +14，总星 29.5k）；Hacker News 热议 OpenAI Daybreak 6.1-Sol 过度拒答及 VectorWare 的 Rust 对比 CUDA 实测。
-- 本周雷达（`#1–#11`）中，Sergey Levine（`#1`）指出机器人仍离不开真实物理结果优化而非单靠仿真，Hamel Husain（`#9`）汇总 Epoch AI 审计显示 19 项公开基准中有 12 项存在缺陷。
+- 本周播客与博客（`#1–#11`）中，Sergey Levine（`#1`）指出机器人仍离不开真实物理结果优化而非单靠仿真，Hamel Husain（`#9`）汇总 Epoch AI 审计显示 19 项公开基准中有 12 项存在缺陷。
 
 ## X 深度讨论
 
@@ -97,41 +97,46 @@ VectorWare 提出用普通可移植 Rust 直接按向量通道组织数据并行
 
 在 [HN 讨论](https://news.ycombinator.com/item?id=51022963)中，`@Aurornis` 指出仓库缺少关键复现说明，`@heywire` 搞不清应下载哪种权重格式，`@acceptable-scar` 追问其在 M5 Max 上与 Splash 的实测吞吐对比。
 
-## 本周雷达
+## 本周播客清单
 
-| # | 来源 | 标题 | 类型 · 时长/日期 |
+| # | 频道 | 标题 | 时长 |
 | :--- | :--- | :--- | ---: |
-| 1 | Dwarkesh Patel | [Are the big labs about to eat robotics? – Sergey Levine](https://youtu.be/ZEheHVY89Iw) | 播客 · 1h 10m |
-| 2 | No Priors | [A Conversation with Jensen Huang: Rebuilding Trust Through Action](https://youtu.be/RW2ExRs1U3o) | 播客 · 39m |
-| 3 | a16z | [Gemini's Post-Training VP and API Lead on How Google Accelerated Its AI Breakthroughs](https://youtu.be/6XL5RtYNyTc) | 播客 · 52m |
-| 4 | Lex Fridman | [Anthropic, Claude, Claude Code, AI Agents & the Future of Programming \| Lex Fridman Podcast #507](https://youtu.be/Ghu6Od2nCuA) | 播客 · 2h 33m |
-| 5 | Simon Willison | [Claude 5.6 Sonnet and Opus, provided Anthropic will let them work for you](https://simonwillison.net/2026/Dec/21/claude-5-6/) | 博客 · 2026‑12‑21 |
-| 6 | Sebastian Raschka | [Is It Still Worth Learning to Code in the Age of AI?](https://magazine.sebastianraschka.com/p/is-it-still-worth-learning-to-code-60925b42) | 博客 · 2026‑12‑21 |
-| 7 | Boris Cherny | [We are entering the software singularity](https://borischerny.com/ai/2026/12/21/software-singularity.html) | 博客 · 2026‑12‑21 |
-| 8 | Nathan Lambert | [Anthropic's guardrails against open science will rapidly increase AI risk](https://www.interconnects.ai/p/anthropics-guardrails-against-open) | 博客 · 2026‑12‑19 |
-| 9 | Hamel Husain | [Lies, Damned Lies, and AI Benchmarks](https://hamel.dev/blog/posts/benchmarks/) | 博客 · 2026‑12‑17 |
-| 10 | LangChain Blog | [How current models misbehave](https://www.langchain.com/blog/how-current-models-misbehave) | 博客 · 2026‑12‑23 |
-| 11 | Hugging Face Blog | [The finest Qwen4 harness adapters: a single LoRA adapter for efficient agentic coding at every reasoning level](https://huggingface.co/blog/qwen4-harness-adapters) | 博客 · 2026‑12‑18 |
+| 1 | Dwarkesh Patel | [Are the big labs about to eat robotics? – Sergey Levine](https://youtu.be/ZEheHVY89Iw) | 1h 10m |
+| 2 | No Priors | [A Conversation with Jensen Huang: Rebuilding Trust Through Action](https://youtu.be/RW2ExRs1U3o) | 39m |
+| 3 | a16z | [Gemini's Post-Training VP and API Lead on How Google Accelerated Its AI Breakthroughs](https://youtu.be/6XL5RtYNyTc) | 52m |
+| 4 | Lex Fridman | [Anthropic, Claude, Claude Code, AI Agents & the Future of Programming \| Lex Fridman Podcast #507](https://youtu.be/Ghu6Od2nCuA) | 2h 33m |
 
-## 本周播客导读（元数据摘要）
+## 播客导读
 
 ### 1. [Dwarkesh Patel: Are the big labs about to eat robotics? – Sergey Levine](https://youtu.be/ZEheHVY89Iw)
 
-**元数据摘要：** Physical Intelligence 联合创始人、UC Berkeley 教授 Sergey Levine 与 Dwarkesh Patel（时长 1h 10m）探讨前沿大模型实验室是否会凭借仿真与自动化研究吞并机器人赛道。节目章节涵盖真实物理结果优化、已部署车队数据飞轮、基础模型常识补齐、有界 IKEA 拼装与 Airbnb 清理对比、任务时长缩放指标及持续权重更新。
+**导读：** Physical Intelligence 联合创始人、UC Berkeley 教授 Sergey Levine 与 Dwarkesh Patel（时长 1h 10m）探讨前沿大模型实验室是否会凭借仿真与自动化研究吞并机器人赛道。节目章节涵盖真实物理结果优化、已部署车队数据飞轮、基础模型常识补齐、有界 IKEA 拼装与 Airbnb 清理对比、任务时长缩放指标及持续权重更新。
 
 ### 2. [No Priors: A Conversation with Jensen Huang: Rebuilding Trust Through Action](https://youtu.be/RW2ExRs1U3o)
 
-**元数据摘要：** NVIDIA CEO Jensen Huang 做客 No Priors（时长 39m），与 Sarah Guo、Gavin Baker 谈及个人风波、董事会合规整改及 NVIDIA 转向关键基础设施的定位变化。简介与议题涵盖供应链算力所有权留存、经常性收入模式、本土制造产能建设，以及用于网络安全防御的开源模型策略。
+**导读：** NVIDIA CEO Jensen Huang 做客 No Priors（时长 39m），与 Sarah Guo、Gavin Baker 谈及个人风波、董事会合规整改及 NVIDIA 转向关键基础设施的定位变化。简介与议题涵盖供应链算力所有权留存、经常性收入模式、本土制造产能建设，以及用于网络安全防御的开源模型策略。
 
 ### 3. [a16z: Gemini's Post-Training VP and API Lead on How Google Accelerated Its AI Breakthroughs](https://youtu.be/6XL5RtYNyTc)
 
-**元数据摘要：** Google DeepMind 的 Melvin Johnson 与 Logan Kilpatrick（时长 52m）拆解 Gemini 发布周期从 200 多天压缩至 28 天连发两代的提速机制。议题包括整合内部 10 万名工程师与外部开发者反馈、Gemini Neon 写作质量优化、API 编程 Agent 边界，以及模型智能、测试时算力与 Agent 集群三条扩展路径。
+**导读：** Google DeepMind 的 Melvin Johnson 与 Logan Kilpatrick（时长 52m）拆解 Gemini 发布周期从 200 多天压缩至 28 天连发两代的提速机制。议题包括整合内部 10 万名工程师与外部开发者反馈、Gemini Neon 写作质量优化、API 编程 Agent 边界，以及模型智能、测试时算力与 Agent 集群三条扩展路径。
 
 ### 4. [Lex Fridman: Anthropic, Claude, Claude Code, AI Agents & the Future of Programming | Lex Fridman Podcast #507](https://youtu.be/Ghu6Od2nCuA)
 
-**元数据摘要：** Claude Code 负责人 Boris Cherny 与平台工程负责人 Katelyn Lesse 做客 Lex Fridman 第 507 期（时长 2h 33m），介绍 Claude 编写几乎全部 Claude Code 代码后的团队研发模式。元数据涵盖桌面端 Projects、语音交互、多 Agent 平台工程、Rich Sutton 的《苦涩的教训》，以及用 AI 协同解题替代传统编程面试。
+**导读：** Claude Code 负责人 Boris Cherny 与平台工程负责人 Katelyn Lesse 做客 Lex Fridman 第 507 期（时长 2h 33m），介绍 Claude 编写几乎全部 Claude Code 代码后的团队研发模式。元数据涵盖桌面端 Projects、语音交互、多 Agent 平台工程、Rich Sutton 的《苦涩的教训》，以及用 AI 协同解题替代传统编程面试。
 
-## 本周工程博客
+## 本周博客清单
+
+| # | 博客 | 标题 | 发布日期 |
+| :--- | :--- | :--- | ---: |
+| 5 | Simon Willison | [Claude 5.6 Sonnet and Opus, provided Anthropic will let them work for you](https://simonwillison.net/2026/Dec/21/claude-5-6/) | 2026‑12‑21 |
+| 6 | Sebastian Raschka | [Is It Still Worth Learning to Code in the Age of AI?](https://magazine.sebastianraschka.com/p/is-it-still-worth-learning-to-code-60925b42) | 2026‑12‑21 |
+| 7 | Boris Cherny | [We are entering the software singularity](https://borischerny.com/ai/2026/12/21/software-singularity.html) | 2026‑12‑21 |
+| 8 | Nathan Lambert | [Anthropic's guardrails against open science will rapidly increase AI risk](https://www.interconnects.ai/p/anthropics-guardrails-against-open) | 2026‑12‑19 |
+| 9 | Hamel Husain | [Lies, Damned Lies, and AI Benchmarks](https://hamel.dev/blog/posts/benchmarks/) | 2026‑12‑17 |
+| 10 | LangChain Blog | [How current models misbehave](https://www.langchain.com/blog/how-current-models-misbehave) | 2026‑12‑23 |
+| 11 | Hugging Face Blog | [The finest Qwen4 harness adapters: a single LoRA adapter for efficient agentic coding at every reasoning level](https://huggingface.co/blog/qwen4-harness-adapters) | 2026‑12‑18 |
+
+## 博客摘要
 
 ### 5. [Simon Willison：实测 Claude 5.6 Sonnet 与 Opus，以及 Anthropic 封锁预训练研究的社区反弹](https://simonwillison.net/2026/Dec/21/claude-5-6/)
 
@@ -199,4 +204,4 @@ VectorWare 提出用普通可移植 Rust 直接按向量通道组织数据并行
 
 ## 数据来源
 
-日期：`2026-12-24` · X 保留推文：`48` 条 · GitHub 新星：`8` · HN 热帖：`8` · 本周雷达：`11` 项（播客 `4`，博客 `7`） · 付费墙/仅摘录：`1` 篇（`#6`）
+日期：`2026-12-24` · X 保留推文：`48` 条 · GitHub 新星：`8` · HN 热帖：`8` · 本周精选：`11` 项（播客 `4`，博客 `7`） · 付费墙/仅摘录：`1` 篇（`#6`）

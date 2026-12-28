@@ -21,6 +21,7 @@ YT_ROSTER_START = "<!-- ROSTER:YT:START -->"
 YT_ROSTER_END = "<!-- ROSTER:YT:END -->"
 BLOG_ROSTER_START = "<!-- ROSTER:BLOG:START -->"
 BLOG_ROSTER_END = "<!-- ROSTER:BLOG:END -->"
+README_FILENAMES = ("README.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.fr.md")
 
 _LIST_ID_RE = re.compile(r"/lists/(\d+)")
 _TEMP_STATUS_PAREN_RE = re.compile(
@@ -131,11 +132,9 @@ def save_x_starter_roster(repo_root: Path, members: list[dict[str, Any]], list_i
     return target
 
 
-def render_x_roster_markdown(members: list[dict[str, Any]], list_id: str) -> str:
-    """Render clickable Markdown roster for the starter X List."""
-    clean_id = _parse_list_id(list_id)
-    list_url = f"https://x.com/i/lists/{clean_id}"
-
+def render_x_roster_markdown(members: list[dict[str, Any]], list_id: str = DEFAULT_X_LIST_ID) -> str:
+    """Render flat dot-separated clickable links for starter X builders without exposing list URLs."""
+    _ = list_id
     unique: list[dict[str, str]] = []
     seen: set[str] = set()
     for m in members or []:
@@ -150,17 +149,12 @@ def render_x_roster_markdown(members: list[dict[str, Any]], list_id: str) -> str
 
     if not unique:
         return (
-            f"Starter X List: [AI Builders Starter List ({clean_id})]({list_url}) "
-            f"— run `python -m builder_brief.maintainer sync-roster` with `SOCIALDATA_API_KEY` or `X_BEARER_TOKEN` to expand full member links."
+            "Run `python -m builder_brief.maintainer sync-roster` with "
+            "`SOCIALDATA_API_KEY` or `X_BEARER_TOKEN` to sync starter X builder links."
         )
 
     links = [f"[{_escape_md_label(m['name'])}](https://x.com/{m['handle']})" for m in unique]
-    lines = [
-        f"Starter X List: [{list_url}]({list_url}) ({len(unique)} builders)",
-        "",
-        " · ".join(links),
-    ]
-    return "\n".join(lines)
+    return " · ".join(links)
 
 
 def render_youtube_roster_markdown(channels: list[dict[str, Any]]) -> str:
@@ -235,7 +229,7 @@ def sync_readme_rosters(
     x_members: list[dict[str, Any]] | None = None,
     list_id: str | None = None,
 ) -> list[Path]:
-    """Replace only X, YouTube, and Blog roster marker blocks inside README.md and README.zh-CN.md."""
+    """Replace only X, YouTube, and Blog roster marker blocks across supported README files."""
     root = Path(repo_root)
     starter_candidate = root / "config" / "starter-sources.json"
     starter = load_starter_sources(repo_root=root) if starter_candidate.is_file() else load_starter_sources()
@@ -254,7 +248,7 @@ def sync_readme_rosters(
     blog_block = render_blog_roster_markdown(starter_blogs)
 
     updated_paths: list[Path] = []
-    for fname in ("README.md", "README.zh-CN.md"):
+    for fname in README_FILENAMES:
         target = root / fname
         if not target.is_file():
             continue

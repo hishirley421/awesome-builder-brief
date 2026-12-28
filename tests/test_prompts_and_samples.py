@@ -149,7 +149,11 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
         )
 
         morning_prompt = prompts["morning-brief"]
-        self.assertIn("Weekly Radar", morning_prompt)
+        self.assertIn("Weekly Podcast Shortlist", morning_prompt)
+        self.assertIn("Podcast Highlights", morning_prompt)
+        self.assertIn("Weekly Blog Shortlist", morning_prompt)
+        self.assertIn("Blog Summaries", morning_prompt)
+        self.assertNotIn("## Weekly Radar", morning_prompt)
         self.assertIn("U+00A0", morning_prompt)
         self.assertIn("U+2011", morning_prompt)
         self.assertIn("PARTIAL SOURCE DEGRADATION", morning_prompt)
@@ -287,7 +291,8 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             self.assertIn(YT_ROSTER_END, text, fname)
             self.assertIn(BLOG_ROSTER_START, text, fname)
             self.assertIn(BLOG_ROSTER_END, text, fname)
-            self.assertIn(f"https://x.com/i/lists/{list_id}", text, fname)
+            self.assertNotIn(f"https://x.com/i/lists/{list_id}", text, fname)
+            self.assertNotIn("Starter X List:", text, fname)
             self.assertEqual(_extract_marker_body(text, X_ROSTER_START, X_ROSTER_END), expected_x_block, fname)
             yt_body = _extract_marker_body(text, YT_ROSTER_START, YT_ROSTER_END)
             blog_body = _extract_marker_body(text, BLOG_ROSTER_START, BLOG_ROSTER_END)

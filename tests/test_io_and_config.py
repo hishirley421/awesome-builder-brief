@@ -766,7 +766,9 @@ class IoAndConfigTests(unittest.TestCase):
 
             # Invalid keys/values must fail loudly without modifying config.json
             for bad_k, bad_v in (
-                ("language", "klingon"),
+                ("language", ""),
+                ("language", "   "),
+                ("language", "en\nzh"),
                 ("x.enabled", "maybe"),
                 ("x.schedule_time", "25:99"),
                 ("podcast.weekly_day", "funday"),
@@ -958,6 +960,34 @@ class IoAndConfigTests(unittest.TestCase):
 
         self.assertGreater(len(text), 2000)
         self.assertIn("Full engineering paragraph #39", text)
+
+    def test_config_language_allows_any_nonempty_and_bilingual_pair(self) -> None:
+        from builder_brief import config
+
+        with tempfile.TemporaryDirectory() as tmp:
+            u_dir = Path(tmp) / "user"
+            for valid_lang in (
+                "en",
+                "zh",
+                "bilingual",
+                "zh-TW",
+                "ja",
+                "fr",
+                "fa",
+                "bilingual:fr",
+                "bilingual:ja",
+                "bilingual:fa",
+                "bilingual:zh-TW",
+            ):
+                with self.subTest(valid_lang=valid_lang):
+                    cfg, val, _ = config.set_config_value("language", f"  {valid_lang}  ", user_dir=u_dir)
+                    self.assertEqual(val, valid_lang)
+                    self.assertEqual(cfg["language"], valid_lang)
+
+            for bad_lang in ("", "   ", "en\nzh", "en\tzh", "en\rzh", "a" * 65):
+                with self.subTest(bad_lang=bad_lang):
+                    with self.assertRaises(ValueError):
+                        config.set_config_value("language", bad_lang, user_dir=u_dir)
 
 
 if __name__ == "__main__":

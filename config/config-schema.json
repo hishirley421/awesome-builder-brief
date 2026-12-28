@@ -34,11 +34,9 @@
     },
     "language": {
       "type": "string",
-      "enum": [
-        "en",
-        "zh",
-        "bilingual"
-      ]
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Output language code or name (presets: en, zh, bilingual; any language such as ja, fr, fa, zh-TW; or bilingual:<lang> for English-first paragraph-interleaved output)"
     },
     "timezone": {
       "type": "string",
