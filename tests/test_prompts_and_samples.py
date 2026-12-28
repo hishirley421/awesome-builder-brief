@@ -241,7 +241,7 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             self.assertNotIn("Critical Trade-offs & Open Questions", deep_blog, label)
             self.assertNotIn("关键权衡与值得追问的开放问题", deep_blog, label)
 
-        expected_vid = "ZEheHVY89Iw"
+        expected_vid = "Ghu6Od2nCuA"
         for deep_label, deep_text in (
             ("sample-podcast-deep-nav.md", deep_sample),
             ("sample-podcast-deep-nav.zh-CN.md", deep_sample_zh),
@@ -250,7 +250,7 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             ok, errors = verify_deep_nav_markdown(
                 deep_text,
                 video_id=expected_vid,
-                duration_seconds=4246,
+                duration_seconds=9229,
             )
             self.assertTrue(ok, msg=f"verify_deep_nav_markdown failed for {deep_label}: {errors}")
             self.assertEqual(errors, [], deep_label)
@@ -399,6 +399,7 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             self.assertIn("actions/workflows/ci.yml", text, fname)
             self.assertIn("actions/workflows/generate-feeds.yml", text, fname)
             self.assertIn("License-MIT", text, fname)
+            self.assertNotIn("logo=opensourceinitiative", text, fname)
             self.assertIn("Python-3.9", text, fname)
             for badge_tok in ecosystem_badges:
                 self.assertIn(badge_tok, text, f"{fname} missing ecosystem badge {badge_tok}")
@@ -506,6 +507,10 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             self.assertNotIn("16 个", arch_txt, arch_svg_name)
             self.assertNotIn("16 频道", arch_txt, arch_svg_name)
             self.assertIn("17", arch_txt, arch_svg_name)
+            self.assertIn("Notion / Obsidian", arch_txt, arch_svg_name)
+            self.assertNotIn("Slack / Discord", arch_txt, arch_svg_name)
+            self.assertIn(">Slack<", arch_txt, arch_svg_name)
+            self.assertIn(">Discord<", arch_txt, arch_svg_name)
 
         for zh_svg_name in ("docs/assets/architecture-zh-light.svg", "docs/assets/architecture-zh-dark.svg"):
             svg_txt = (REPO_ROOT / zh_svg_name).read_text(encoding="utf-8")

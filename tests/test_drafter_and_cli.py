@@ -1528,14 +1528,14 @@ class DrafterAndCliTests(unittest.TestCase):
         with contextlib.redirect_stdout(out_default):
             rc_default = cli.main(["deep", "--demo", "--repo-root", str(REPO_ROOT)])
         self.assertEqual(rc_default, 0)
-        self.assertIn("https://youtu.be/ZEheHVY89Iw", out_default.getvalue())
+        self.assertIn("https://youtu.be/Ghu6Od2nCuA", out_default.getvalue())
         self.assertNotIn("langchain.com/blog", out_default.getvalue())
 
         out_yt = io.StringIO()
         with contextlib.redirect_stdout(out_yt):
             rc_yt = cli.main(["deep", "--demo", "yt", "--repo-root", str(REPO_ROOT)])
         self.assertEqual(rc_yt, 0)
-        self.assertIn("https://youtu.be/ZEheHVY89Iw", out_yt.getvalue())
+        self.assertIn("https://youtu.be/Ghu6Od2nCuA", out_yt.getvalue())
         self.assertNotIn("langchain.com/blog", out_yt.getvalue())
 
         out_blog = io.StringIO()
