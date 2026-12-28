@@ -187,8 +187,12 @@ class DrafterAndCliTests(unittest.TestCase):
                 ["python3", "/path with spaces/send_telegram.py"],
             )
             self.assertEqual(
-                drafter._split_command('["python3", ""]'),
+                drafter._split_command('["python3", ""]', posix=True),
                 ["[python3,", "]"],
+            )
+            self.assertEqual(
+                drafter._split_command('["python3", ""]', posix=False),
+                ['["python3",', "", "]"],
             )
 
     def test_draft_with_pure_requests_rest_openai_gemini_anthropic(self) -> None:
