@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import copy
+import inspect
+import json
 import os
+import re
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -17,6 +20,7 @@ from builder_brief.blog_fetcher import (
     format_blog_context,
     load_blog_state,
     poll_blogs_live,
+    record_blog_digest,
 )
 from builder_brief.config import (
     CENTRAL_FEED_BASE,
@@ -55,13 +59,20 @@ from builder_brief.gh_hn_fetcher import (
     format_gh_hn_context,
     load_gh_hn_state,
     poll_gh_hn_live,
+    record_gh_hn_digest,
     resolve_since,
 )
 from builder_brief.io_utils import (
     DEFAULT_BROWSER_UA,
+    DEFAULT_LOCAL_RETENTION_DAYS,
+    atomic_json_update,
+    atomic_write_text,
     get_thread_session,
+    prune_local_digests,
+    redact_secret_values,
     redact_secrets,
     resolve_tz,
+    tz_now,
     tz_today,
     url_key,
 )
@@ -83,6 +94,7 @@ from builder_brief.x_fetcher import (
     fetch_x_list,
     format_x_context,
     load_x_state,
+    record_x_digest,
 )
 from builder_brief.x_providers import resolve_x_credentials
 
@@ -385,6 +397,7 @@ def prepare_podcast_week_payload(
     youtube_api_key: str | None = None,
     paid_transcript_api_key: str | None = None,
     now: datetime | None = None,
+    include_transcripts: bool = True,
 ) -> dict[str, Any]:
     """Prepare weekly/biweekly Podcast shortlist payload via central pool or local BYOK, stripping creator analytics."""
     u_dir = Path(user_dir) if user_dir is not None else DEFAULT_USER_DIR
@@ -496,21 +509,25 @@ def prepare_podcast_week_payload(
     )
 
     cache_dir = u_dir / "cache" / "transcripts"
-    resolved_paid_tx_key = _resolve_env_value(
-        "YOUTUBE_TRANSCRIPT_API_KEY",
-        user_dir=u_dir,
-        explicit=paid_transcript_api_key,
-    )
-    grounded = attach_step1_transcripts(
-        survivors,
-        cache_dir=cache_dir,
-        paid_api_key=resolved_paid_tx_key,
-        prefer_free=True,
-        cache_retention_days=retention_days,
-        prune_cache=False,
-        now=now_utc,
-    )
-    episodes = _strip_creator_analytics(grounded, cache_dir=cache_dir)
+    resolved_paid_tx_key = ""
+    if include_transcripts:
+        resolved_paid_tx_key = _resolve_env_value(
+            "YOUTUBE_TRANSCRIPT_API_KEY",
+            user_dir=u_dir,
+            explicit=paid_transcript_api_key,
+        )
+        grounded = attach_step1_transcripts(
+            survivors,
+            cache_dir=cache_dir,
+            paid_api_key=resolved_paid_tx_key,
+            prefer_free=True,
+            cache_retention_days=retention_days,
+            prune_cache=False,
+            now=now_utc,
+        )
+        episodes = _strip_creator_analytics(grounded, cache_dir=cache_dir)
+    else:
+        episodes = _strip_creator_analytics(survivors, cache_dir=cache_dir)
 
     prompts = load_prompts(["podcast-weekly", "translate"], user_dir=u_dir, repo_root=repo_root)
     date_str = (
@@ -524,10 +541,20 @@ def prepare_podcast_week_payload(
         **extra_stats,
         "mode": mode,
         "days": days,
-        "transcripts_available": sum(1 for ep in episodes if not ep.get("transcript_unavailable")),
-        "transcripts_unavailable": sum(1 for ep in episodes if ep.get("transcript_unavailable")),
+        "metadata_only": not include_transcripts,
+        "transcripts_available": (
+            sum(1 for ep in episodes if not ep.get("transcript_unavailable")) if include_transcripts else 0
+        ),
+        "transcripts_unavailable": (
+            sum(1 for ep in episodes if ep.get("transcript_unavailable")) if include_transcripts else 0
+        ),
     }
-    if stats["transcripts_unavailable"] > 0 and not resolved_paid_tx_key and not (os.environ.get("HTTPS_PROXY") or "").strip():
+    if (
+        include_transcripts
+        and stats["transcripts_unavailable"] > 0
+        and not resolved_paid_tx_key
+        and not (os.environ.get("HTTPS_PROXY") or "").strip()
+    ):
         stats["transcript_hint"] = (
             "Some free YouTube captions failed; on cloud/VPS IPs set HTTPS_PROXY or "
             "YOUTUBE_TRANSCRIPT_API_KEY in ~/.awesome-builder-brief/.env for reliable fallback."
@@ -812,4 +839,487 @@ def prepare_gh_hn_payload(
         "context_text": context_text,
         "prompts": prompts,
         "config": eff_cfg,
+    }
+
+
+def _collect_runtime_secrets(user_dir: Path) -> list[str]:
+    keys = (
+        "SOCIALDATA_API_KEY",
+        "X_BEARER_TOKEN",
+        "YOUTUBE_DATA_API_KEY",
+        "YOUTUBE_TRANSCRIPT_API_KEY",
+        "LLM_API_KEY",
+        "HTTPS_PROXY",
+        "HTTP_PROXY",
+    )
+    secrets: list[str] = []
+    file_env = load_env_file(user_dir / ".env")
+    for k in keys:
+        for src in (os.environ.get(k), file_env.get(k)):
+            val = (src or "").strip()
+            if val and val not in secrets:
+                secrets.append(val)
+    return secrets
+
+
+def _read_morning_state(state_dir: Path) -> dict[str, Any]:
+    path = Path(state_dir) / "morning_state.json"
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _format_duration_compact(seconds: int) -> str:
+    sec = max(0, int(seconds or 0))
+    if sec <= 0:
+        return "n/a"
+    mins = sec // 60
+    hours = mins // 60
+    rem_mins = mins % 60
+    if hours > 0:
+        return f"{hours}h {rem_mins:02d}m"
+    return f"{max(1, mins)}m"
+
+
+def _format_morning_podcast_metadata_context(podcast_payload: dict[str, Any]) -> str:
+    episodes = podcast_payload.get("episodes")
+    if not isinstance(episodes, list) or not episodes:
+        return "No qualifying podcast episodes found for this window."
+    lines: list[str] = [
+        f"[Podcast Shortlist Metadata-Only Context] mode={podcast_payload.get('mode', '')} "
+        f"days={podcast_payload.get('days', 7)} episodes={len(episodes)} "
+        "(metadata-only: no transcripts fetched; ground claims strictly in title, description, and chapters)"
+    ]
+    lines.append("")
+    for idx, ep in enumerate(episodes, 1):
+        if not isinstance(ep, dict):
+            continue
+        title = str(ep.get("title") or "Untitled Episode")
+        channel = str(ep.get("channel_name") or ep.get("channel") or ep.get("channel_handle") or "")
+        url = str(ep.get("url") or "")
+        pub = str(ep.get("published_at") or "")
+        dur = int(ep.get("duration_seconds") or 0)
+        vid = str(ep.get("video_id") or "")
+        radar_tag = f" [Radar #{ep['radar_index']}]" if ep.get("radar_index") else ""
+        lines.append(f"--- {idx}.{radar_tag} {title} ({channel})")
+        lines.append(f"[Video ID] {vid} | [URL] {url} | [Published] {pub} | [Duration] {_format_duration_compact(dur)}")
+        desc = str(ep.get("description") or "").strip()
+        if desc:
+            lines.append(f"[Description] {desc[:1200]}")
+        chapters = ep.get("chapters") or []
+        if isinstance(chapters, list) and chapters:
+            chap_str = ", ".join(
+                f"{ch.get('timestamp', '')} {ch.get('title', '')}".strip()
+                for ch in chapters
+                if isinstance(ch, dict)
+            )
+            if chap_str:
+                lines.append(f"[Chapters] {chap_str}")
+        lines.append("")
+    return "\n".join(lines).strip()
+
+
+def _accepts_kwarg(fn: Any, kwarg: str) -> bool:
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return True
+    if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return True
+    return kwarg in params
+
+
+def prepare_morning_payload(
+    cfg: dict[str, Any] | None = None,
+    *,
+    include_weekly: bool = False,
+    live: bool = False,
+    user_dir: Path | None = None,
+    repo_root: Path | None = None,
+    feed_base_url: str | None = None,
+    api_key: str | None = None,
+    provider: str | None = None,
+    youtube_api_key: str | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Compose unified Morning Brief payload (X + GH/HN daily; metadata-only Podcast + Blog on weekend/forced)."""
+    u_dir = Path(user_dir) if user_dir is not None else DEFAULT_USER_DIR
+    base_cfg = cfg if cfg is not None else load_config(u_dir)
+    eff_cfg = _deep_merge_dicts(default_config(), base_cfg)
+
+    tz_name = str(eff_cfg.get("timezone") or "UTC")
+    language = str(eff_cfg.get("language") or "en")
+    prune_configured_local_artifacts(eff_cfg, user_dir=u_dir, now=now)
+
+    now_utc = _normalize_utc_now(now)
+    now_local = now_utc.astimezone(resolve_tz(tz_name))
+    date_str = now_local.strftime("%Y-%m-%d")
+    weekday_name = now_local.strftime("%A").lower()
+    iso_year, iso_week, iso_weekday = now_local.isocalendar()
+    iso_week_str = f"{iso_year}-W{iso_week:02d}"
+
+    morning_state = _read_morning_state(u_dir / "state")
+    last_weekly_iso = str(morning_state.get("last_weekly_iso_week") or "").strip()
+    m_cfg = eff_cfg.get("morning") if isinstance(eff_cfg.get("morning"), dict) else {}
+    include_on_weekend = bool(m_cfg.get("include_weekly_on_weekend", True))
+
+    if include_weekly:
+        eff_include_weekly = True
+    elif include_on_weekend and iso_weekday in (6, 7) and last_weekly_iso != iso_week_str:
+        eff_include_weekly = True
+    else:
+        eff_include_weekly = False
+
+    want_x = bool((eff_cfg.get("x") or {}).get("enabled", True))
+    want_gh_hn = bool((eff_cfg.get("gh_hn") or {}).get("enabled", True))
+    want_podcast = eff_include_weekly and bool((eff_cfg.get("podcast") or {}).get("enabled", True))
+    want_blog = eff_include_weekly and bool((eff_cfg.get("blog") or {}).get("enabled", True))
+
+    enabled_sources: list[str] = []
+    if want_x:
+        enabled_sources.append("x")
+    if want_gh_hn:
+        enabled_sources.append("gh_hn")
+    if want_podcast:
+        enabled_sources.append("podcast")
+    if want_blog:
+        enabled_sources.append("blog")
+
+    secrets = _collect_runtime_secrets(u_dir)
+    source_errors: dict[str, str] = {}
+    succeeded_sources: list[str] = []
+
+    x_payload: dict[str, Any] | None = None
+    gh_hn_payload: dict[str, Any] | None = None
+    podcast_payload: dict[str, Any] | None = None
+    blog_payload: dict[str, Any] | None = None
+
+    if want_x:
+        try:
+            x_kw: dict[str, Any] = {
+                "user_dir": u_dir,
+                "live": live,
+                "repo_root": repo_root,
+                "now": now_utc,
+            }
+            if feed_base_url is not None:
+                x_kw["feed_base_url"] = feed_base_url
+            if api_key is not None:
+                x_kw["api_key"] = api_key
+            if provider is not None:
+                x_kw["provider"] = provider
+            x_payload = prepare_x_payload(eff_cfg, **x_kw)
+            succeeded_sources.append("x")
+        except Exception as exc:
+            source_errors["x"] = redact_secret_values(str(exc).strip() or repr(exc), *secrets)
+
+    if want_gh_hn:
+        try:
+            gh_kw: dict[str, Any] = {
+                "user_dir": u_dir,
+                "live": live,
+                "repo_root": repo_root,
+                "now": now_utc,
+            }
+            if feed_base_url is not None:
+                gh_kw["feed_base_url"] = feed_base_url
+            gh_hn_payload = prepare_gh_hn_payload(eff_cfg, **gh_kw)
+            succeeded_sources.append("gh_hn")
+        except Exception as exc:
+            source_errors["gh_hn"] = redact_secret_values(str(exc).strip() or repr(exc), *secrets)
+
+    if want_podcast:
+        try:
+            p_kw: dict[str, Any] = {
+                "user_dir": u_dir,
+                "live": live,
+                "repo_root": repo_root,
+                "now": now_utc,
+            }
+            if feed_base_url is not None:
+                p_kw["feed_base_url"] = feed_base_url
+            if youtube_api_key is not None:
+                p_kw["youtube_api_key"] = youtube_api_key
+            if _accepts_kwarg(prepare_podcast_week_payload, "include_transcripts"):
+                p_kw["include_transcripts"] = False
+            podcast_payload = prepare_podcast_week_payload(eff_cfg, **p_kw)
+            succeeded_sources.append("podcast")
+        except Exception as exc:
+            source_errors["podcast"] = redact_secret_values(str(exc).strip() or repr(exc), *secrets)
+
+    if want_blog:
+        try:
+            b_kw: dict[str, Any] = {
+                "user_dir": u_dir,
+                "live": live,
+                "repo_root": repo_root,
+                "now": now_utc,
+            }
+            if feed_base_url is not None:
+                b_kw["feed_base_url"] = feed_base_url
+            blog_payload = prepare_blogs_payload(eff_cfg, **b_kw)
+            succeeded_sources.append("blog")
+        except Exception as exc:
+            source_errors["blog"] = redact_secret_values(str(exc).strip() or repr(exc), *secrets)
+
+    if not succeeded_sources:
+        raise RuntimeError(f"All enabled morning brief sources failed: {source_errors}")
+
+    deep_dive_index: list[dict[str, Any]] = []
+    if eff_include_weekly:
+        next_idx = 1
+        if isinstance(podcast_payload, dict):
+            for ep in podcast_payload.get("episodes") or []:
+                if not isinstance(ep, dict):
+                    continue
+                ep["radar_index"] = next_idx
+                deep_dive_index.append(
+                    {
+                        "index": next_idx,
+                        "kind": "podcast",
+                        "source": str(ep.get("channel_name") or ep.get("channel") or ep.get("channel_handle") or ""),
+                        "title": str(ep.get("title") or "Untitled Episode"),
+                        "url": str(ep.get("url") or ""),
+                        "video_id": str(ep.get("video_id") or ""),
+                        "published_at": str(ep.get("published_at") or ""),
+                        "duration_seconds": int(ep.get("duration_seconds") or 0),
+                    }
+                )
+                next_idx += 1
+        if isinstance(blog_payload, dict):
+            for post in blog_payload.get("items") or []:
+                if not isinstance(post, dict):
+                    continue
+                post["radar_index"] = next_idx
+                deep_dive_index.append(
+                    {
+                        "index": next_idx,
+                        "kind": "blog",
+                        "source": str(post.get("blog_name") or post.get("blog_id") or ""),
+                        "title": str(post.get("title") or "Untitled Post"),
+                        "url": str(post.get("url") or ""),
+                        "published_at": str(post.get("published_at") or "")[:10],
+                        "excerpt_only": bool(post.get("excerpt_only")),
+                    }
+                )
+                next_idx += 1
+
+    ctx_parts: list[str] = [
+        f"[Morning Brief Context] date={date_str} weekday={weekday_name} iso_week={iso_week_str} "
+        f"included_weekly={str(eff_include_weekly).lower()} language={language}",
+        f"[Enabled Sources] {', '.join(enabled_sources)} | [Succeeded Sources] {', '.join(succeeded_sources)}",
+    ]
+
+    if source_errors:
+        ctx_parts.append("")
+        ctx_parts.append("[WARNING — PARTIAL SOURCE DEGRADATION]")
+        ctx_parts.append(
+            "One or more morning brief sources failed to load. State honestly that those sources are "
+            "temporarily unavailable today and NEVER invent missing items:"
+        )
+        for src_name, err_msg in source_errors.items():
+            ctx_parts.append(f"- {src_name}: {err_msg}")
+
+    if isinstance(x_payload, dict) and x_payload.get("context_text"):
+        ctx_parts.extend(["", "=== SECTION: X DEEP DEBATES ===", str(x_payload["context_text"]).strip()])
+
+    if isinstance(gh_hn_payload, dict) and gh_hn_payload.get("context_text"):
+        ctx_parts.extend(["", "=== SECTION: GITHUB TRENDING & HACKER NEWS ===", str(gh_hn_payload["context_text"]).strip()])
+
+    if deep_dive_index:
+        ctx_parts.extend(["", "=== WEEKLY RADAR DEEP-DIVE INDEX (#1–#N) ==="])
+        for entry in deep_dive_index:
+            meta = (
+                _format_duration_compact(entry.get("duration_seconds", 0))
+                if entry["kind"] == "podcast"
+                else str(entry.get("published_at") or "")
+            )
+            ctx_parts.append(
+                f"#{entry['index']} [{entry['kind']}] {entry['source']} | {entry['title']} | {entry['url']} | {meta}"
+            )
+
+    if isinstance(podcast_payload, dict):
+        ctx_parts.extend(
+            [
+                "",
+                "=== SECTION: WEEKLY PODCAST HIGHLIGHTS (METADATA-ONLY) ===",
+                _format_morning_podcast_metadata_context(podcast_payload),
+            ]
+        )
+
+    if isinstance(blog_payload, dict) and blog_payload.get("context_text"):
+        ctx_parts.extend(["", "=== SECTION: WEEKLY ENGINEERING BLOGS ===", str(blog_payload["context_text"]).strip()])
+
+    prompts = load_prompts(["morning-brief", "translate"], user_dir=u_dir, repo_root=repo_root)
+
+    return {
+        "kind": "morning",
+        "date": date_str,
+        "weekday": weekday_name,
+        "iso_week": iso_week_str,
+        "included_weekly": eff_include_weekly,
+        "language": language,
+        "enabled_sources": enabled_sources,
+        "succeeded_sources": succeeded_sources,
+        "source_errors": source_errors,
+        "x": x_payload,
+        "gh_hn": gh_hn_payload,
+        "podcast": podcast_payload,
+        "blog": blog_payload,
+        "deep_dive_index": deep_dive_index,
+        "context_text": "\n".join(ctx_parts).strip(),
+        "prompts": prompts,
+        "config": eff_cfg,
+    }
+
+
+_MORNING_H2_RE = re.compile(r"^##\s+(.+?)\s*$")
+_MORNING_FENCE_RE = re.compile(r"^\s*(```|~~~)")
+_MORNING_YT_URL_RE = re.compile(r"https?://(?:www\.|m\.)?(?:youtu\.be|youtube\.com)/", re.IGNORECASE)
+
+
+def _split_morning_sections(markdown_text: str) -> tuple[bool, dict[str, str]]:
+    """Split morning brief Markdown into source buckets by ## section headings (outside fences)."""
+    buckets: dict[str, list[str]] = {"x": [], "gh_hn": [], "radar": [], "blog": [], "podcast": []}
+    current_bucket: str | None = None
+    saw_h2 = False
+    in_fence = False
+    fence_marker = ""
+
+    for line in (markdown_text or "").splitlines():
+        m_fence = _MORNING_FENCE_RE.match(line)
+        if m_fence:
+            marker = m_fence.group(1)
+            if not in_fence:
+                in_fence = True
+                fence_marker = marker
+            elif marker == fence_marker:
+                in_fence = False
+                fence_marker = ""
+            if current_bucket is not None:
+                buckets[current_bucket].append(line)
+            continue
+        if in_fence:
+            if current_bucket is not None:
+                buckets[current_bucket].append(line)
+            continue
+
+        m_h2 = _MORNING_H2_RE.match(line)
+        if m_h2:
+            saw_h2 = True
+            h_low = m_h2.group(1).strip().lower()
+            if "github" in h_low or "hacker news" in h_low or "still trending" in h_low or "持续霸榜" in h_low:
+                current_bucket = "gh_hn"
+            elif "weekly radar" in h_low or "本周雷达" in h_low or "深挖雷达" in h_low:
+                current_bucket = "radar"
+            elif "blog" in h_low or "博客" in h_low:
+                current_bucket = "blog"
+            elif "podcast" in h_low or "播客" in h_low:
+                current_bucket = "podcast"
+            elif "x " in h_low or h_low.startswith("x") or "quick radar" in h_low or "速览雷达" in h_low:
+                current_bucket = "x"
+            else:
+                current_bucket = None
+            if current_bucket is not None:
+                buckets[current_bucket].append(line)
+            continue
+
+        if current_bucket is not None:
+            buckets[current_bucket].append(line)
+
+    return saw_h2, {k: "\n".join(v).strip() for k, v in buckets.items()}
+
+
+def _draft_contains_weekly_content(markdown_text: str, buckets: dict[str, str]) -> bool:
+    if buckets.get("radar") or buckets.get("blog") or buckets.get("podcast"):
+        return True
+    return bool(_MORNING_YT_URL_RE.search(markdown_text or ""))
+
+
+def record_morning_digest(
+    markdown_text: str,
+    state_dir: Path,
+    *,
+    tz_name: str = "UTC",
+    now: datetime | None = None,
+    archive_dir: Path | None = None,
+    retention_days: int = DEFAULT_LOCAL_RETENTION_DAYS,
+    included_weekly: bool | None = None,
+) -> dict[str, Any]:
+    """Commit per-source dedup state and morning_state.json strictly AFTER draft & delivery succeed."""
+    base = Path(state_dir)
+    now_dt = (_normalize_utc_now(now) if now is not None else tz_now(tz_name)).astimezone(resolve_tz(tz_name))
+    today_str = now_dt.strftime("%Y-%m-%d")
+    iso_year, iso_week, _ = now_dt.isocalendar()
+    iso_week_str = f"{iso_year}-W{iso_week:02d}"
+
+    saw_h2, buckets = _split_morning_sections(markdown_text)
+    weekly_delivered = (
+        bool(included_weekly)
+        if included_weekly is not None
+        else _draft_contains_weekly_content(markdown_text, buckets)
+    )
+
+    if saw_h2:
+        x_md = buckets["x"]
+        gh_hn_md = buckets["gh_hn"]
+        radar_non_yt = "\n".join(
+            ln for ln in buckets["radar"].splitlines() if not _MORNING_YT_URL_RE.search(ln)
+        ).strip()
+        blog_md = "\n\n".join(part for part in (buckets["blog"], radar_non_yt) if part).strip()
+    else:
+        x_md = markdown_text
+        gh_hn_md = markdown_text
+        blog_md = markdown_text if weekly_delivered else ""
+
+    x_summary = record_x_digest(x_md, base, tz_name=tz_name) if x_md.strip() else None
+    gh_hn_summary = record_gh_hn_digest(gh_hn_md, base, tz_name=tz_name, now=now_dt) if gh_hn_md.strip() else None
+    blog_summary = (
+        record_blog_digest(blog_md, base, tz_name=tz_name, now=now_dt)
+        if (weekly_delivered and blog_md.strip())
+        else None
+    )
+
+    recorded_iso_week: str | None = None
+    if weekly_delivered:
+        def _mutate_morning(cur: dict[str, Any]) -> dict[str, Any]:
+            updated = dict(cur)
+            updated["last_weekly_iso_week"] = iso_week_str
+            updated["last_weekly_date"] = today_str
+            updated["updated_at"] = now_dt.isoformat()
+            return updated
+
+        saved_morning = atomic_json_update(base / "morning_state.json", _mutate_morning, indent=2)
+        recorded_iso_week = str(saved_morning.get("last_weekly_iso_week") or "")
+
+    archived_path: str | None = None
+    archives_pruned = 0
+    if archive_dir is not None:
+        a_dir = Path(archive_dir)
+        leaf_dir = a_dir if a_dir.name == "morning" else (a_dir / "morning")
+        target = leaf_dir / f"{today_str}.md"
+        atomic_write_text(target, markdown_text)
+        archived_path = str(target)
+        archives_pruned = prune_local_digests(
+            leaf_dir,
+            retention_days=retention_days,
+            tz_name=tz_name,
+            now=now_dt,
+            leaf_subdir=True,
+        )
+
+    return {
+        "date": today_str,
+        "iso_week": iso_week_str,
+        "weekly_delivered": weekly_delivered,
+        "last_weekly_iso_week": recorded_iso_week,
+        "x": x_summary,
+        "gh_hn": gh_hn_summary,
+        "blog": blog_summary,
+        "archived_path": archived_path,
+        "archives_pruned": archives_pruned,
     }

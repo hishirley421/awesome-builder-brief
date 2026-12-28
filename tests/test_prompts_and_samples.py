@@ -47,14 +47,32 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
     def test_all_prompts_load_and_use_pure_markdown_without_feishu_html_whitelist(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             prompts = load_prompts(
-                ["x-digest", "podcast-weekly", "podcast-deep-nav", "blog-weekly", "blog-deep-dive", "gh-hn", "translate"],
+                [
+                    "x-digest",
+                    "podcast-weekly",
+                    "podcast-deep-nav",
+                    "blog-weekly",
+                    "blog-deep-dive",
+                    "gh-hn",
+                    "morning-brief",
+                    "translate",
+                ],
                 user_dir=Path(tmp),
                 repo_root=REPO_ROOT,
             )
 
         self.assertEqual(
             set(prompts.keys()),
-            {"x-digest", "podcast-weekly", "podcast-deep-nav", "blog-weekly", "blog-deep-dive", "gh-hn", "translate"},
+            {
+                "x-digest",
+                "podcast-weekly",
+                "podcast-deep-nav",
+                "blog-weekly",
+                "blog-deep-dive",
+                "gh-hn",
+                "morning-brief",
+                "translate",
+            },
         )
         for name, content in prompts.items():
             self.assertTrue(content.strip(), f"Prompt {name!r} must not be empty")
@@ -128,6 +146,13 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             r"(?m)^\(Category · Language · ★ Total · \+Delta\)$",
         )
 
+        morning_prompt = prompts["morning-brief"]
+        self.assertIn("Weekly Radar", morning_prompt)
+        self.assertIn("U+00A0", morning_prompt)
+        self.assertIn("U+2011", morning_prompt)
+        self.assertIn("PARTIAL SOURCE DEGRADATION", morning_prompt)
+        self.assertNotIn("Reply with any number", morning_prompt)
+
         translate_prompt = prompts["translate"]
         for mode_tok in ("en", "zh", "bilingual"):
             self.assertIn(mode_tok, translate_prompt)
@@ -146,6 +171,8 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
         blog_weekly_sample_zh = resolve_bundled_text("samples", "sample-blog-weekly.zh-CN.md", repo_root=REPO_ROOT)
         blog_deep_sample_zh = resolve_bundled_text("samples", "sample-blog-deep-dive.zh-CN.md", repo_root=REPO_ROOT)
         gh_hn_sample_zh = resolve_bundled_text("samples", "sample-gh-hn.zh-CN.md", repo_root=REPO_ROOT)
+        morning_sample = resolve_bundled_text("samples", "sample-morning-brief.md", repo_root=REPO_ROOT)
+        morning_sample_zh = resolve_bundled_text("samples", "sample-morning-brief.zh-CN.md", repo_root=REPO_ROOT)
 
         for label, sample_text in (
             ("sample-x-digest.md", x_sample),
@@ -154,12 +181,14 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             ("sample-blog-weekly.md", blog_weekly_sample),
             ("sample-blog-deep-dive.md", blog_deep_sample),
             ("sample-gh-hn.md", gh_hn_sample),
+            ("sample-morning-brief.md", morning_sample),
             ("sample-x-digest.zh-CN.md", x_sample_zh),
             ("sample-podcast-weekly.zh-CN.md", weekly_sample_zh),
             ("sample-podcast-deep-nav.zh-CN.md", deep_sample_zh),
             ("sample-blog-weekly.zh-CN.md", blog_weekly_sample_zh),
             ("sample-blog-deep-dive.zh-CN.md", blog_deep_sample_zh),
             ("sample-gh-hn.zh-CN.md", gh_hn_sample_zh),
+            ("sample-morning-brief.zh-CN.md", morning_sample_zh),
         ):
             self.assertTrue(sample_text.strip(), f"{label} must not be empty")
             lowered = sample_text.lower()
@@ -603,6 +632,18 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
                         "",
                         f"{fname} must keep one blank line after heading {ln!r}",
                     )
+
+        for fname in ("sample-morning-brief.md", "sample-morning-brief.zh-CN.md"):
+            text = (REPO_ROOT / "samples" / fname).read_text(encoding="utf-8")
+            rows = [ln for ln in text.splitlines() if re.match(r"^\|\s*\d+\s*\|", ln)]
+            self.assertEqual(len(rows), 11, fname)
+            for row in rows:
+                cells = [c.strip() for c in re.split(r"(?<!\\)\|", row)[1:-1]]
+                self.assertEqual(len(cells), 4, f"{fname} row: {row!r}")
+                src_cell, meta_cell = cells[1], cells[3]
+                self.assertNotIn(" ", src_cell, f"{fname} Source cell has ASCII space: {src_cell!r}")
+                self.assertNotIn(" ", meta_cell, f"{fname} Meta cell has ASCII space: {meta_cell!r}")
+                self.assertNotIn("-", meta_cell, f"{fname} Meta cell has ASCII hyphen: {meta_cell!r}")
 
 
 if __name__ == "__main__":

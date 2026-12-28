@@ -31,8 +31,10 @@ from builder_brief.feed_client import (
     _http_get_json,
     prepare_blogs_payload,
     prepare_gh_hn_payload,
+    prepare_morning_payload,
     prepare_podcast_week_payload,
     prepare_x_payload,
+    record_morning_digest,
 )
 from builder_brief.gh_hn_fetcher import record_gh_hn_digest
 from builder_brief.io_utils import (
@@ -42,11 +44,17 @@ from builder_brief.io_utils import (
     redact_secret_values,
     tz_now,
 )
-from builder_brief.verify_digest import verify_deep_nav_markdown
+from builder_brief.verify_digest import (
+    extract_allowed_url_keys,
+    sanitize_draft_markdown,
+    verify_deep_nav_markdown,
+    verify_digest_markdown,
+)
 from builder_brief.x_fetcher import record_x_digest
 from builder_brief.youtube_transcript import build_chapter_buckets, fetch_transcript
 
-_SUPPORTED_KINDS = frozenset({"x", "podcast-week", "yt", "blog", "blog-deep", "gh-hn"})
+_SUPPORTED_KINDS = frozenset({"x", "podcast-week", "yt", "blog", "blog-deep", "gh-hn", "morning"})
+_REASONING_MODEL_PREFIX_RE = re.compile(r"^(?:.*/)?o[134](?:$|[-_])", re.IGNORECASE)
 _SUPPORTED_PROVIDERS = frozenset({"openai", "gemini", "anthropic"})
 
 _DEFAULT_BASE_URLS = {
@@ -394,14 +402,29 @@ def _build_prompts(
             }
             ctx = json.dumps(fallback_obj, ensure_ascii=False, indent=2)
         user_prompt = f"[Mode: gh-hn]\n\n{ctx}"
+    elif eff_kind == "morning":
+        ctx = str(payload.get("context_text") or "").strip()
+        if not ctx:
+            fallback_obj = {
+                "date": payload.get("date") or "",
+                "included_weekly": bool(payload.get("included_weekly")),
+                "source_errors": payload.get("source_errors") or {},
+                "deep_dive_index": payload.get("deep_dive_index") or [],
+                "x": payload.get("x"),
+                "gh_hn": payload.get("gh_hn"),
+                "podcast": payload.get("podcast"),
+                "blog": payload.get("blog"),
+            }
+            ctx = json.dumps(fallback_obj, ensure_ascii=False, indent=2)
+        user_prompt = f"[Mode: morning]\n\n{ctx}"
     else:
         user_prompt = f"[Mode: yt]\n\n{_format_yt_context(payload)}"
 
     if repair_feedback and repair_feedback.strip():
         user_prompt += (
             "\n\n[VERIFICATION REPAIR FEEDBACK]\n"
-            "Your previous draft failed deterministic timestamp/link verification. "
-            "Fix every issue listed below strictly using verified video_id and transcript timestamps:\n"
+            "Your previous draft failed deterministic verification. "
+            "Fix every issue listed below strictly using verified URLs, metadata, and grounded input context:\n"
             f"{repair_feedback.strip()}"
         )
 
@@ -530,6 +553,24 @@ def _extract_rest_text(provider: str, data: Any) -> str:
     return ""
 
 
+def _resolve_rest_temperature(cfg_env: Mapping[str, str], model: str) -> float | None:
+    raw = (cfg_env.get("LLM_TEMPERATURE") or "").strip()
+    if raw:
+        if raw.lower() in ("unset", "none", "off", "omit", "null"):
+            return None
+        try:
+            return float(raw)
+        except ValueError as exc:
+            raise ValueError(f"Invalid LLM_TEMPERATURE: {raw!r}") from exc
+
+    clean_model = (model or "").strip().lower()
+    if clean_model.startswith("models/"):
+        clean_model = clean_model[len("models/") :]
+    if _REASONING_MODEL_PREFIX_RE.match(clean_model) or "reasoner" in clean_model:
+        return None
+    return 0.2
+
+
 def _draft_via_rest(
     cfg_env: Mapping[str, str],
     system_prompt: str,
@@ -546,6 +587,7 @@ def _draft_via_rest(
     provider = _infer_provider(cfg_env.get("LLM_PROVIDER") or "", base_raw, model_raw)
     base_url = base_raw.rstrip("/") or _DEFAULT_BASE_URLS[provider]
     model = model_raw or _DEFAULT_MODELS[provider]
+    temperature = _resolve_rest_temperature(cfg_env, model)
 
     if provider == "openai":
         endpoint = _join_endpoint(base_url, "/chat/completions")
@@ -555,6 +597,8 @@ def _draft_via_rest(
             messages.append({"role": "system", "content": system_prompt})
         messages.append({"role": "user", "content": user_prompt})
         body: dict[str, Any] = {"model": model, "messages": messages}
+        if temperature is not None:
+            body["temperature"] = temperature
     elif provider == "gemini":
         clean_model = model[len("models/") :] if model.startswith("models/") else model
         suffix = f"/models/{clean_model}:generateContent"
@@ -562,6 +606,8 @@ def _draft_via_rest(
         headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
         combined = f"{system_prompt}\n\n---\n\n{user_prompt}" if system_prompt else user_prompt
         body = {"contents": [{"role": "user", "parts": [{"text": combined}]}]}
+        if temperature is not None:
+            body["generationConfig"] = {"temperature": temperature}
     else:
         endpoint = _join_endpoint(base_url, "/messages")
         headers = {
@@ -578,6 +624,8 @@ def _draft_via_rest(
             "max_tokens": max_tokens,
             "messages": [{"role": "user", "content": user_prompt}],
         }
+        if temperature is not None:
+            body["temperature"] = temperature
         if system_prompt:
             body["system"] = system_prompt
 
@@ -645,6 +693,8 @@ def _resolve_digest_subpath(kind: str, target_id: str, tz_name: str) -> tuple[st
         return "blog-deep-dive", fname
     if kind == "gh-hn":
         return "gh-hn", f"{date_str}.md"
+    if kind == "morning":
+        return "morning", f"{date_str}.md"
     safe_id = re.sub(r"[^A-Za-z0-9_-]", "", (target_id or "").strip())
     fname = f"{date_str}-{safe_id}.md" if safe_id else f"{date_str}.md"
     return "podcast-deep-nav", fname
@@ -745,16 +795,29 @@ def _emit_error(msg: str, env_map: Mapping[str, str] | None = None) -> None:
     print(f"[ERROR] {redact_with_secrets(msg, *secrets)}", file=sys.stderr)
 
 
+def _is_minimal_empty_mock_payload(payload: dict[str, Any]) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    if extract_allowed_url_keys(payload):
+        return False
+    if payload.get("items") or payload.get("episodes") or payload.get("deep_dive_index"):
+        return False
+    if payload.get("stats") or payload.get("source_errors"):
+        return False
+    return len(str(payload.get("context_text") or "").strip()) < 40
+
+
 def run_auto(
     target: str,
     *,
     user_dir: Path | None = None,
     live: bool = False,
     url: str | None = None,
+    include_weekly: bool = False,
     repo_root: Path | None = None,
     env: dict[str, str] | None = None,
 ) -> int:
-    """Headless end-to-end runner for x, podcast-week, yt, blog, blog-deep, or gh-hn."""
+    """Headless end-to-end runner for morning, x, podcast-week, yt, blog, blog-deep, or gh-hn."""
     target_norm = (target or "").strip().lower()
     if target_norm not in _SUPPORTED_KINDS:
         raise ValueError(f"Unsupported auto target: {target!r} (expected one of: {', '.join(sorted(_SUPPORTED_KINDS))})")
@@ -767,76 +830,39 @@ def run_auto(
     tz_name = str(cfg.get("timezone") or "UTC")
     eff_env: Mapping[str, str] = env if env is not None else os.environ
 
-    if target_norm == "x":
-        try:
+    if target_norm in ("yt", "blog-deep") and (not url or not str(url).strip()):
+        _emit_error(f"--url is required when running auto {target_norm}", eff_env)
+        return 2
+
+    target_id = ""
+    try:
+        if target_norm == "x":
             payload = prepare_x_payload(cfg, user_dir=u_dir, live=live, repo_root=repo_root)
-            draft_md = draft_from_payload("x", payload, env=env)
-        except Exception as exc:
-            _emit_error(str(exc).strip() or repr(exc), eff_env)
-            return 1
-        if not draft_md.strip():
-            _emit_error("Draft returned empty output for target 'x'", eff_env)
-            return 1
-        target_id = ""
-    elif target_norm == "podcast-week":
-        try:
+        elif target_norm == "podcast-week":
             payload = prepare_podcast_week_payload(cfg, user_dir=u_dir, live=live, repo_root=repo_root)
-            draft_md = draft_from_payload("podcast-week", payload, env=env)
-        except Exception as exc:
-            _emit_error(str(exc).strip() or repr(exc), eff_env)
-            return 1
-        if not draft_md.strip():
-            _emit_error("Draft returned empty output for target 'podcast-week'", eff_env)
-            return 1
-        target_id = ""
-    elif target_norm == "blog":
-        try:
+        elif target_norm == "blog":
             payload = prepare_blogs_payload(cfg, user_dir=u_dir, live=live, repo_root=repo_root)
-            draft_md = draft_from_payload("blog", payload, env=env)
-        except Exception as exc:
-            _emit_error(str(exc).strip() or repr(exc), eff_env)
-            return 1
-        if not draft_md.strip():
-            _emit_error("Draft returned empty output for target 'blog'", eff_env)
-            return 1
-        target_id = ""
-    elif target_norm == "gh-hn":
-        try:
+        elif target_norm == "gh-hn":
             payload = prepare_gh_hn_payload(cfg, user_dir=u_dir, live=live, repo_root=repo_root)
-            draft_md = draft_from_payload("gh-hn", payload, env=env)
-        except Exception as exc:
-            _emit_error(str(exc).strip() or repr(exc), eff_env)
-            return 1
-        if not draft_md.strip():
-            _emit_error("Draft returned empty output for target 'gh-hn'", eff_env)
-            return 1
-        target_id = ""
-    elif target_norm == "blog-deep":
-        if not url or not str(url).strip():
-            _emit_error("--url is required when running auto blog-deep", eff_env)
-            return 2
-        try:
+        elif target_norm == "morning":
+            payload = prepare_morning_payload(
+                cfg,
+                include_weekly=include_weekly,
+                live=live,
+                user_dir=u_dir,
+                repo_root=repo_root,
+            )
+        elif target_norm == "blog-deep":
             payload = prepare_blog_deep_payload(
                 str(url).strip(),
                 user_dir=u_dir,
                 repo_root=repo_root,
                 cfg=cfg,
             )
-            draft_md = draft_from_payload("blog-deep", payload, env=env)
-        except Exception as exc:
-            _emit_error(str(exc).strip() or repr(exc), eff_env)
-            return 1
-        if not draft_md.strip():
-            _emit_error("Draft returned empty output for target 'blog-deep'", eff_env)
-            return 1
-        target_id = re.sub(r"[^A-Za-z0-9_-]+", "-", str(payload.get("title") or "").lower()).strip("-")[:32]
-        if not target_id:
-            target_id = hashlib.sha256(str(url).strip().encode("utf-8")).hexdigest()[:10]
-    else:
-        if not url or not str(url).strip():
-            _emit_error("--url is required when running auto yt", eff_env)
-            return 2
-        try:
+            target_id = re.sub(r"[^A-Za-z0-9_-]+", "-", str(payload.get("title") or "").lower()).strip("-")[:32]
+            if not target_id:
+                target_id = hashlib.sha256(str(url).strip().encode("utf-8")).hexdigest()[:10]
+        else:
             payload = prepare_yt_payload(
                 str(url).strip(),
                 prefer_free=True,
@@ -845,29 +871,46 @@ def run_auto(
                 cfg=cfg,
                 env=eff_env,
             )
-            video_id = str(payload.get("video_id") or "")
-            duration_seconds = int(payload.get("duration_seconds") or 0)
-            draft_md = draft_from_payload("yt", payload, env=env)
+            target_id = str(payload.get("video_id") or "")
+
+        draft_md = sanitize_draft_markdown(target_norm, draft_from_payload(target_norm, payload, env=env))
+        if target_norm == "yt":
             ok, errors = verify_deep_nav_markdown(
                 draft_md,
-                video_id=video_id,
-                duration_seconds=duration_seconds,
+                video_id=target_id,
+                duration_seconds=int(payload.get("duration_seconds") or 0),
             )
-            if not ok:
-                diagnostics = "\n".join(errors)
-                draft_md = draft_from_payload("yt", payload, env=env, repair_feedback=diagnostics)
+            if ok:
+                ok, errors = verify_digest_markdown("yt", draft_md, payload)
+        else:
+            check_urls = not _is_minimal_empty_mock_payload(payload)
+            ok, errors = verify_digest_markdown(target_norm, draft_md, payload, check_urls=check_urls)
+
+        if not ok:
+            diagnostics = "\n".join(errors)
+            draft_md = sanitize_draft_markdown(
+                target_norm,
+                draft_from_payload(target_norm, payload, env=env, repair_feedback=diagnostics),
+            )
+            if target_norm == "yt":
                 ok, errors = verify_deep_nav_markdown(
                     draft_md,
-                    video_id=video_id,
-                    duration_seconds=duration_seconds,
+                    video_id=target_id,
+                    duration_seconds=int(payload.get("duration_seconds") or 0),
                 )
-            if not ok:
-                _emit_error("Deep-Nav verification failed after retry:\n" + "\n".join(errors), eff_env)
-                return 1
-        except Exception as exc:
-            _emit_error(str(exc).strip() or repr(exc), eff_env)
+                if ok:
+                    ok, errors = verify_digest_markdown("yt", draft_md, payload)
+            else:
+                check_urls = not _is_minimal_empty_mock_payload(payload)
+                ok, errors = verify_digest_markdown(target_norm, draft_md, payload, check_urls=check_urls)
+
+        if not ok:
+            prefix = "Deep-Nav verification failed after retry:\n" if target_norm == "yt" else "Digest verification failed after retry:\n"
+            _emit_error(prefix + "\n".join(errors), eff_env)
             return 1
-        target_id = video_id
+    except Exception as exc:
+        _emit_error(str(exc).strip() or repr(exc), eff_env)
+        return 1
 
     try:
         receipt = dispatch_delivery_hook(draft_md, cfg=cfg, kind=target_norm, target_id=target_id, user_dir=u_dir)
@@ -909,6 +952,18 @@ def run_auto(
                 u_dir / "state",
                 tz_name=tz_name,
                 retention_days=resolve_retention_days(cfg),
+            )
+        except Exception as exc:
+            _emit_error(str(exc).strip() or repr(exc), eff_env)
+            return 1
+    elif target_norm == "morning":
+        try:
+            record_morning_digest(
+                draft_md,
+                u_dir / "state",
+                tz_name=tz_name,
+                retention_days=resolve_retention_days(cfg),
+                included_weekly=bool(payload.get("included_weekly")),
             )
         except Exception as exc:
             _emit_error(str(exc).strip() or repr(exc), eff_env)

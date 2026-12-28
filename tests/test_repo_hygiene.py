@@ -241,6 +241,7 @@ class RepoHygieneTests(unittest.TestCase):
             self.assertIn("builder_brief/prompts/blog-weekly.md", names)
             self.assertIn("builder_brief/prompts/blog-deep-dive.md", names)
             self.assertIn("builder_brief/prompts/gh-hn.md", names)
+            self.assertIn("builder_brief/prompts/morning-brief.md", names)
             self.assertIn("builder_brief/samples/sample-x-digest.md", names)
             self.assertIn("builder_brief/samples/sample-x-digest.zh-CN.md", names)
             self.assertIn("builder_brief/samples/sample-podcast-weekly.zh-CN.md", names)
@@ -251,6 +252,8 @@ class RepoHygieneTests(unittest.TestCase):
             self.assertIn("builder_brief/samples/sample-blog-deep-dive.zh-CN.md", names)
             self.assertIn("builder_brief/samples/sample-gh-hn.md", names)
             self.assertIn("builder_brief/samples/sample-gh-hn.zh-CN.md", names)
+            self.assertIn("builder_brief/samples/sample-morning-brief.md", names)
+            self.assertIn("builder_brief/samples/sample-morning-brief.zh-CN.md", names)
 
 
 if __name__ == "__main__":

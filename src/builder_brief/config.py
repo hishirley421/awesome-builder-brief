@@ -38,7 +38,17 @@ _ENUM_SPECS: dict[str, tuple[str, ...]] = {
     "gh_hn.since": ("auto", "daily", "weekly"),
     "delivery.mode": ("in_chat", "openclaw", "local_file", "custom_command", "mcp_guided"),
 }
-_BOOL_KEYS = frozenset({"onboarding_complete", "x.enabled", "podcast.enabled", "blog.enabled", "gh_hn.enabled"})
+_BOOL_KEYS = frozenset(
+    {
+        "onboarding_complete",
+        "x.enabled",
+        "podcast.enabled",
+        "blog.enabled",
+        "gh_hn.enabled",
+        "morning.enabled",
+        "morning.include_weekly_on_weekend",
+    }
+)
 _INT_MIN_SPECS: dict[str, int] = {
     "x.window_hours": 1,
     "x.per_account_cap": 1,
@@ -47,7 +57,15 @@ _INT_MIN_SPECS: dict[str, int] = {
     "blog.per_blog_cap": 1,
     "delivery.retention_days": 0,
 }
-_HHMM_KEYS = frozenset({"x.schedule_time", "podcast.schedule_time", "blog.schedule_time", "gh_hn.schedule_time"})
+_HHMM_KEYS = frozenset(
+    {
+        "x.schedule_time",
+        "podcast.schedule_time",
+        "blog.schedule_time",
+        "gh_hn.schedule_time",
+        "morning.schedule_time",
+    }
+)
 _NULLABLE_STR_KEYS = frozenset(
     {"x.weekly_day", "podcast.weekly_day", "blog.weekly_day", "gh_hn.weekly_day", "delivery.local_dir", "delivery.command"}
 )
@@ -131,6 +149,11 @@ def default_config() -> dict[str, Any]:
             "schedule_time": "09:00",
             "weekly_day": None,
             "since": "auto",
+        },
+        "morning": {
+            "enabled": True,
+            "schedule_time": "09:00",
+            "include_weekly_on_weekend": True,
         },
         "delivery": {
             "mode": "in_chat",

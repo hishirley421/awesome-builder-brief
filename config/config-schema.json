@@ -362,6 +362,27 @@
         }
       }
     },
+    "morning": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "schedule_time",
+        "include_weekly_on_weekend"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "schedule_time": {
+          "type": "string",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+        },
+        "include_weekly_on_weekend": {
+          "type": "boolean"
+        }
+      }
+    },
     "delivery": {
       "type": "object",
       "additionalProperties": false,
