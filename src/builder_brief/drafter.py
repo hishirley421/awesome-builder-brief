@@ -958,12 +958,18 @@ def run_auto(
             return 1
     elif target_norm == "morning":
         try:
+            has_weekly_data = bool(payload.get("included_weekly")) and (
+                (payload.get("podcast") is not None)
+                or (payload.get("blog") is not None)
+                or bool(payload.get("episodes"))
+                or bool(payload.get("deep_dive_index"))
+            )
             record_morning_digest(
                 draft_md,
                 u_dir / "state",
                 tz_name=tz_name,
                 retention_days=resolve_retention_days(cfg),
-                included_weekly=bool(payload.get("included_weekly")),
+                included_weekly=has_weekly_data,
             )
         except Exception as exc:
             _emit_error(str(exc).strip() or repr(exc), eff_env)

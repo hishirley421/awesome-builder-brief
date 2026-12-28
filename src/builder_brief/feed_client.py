@@ -1108,9 +1108,11 @@ def prepare_morning_payload(
                 )
                 next_idx += 1
 
+    has_weekly_data = (podcast_payload is not None) or (blog_payload is not None)
+
     ctx_parts: list[str] = [
         f"[Morning Brief Context] date={date_str} weekday={weekday_name} iso_week={iso_week_str} "
-        f"included_weekly={str(eff_include_weekly).lower()} language={language}",
+        f"included_weekly={str(has_weekly_data).lower()} language={language}",
         f"[Enabled Sources] {', '.join(enabled_sources)} | [Succeeded Sources] {', '.join(succeeded_sources)}",
     ]
 
@@ -1161,7 +1163,7 @@ def prepare_morning_payload(
         "date": date_str,
         "weekday": weekday_name,
         "iso_week": iso_week_str,
-        "included_weekly": eff_include_weekly,
+        "included_weekly": has_weekly_data,
         "language": language,
         "enabled_sources": enabled_sources,
         "succeeded_sources": succeeded_sources,
@@ -1258,10 +1260,11 @@ def record_morning_digest(
     iso_week_str = f"{iso_year}-W{iso_week:02d}"
 
     saw_h2, buckets = _split_morning_sections(markdown_text)
+    has_draft_weekly = _draft_contains_weekly_content(markdown_text, buckets)
     weekly_delivered = (
-        bool(included_weekly)
+        (bool(included_weekly) and (has_draft_weekly or not saw_h2))
         if included_weekly is not None
-        else _draft_contains_weekly_content(markdown_text, buckets)
+        else has_draft_weekly
     )
 
     if saw_h2:

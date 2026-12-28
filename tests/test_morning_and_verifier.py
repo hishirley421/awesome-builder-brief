@@ -352,6 +352,70 @@ class MorningAndVerifierTests(unittest.TestCase):
                         now=wed_dt,
                     )
 
+    def test_saturday_dual_weekly_outage_allows_sunday_automatic_weekly_retry(self) -> None:
+        from builder_brief import config, drafter, feed_client
+
+        with tempfile.TemporaryDirectory() as tmp:
+            u_dir = Path(tmp) / "user"
+            _seed_prompts(u_dir)
+            cfg = config.default_config()
+            config.save_config(cfg, u_dir)
+
+            sat_dt = datetime(2026, 12, 26, 9, 0, tzinfo=timezone.utc)  # Saturday 2026-W52
+            sun_dt = datetime(2026, 12, 27, 9, 0, tzinfo=timezone.utc)  # Sunday 2026-W52
+
+            def _sat_weekly_fail(url: str, **kwargs):
+                if url.endswith("/feed-podcasts-pool.json") or url.endswith("/feed-blogs.json"):
+                    raise RuntimeError("Weekly upstream 503")
+                return _fake_central_get(url, **kwargs)
+
+            sat_daily_only_md = (
+                "# Morning Brief · 2026-12-26\n\n"
+                "## X Deep Debates\n\n"
+                "### 1. [FP8 KV Cache](https://x.com/builder1/status/2001)\n\n"
+                "Weekly podcast and blog sources were temporarily unavailable today.\n\n"
+                "## GitHub Trending & Hacker News\n\n"
+                "### 1. [vllm-project/vllm](https://github.com/vllm-project/vllm) (Serving · Python · ★ 99,416 · +55 today)\n\n"
+                "PagedAttention engine.\n"
+            )
+
+            with patch("builder_brief.feed_client._http_get_json", side_effect=_sat_weekly_fail):
+                sat_payload = feed_client.prepare_morning_payload(
+                    cfg=cfg,
+                    user_dir=u_dir,
+                    repo_root=REPO_ROOT,
+                    now=sat_dt,
+                )
+            self.assertFalse(sat_payload["included_weekly"])
+            self.assertIsNone(sat_payload["podcast"])
+            self.assertIsNone(sat_payload["blog"])
+            self.assertIn("podcast", sat_payload["source_errors"])
+            self.assertIn("blog", sat_payload["source_errors"])
+
+            # End-to-end drafter.run_auto on Saturday must NOT record last_weekly_iso_week
+            with patch("builder_brief.drafter.prepare_morning_payload", return_value=sat_payload), patch(
+                "builder_brief.drafter.draft_from_payload", return_value=sat_daily_only_md
+            ):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    rc = drafter.run_auto("morning", user_dir=u_dir, repo_root=REPO_ROOT)
+            self.assertEqual(rc, 0)
+            self.assertFalse((u_dir / "state" / "morning_state.json").exists())
+
+            # Sunday automatically retries weekly sources since Saturday delivered zero weekly content
+            with patch("builder_brief.feed_client._http_get_json", side_effect=_fake_central_get), patch(
+                "builder_brief.feed_client.attach_step1_transcripts",
+                side_effect=AssertionError("morning mode must NOT call attach_step1_transcripts"),
+            ):
+                sun_payload = feed_client.prepare_morning_payload(
+                    cfg=cfg,
+                    user_dir=u_dir,
+                    repo_root=REPO_ROOT,
+                    now=sun_dt,
+                )
+            self.assertTrue(sun_payload["included_weekly"])
+            self.assertIsNotNone(sun_payload["podcast"])
+            self.assertIsNotNone(sun_payload["blog"])
+
     def test_verify_digest_markdown_enforces_url_whitelist_ir_leaks_and_table_sanitization(self) -> None:
         from builder_brief.verify_digest import sanitize_draft_markdown, verify_digest_markdown
 
