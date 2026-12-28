@@ -353,7 +353,7 @@ class IoAndConfigTests(unittest.TestCase):
             # Repo starter-sources.json loads cleanly
             starter = config.load_starter_sources()
             self.assertEqual(starter["x"]["list_id"], "2122626655709729074")
-            self.assertEqual(len(starter["youtube_channels"]), 16)
+            self.assertEqual(len(starter["youtube_channels"]), 17)
 
             # importlib.resources fallback when repo checkout root is absent (wheel / zip archive)
             # Enforce Python 3.9/3.10 single-argument Traversable.joinpath(child) semantics.

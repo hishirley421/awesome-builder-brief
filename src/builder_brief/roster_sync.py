@@ -23,6 +23,25 @@ BLOG_ROSTER_START = "<!-- ROSTER:BLOG:START -->"
 BLOG_ROSTER_END = "<!-- ROSTER:BLOG:END -->"
 
 _LIST_ID_RE = re.compile(r"/lists/(\d+)")
+_TEMP_STATUS_PAREN_RE = re.compile(
+    r"\s*\((?:"
+    r"will\s+be\s+back\b[^)]*|"
+    r"back\s+(?:on|in|soon)\b[^)]*|"
+    r"ooo\b[^)]*|"
+    r"out\s+of\s+office\b[^)]*|"
+    r"on\s+(?:vacation|holiday|leave|break|pto|sabbatical)\b[^)]*|"
+    r"away\s+until\b[^)]*|"
+    r"taking\s+a\s+break\b[^)]*"
+    r")\)",
+    re.IGNORECASE,
+)
+
+
+def _clean_member_display_name(name: str) -> str:
+    """Strip temporary OOO/vacation status parentheticals while keeping real subtitles."""
+    text = str(name or "").strip()
+    cleaned = _TEMP_STATUS_PAREN_RE.sub("", text).strip()
+    return re.sub(r"\s+", " ", cleaned)
 
 
 def _parse_list_id(raw_list_id: str | int) -> str:
@@ -97,8 +116,18 @@ def fetch_x_list_members(
 def save_x_starter_roster(repo_root: Path, members: list[dict[str, Any]], list_id: str) -> Path:
     """Persist fetched starter X List members into config/x-starter-roster.json."""
     parsed_id = _parse_list_id(list_id)
+    cleaned_members: list[dict[str, Any]] = []
+    for m in members:
+        if not isinstance(m, dict):
+            continue
+        item = dict(m)
+        raw_name = str(item.get("name") or "")
+        if raw_name:
+            cleaned_name = _clean_member_display_name(raw_name)
+            item["name"] = cleaned_name or str(item.get("handle") or "").lstrip("@").strip()
+        cleaned_members.append(item)
     target = Path(repo_root) / "config" / "x-starter-roster.json"
-    atomic_json_write(target, {"list_id": parsed_id, "members": list(members)}, indent=2)
+    atomic_json_write(target, {"list_id": parsed_id, "members": cleaned_members}, indent=2)
     return target
 
 
@@ -116,7 +145,7 @@ def render_x_roster_markdown(members: list[dict[str, Any]], list_id: str) -> str
         if not handle or handle.lower() in seen:
             continue
         seen.add(handle.lower())
-        name = str(m.get("name") or handle).strip() or handle
+        name = _clean_member_display_name(str(m.get("name") or handle)) or handle
         unique.append({"handle": handle, "name": name})
 
     if not unique:

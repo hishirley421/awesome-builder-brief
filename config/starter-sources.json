@@ -117,6 +117,13 @@
       "name": "LangChain",
       "category": "vendor_filtered",
       "weight": 1.0
+    },
+    {
+      "handle": "syntaxfm",
+      "channel_id": "UCyU5wkjgQYGRB0hIHMwm2Sg",
+      "name": "Syntax",
+      "category": "mixed",
+      "weight": 1.0
     }
   ],
   "guest_watchlist": [

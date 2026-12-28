@@ -232,7 +232,7 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
         list_id = str(starter["x"]["list_id"])
         self.assertEqual(list_id, "2122626655709729074")
         channels = list(starter["youtube_channels"])
-        self.assertEqual(len(channels), 16)
+        self.assertEqual(len(channels), 17)
         blogs = list(starter["blogs"])
         self.assertEqual(len(blogs), 14)
 

@@ -1908,6 +1908,25 @@ class FeedClientAndRosterTests(unittest.TestCase):
             self.assertEqual(p_live["since"], "weekly")
             self.assertEqual(mock_live.call_count, 1)
 
+    def test_render_x_roster_strips_temporary_status_parentheticals(self) -> None:
+        from builder_brief.config import DEFAULT_X_LIST_ID
+        from builder_brief.roster_sync import _clean_member_display_name, render_x_roster_markdown
+
+        self.assertEqual(_clean_member_display_name("Matt Pocock (will be back 1st Jan)"), "Matt Pocock")
+        self.assertEqual(_clean_member_display_name("Alice Builder (OOO until Monday)"), "Alice Builder")
+        self.assertEqual(_clean_member_display_name("Bob Dev (out of office)"), "Bob Dev")
+        self.assertEqual(_clean_member_display_name("Carol Eng (on vacation)"), "Carol Eng")
+        self.assertEqual(_clean_member_display_name("Lilian Weng (Lil'Log)"), "Lilian Weng (Lil'Log)")
+
+        members = [
+            {"id": "1", "handle": "mattpocockuk", "name": "Matt Pocock (will be back 1st Jan)"},
+            {"id": "2", "handle": "lilianweng", "name": "Lilian Weng (Lil'Log)"},
+        ]
+        rendered = render_x_roster_markdown(members, DEFAULT_X_LIST_ID)
+        self.assertIn("[Matt Pocock](https://x.com/mattpocockuk)", rendered)
+        self.assertNotIn("will be back", rendered)
+        self.assertIn("[Lilian Weng (Lil'Log)](https://x.com/lilianweng)", rendered)
+
 
 if __name__ == "__main__":
     unittest.main()

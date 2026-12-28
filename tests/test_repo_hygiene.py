@@ -20,14 +20,14 @@ if str(REPO_ROOT) not in sys.path:
 
 
 class RepoHygieneTests(unittest.TestCase):
-    def test_starter_sources_pins_exact_x_list_and_16_youtube_channels(self) -> None:
+    def test_starter_sources_pins_exact_x_list_and_17_youtube_channels(self) -> None:
         starter_path = REPO_ROOT / "config" / "starter-sources.json"
         data = json.loads(starter_path.read_text(encoding="utf-8"))
 
         self.assertEqual(data["x"]["list_id"], "2122626655709729074")
 
         channels = data["youtube_channels"]
-        self.assertEqual(len(channels), 16)
+        self.assertEqual(len(channels), 17)
 
         expected_handles = {
             "dwarkeshpatel",
@@ -46,6 +46,7 @@ class RepoHygieneTests(unittest.TestCase):
             "lexfridman",
             "RyanLPeterman",
             "LangChain",
+            "syntaxfm",
         }
         handles = {ch["handle"] for ch in channels}
         self.assertEqual(handles, expected_handles)
@@ -64,6 +65,8 @@ class RepoHygieneTests(unittest.TestCase):
         by_handle = {ch["handle"]: ch for ch in channels}
         self.assertEqual(by_handle["aiDotEngineer"]["category"], "talk")
         self.assertEqual(by_handle["LangChain"]["category"], "vendor_filtered")
+        self.assertEqual(by_handle["syntaxfm"]["channel_id"], "UCyU5wkjgQYGRB0hIHMwm2Sg")
+        self.assertEqual(by_handle["syntaxfm"]["category"], "mixed")
         self.assertTrue(by_handle["ycombinator"].get("light_ai_filter"))
 
         for ch in channels:
