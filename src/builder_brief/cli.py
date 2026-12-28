@@ -258,11 +258,16 @@ def _run_auto_with_progress(
     repo_root: Path | None = None,
     out_path: str | None = None,
 ) -> int:
-    with WallBreakerProgress(total_steps=3, title=title, stream=sys.stderr) as progress:
-        progress.advance(step_label, completed=1)
-        if out_path:
-            buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
+    real_stdout = sys.stdout
+    real_stderr = sys.stderr
+    out_buf = io.StringIO()
+    err_buf = io.StringIO()
+    rc = 1
+
+    try:
+        with WallBreakerProgress(total_steps=3, title=title, stream=real_stderr) as progress:
+            progress.advance(step_label, completed=1)
+            with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
                 rc = run_auto(
                     target,
                     user_dir=user_dir,
@@ -272,24 +277,28 @@ def _run_auto_with_progress(
                     repo_root=repo_root,
                 )
             if rc == 0:
-                atomic_write_text(Path(out_path).expanduser(), buf.getvalue())
                 progress.finish(done_label)
             else:
                 progress.note("ERR", "Brief generation failed")
-            return rc
-        rc = run_auto(
-            target,
-            user_dir=user_dir,
-            live=live,
-            url=url,
-            include_weekly=include_weekly,
-            repo_root=repo_root,
-        )
+    finally:
+        captured_err = err_buf.getvalue()
+        if captured_err:
+            real_stderr.write(captured_err)
+            flush_err = getattr(real_stderr, "flush", None)
+            if callable(flush_err):
+                flush_err()
+
+    captured_out = out_buf.getvalue()
+    if out_path:
         if rc == 0:
-            progress.finish(done_label)
-        else:
-            progress.note("ERR", "Brief generation failed")
-        return rc
+            atomic_write_text(Path(out_path).expanduser(), captured_out)
+    elif captured_out:
+        real_stdout.write(captured_out)
+        flush_out = getattr(real_stdout, "flush", None)
+        if callable(flush_out):
+            flush_out()
+
+    return rc
 
 
 def _cmd_morning(args: argparse.Namespace) -> int:

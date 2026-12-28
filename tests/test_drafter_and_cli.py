@@ -1309,6 +1309,75 @@ class DrafterAndCliTests(unittest.TestCase):
             self.assertIn("\033[?25l", err_tty.getvalue())
             self.assertIn("\033[?25h", err_tty.getvalue())
 
+    def test_run_auto_with_progress_flushes_cursor_before_replaying_stdout_and_stderr(self) -> None:
+        from builder_brief import cli
+
+        class _SharedStream(io.StringIO):
+            def __init__(self, name: str, log: list[tuple[str, str]], *, tty: bool) -> None:
+                super().__init__()
+                self._name = name
+                self._log = log
+                self._tty = tty
+
+            def isatty(self) -> bool:
+                return self._tty
+
+            def write(self, s: str) -> int:
+                self._log.append((self._name, s))
+                return super().write(s)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            u_dir = _seed_user_dir(Path(tmp))
+
+            # 1. Success path: progress exit (\033[?25h) precedes brief stdout on shared TTY
+            events_ok: list[tuple[str, str]] = []
+            shared_out = _SharedStream("stdout", events_ok, tty=True)
+            shared_err = _SharedStream("stderr", events_ok, tty=True)
+
+            def _fake_run_auto_ok(*args, **kwargs) -> int:
+                print("# Morning Brief\n\nClean body without ANSI.\n")
+                return 0
+
+            with patch.dict(os.environ, {"TERM": "xterm-256color"}, clear=True), patch(
+                "builder_brief.cli.run_auto", side_effect=_fake_run_auto_ok
+            ):
+                with contextlib.redirect_stdout(shared_out), contextlib.redirect_stderr(shared_err):
+                    rc_ok = cli.main(["morning", "--user-dir", str(u_dir)])
+
+            self.assertEqual(rc_ok, 0)
+            self.assertNotIn("\033[", shared_out.getvalue())
+            self.assertIn("# Morning Brief", shared_out.getvalue())
+
+            cursor_restore_idx = max(
+                idx for idx, (stream, chunk) in enumerate(events_ok) if stream == "stderr" and "\033[?25h" in chunk
+            )
+            stdout_idx = min(
+                idx for idx, (stream, chunk) in enumerate(events_ok) if stream == "stdout" and "# Morning Brief" in chunk
+            )
+            self.assertLess(cursor_restore_idx, stdout_idx)
+
+            # 2. Failure path: progress exit (\033[?25h) precedes replayed stderr [ERROR] text
+            events_err: list[tuple[str, str]] = []
+            fail_out = _SharedStream("stdout", events_err, tty=True)
+            fail_err = _SharedStream("stderr", events_err, tty=True)
+
+            def _fake_run_auto_fail(*args, **kwargs) -> int:
+                print("[ERROR] upstream failed", file=sys.stderr)
+                return 1
+
+            with patch.dict(os.environ, {"TERM": "xterm-256color"}, clear=True), patch(
+                "builder_brief.cli.run_auto", side_effect=_fake_run_auto_fail
+            ):
+                with contextlib.redirect_stdout(fail_out), contextlib.redirect_stderr(fail_err):
+                    rc_fail = cli.main(["deep", "https://youtu.be/ZEheHVY89Iw", "--user-dir", str(u_dir)])
+
+            self.assertEqual(rc_fail, 1)
+            self.assertEqual(fail_out.getvalue(), "")
+            err_text = fail_err.getvalue()
+            self.assertIn("\033[?25h", err_text)
+            self.assertIn("[ERROR] upstream failed", err_text)
+            self.assertLess(err_text.index("\033[?25h"), err_text.index("[ERROR] upstream failed"))
+
     def test_doctor_online_youtube_failure_classification_and_remediation(self) -> None:
         from builder_brief import cli
 
