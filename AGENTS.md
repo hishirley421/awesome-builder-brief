@@ -31,7 +31,7 @@
 
 ## 4. Public Repo Hygiene & Pre-Push Verification Gate
 
-- **Starter roster marker sync**: Keep `config/starter-sources.json`, `README.md`, and `README.zh-CN.md` synchronized via `<!-- ROSTER:X:START/END -->`, `<!-- ROSTER:YT:START/END -->`, and `<!-- ROSTER:BLOG:START/END -->` (`python -m builder_brief.maintainer sync-roster`). Ensure bundled assets under `config/`, `prompts/`, and `samples/` stay included in `setup.py` / `MANIFEST.in`.
+- **Starter roster marker sync**: Keep `config/starter-sources.json` and all 5 READMEs (`README.md`, `README.zh-CN.md`, `README.zh-TW.md`, `README.ja.md`, `README.fr.md`) synchronized via `<!-- ROSTER:X:START/END -->`, `<!-- ROSTER:YT:START/END -->`, and `<!-- ROSTER:BLOG:START/END -->` (`python -m builder_brief.maintainer sync-roster`). Ensure bundled assets under `config/`, `prompts/`, and `samples/` stay included in `setup.py` / `MANIFEST.in`.
 - **Never commit** `.env`, local caches/logs, real tokens, broken relative Markdown links, or absolute personal home directory paths.
 - **Run all offline checks before every push**:
   1. `PYTHONPATH=src python3 -m unittest discover -s tests -v` (100% offline, all tests passing)

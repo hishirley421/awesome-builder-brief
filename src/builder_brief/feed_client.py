@@ -10,6 +10,7 @@ import re
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import requests
 
@@ -1180,14 +1181,220 @@ def prepare_morning_payload(
 
 
 _MORNING_H2_RE = re.compile(r"^##\s+(.+?)\s*$")
+_MORNING_H3_RE = re.compile(r"^###\s+(.+?)\s*$")
 _MORNING_FENCE_RE = re.compile(r"^\s*(```|~~~)")
 _MORNING_YT_URL_RE = re.compile(r"https?://(?:www\.|m\.)?(?:youtu\.be|youtube\.com)/", re.IGNORECASE)
+_MORNING_MD_LINK_RE = re.compile(r"(?<!!)\[[^\]]*\]\((https?://[^)\s]+)(?:\s+[\"'][^\"']*[\"'])?\)")
+_MORNING_X_STATUS_RE = re.compile(
+    r"https?://(?:www\.|m\.|mobile\.)?(?:x\.com|twitter\.com)/[^/\s]+/status/\d+",
+    re.IGNORECASE,
+)
+_MORNING_X_AUTHOR_BULLET_RE = re.compile(
+    r"^[-*]\s+\[@[^\]]+\]\(https?://(?:www\.|m\.|mobile\.)?(?:x\.com|twitter\.com)/",
+    re.IGNORECASE,
+)
+_MORNING_X_WORD_RE = re.compile(r"(?:^|[^a-z0-9])x(?:$|[^a-z0-9])")
+_MORNING_ARTICLES_WORD_RE = re.compile(r"(?:^|[^a-z])articles(?:$|[^a-z])")
+_MORNING_TABLE_SEP_RE = re.compile(r"^\|\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?$")
+_MORNING_SKIP_HEADINGS = frozenset(
+    {
+        "30-second scan",
+        "30 second scan",
+        "30秒速览",
+        "30 秒速览",
+        "30秒速覽",
+        "30 秒速覽",
+        "sources",
+        "references",
+        "links",
+        "数据来源",
+        "資料來源",
+        "来源",
+        "來源",
+        "出典",
+        "ソース",
+    }
+)
+_MORNING_WEEKLY_HEADING_KEYWORDS = (
+    "weekly radar",
+    "本周雷达",
+    "本週雷達",
+    "深挖雷达",
+    "深挖雷達",
+    "podcast",
+    "播客",
+    "ポッドキャスト",
+    "blog",
+    "博客",
+    "部落格",
+    "ブログ",
+    "article briefs",
+)
+
+
+def _match_morning_h2_bucket(heading_text: str) -> str | None:
+    """Map known localized Morning Brief ## headings to a source bucket or '_skip'."""
+    h_low = heading_text.strip().lower()
+    h_norm = re.sub(r"[:：\-\u2014\s]+$", "", h_low).strip()
+    if (
+        h_norm in _MORNING_SKIP_HEADINGS
+        or "30-second" in h_norm
+        or "30 second" in h_norm
+        or "30秒" in h_norm
+        or "30 秒" in h_norm
+        or "aperçu" in h_norm
+        or h_norm.startswith(("sources", "数据来源", "資料來源", "出典", "ソース", "références"))
+    ):
+        return "_skip"
+    if any(k in h_low for k in ("weekly radar", "本周雷达", "本週雷達", "深挖雷达", "深挖雷達")):
+        return "radar"
+    if any(k in h_low for k in ("podcast", "播客", "ポッドキャスト")):
+        return "podcast"
+    if (
+        any(k in h_low for k in ("blog", "博客", "部落格", "ブログ", "article briefs"))
+        or _MORNING_ARTICLES_WORD_RE.search(h_low)
+    ):
+        return "blog"
+    if any(
+        k in h_low
+        for k in (
+            "github",
+            "hacker news",
+            "still trending",
+            "持续霸榜",
+            "持續霸榜",
+            "ハッカーニュース",
+            "トレンド",
+            "tendance",
+        )
+    ):
+        return "gh_hn"
+    if _MORNING_X_WORD_RE.search(h_low) or any(
+        k in h_low for k in ("quick radar", "速览雷达", "速覽雷達", "クイックレーダー", "radar rapide", "débats")
+    ):
+        return "x"
+    return None
+
+
+def _classify_morning_url_host(url: str) -> str:
+    """Classify an HTTP(S) URL by host into x, gh_hn, podcast, or blog."""
+    try:
+        parsed = urlparse(url.strip())
+    except ValueError:
+        return ""
+    if parsed.scheme.lower() not in {"http", "https"}:
+        return ""
+    host = (parsed.hostname or "").lower()
+    if not host:
+        return ""
+    for prefix in ("www.", "m.", "mobile."):
+        if host.startswith(prefix):
+            host = host[len(prefix) :]
+    if host in {"x.com", "twitter.com"}:
+        return "x"
+    if host in {"github.com", "news.ycombinator.com"}:
+        return "gh_hn"
+    if host in {"youtu.be", "youtube.com"}:
+        return "podcast"
+    return "blog"
+
+
+def _classify_unmatched_morning_section(section_lines: list[str], *, section_index: int) -> str | None:
+    """Language-agnostic fallback classifier for unmatched ## sections using URL hosts."""
+    h3_items: list[tuple[list[str], list[str]]] = []
+    table_row_urls: list[list[str]] = []
+    bullet_lines: list[str] = []
+    in_fence = False
+    fence_marker = ""
+
+    for line in section_lines[1:]:
+        m_fence = _MORNING_FENCE_RE.match(line)
+        if m_fence:
+            marker = m_fence.group(1)
+            if not in_fence:
+                in_fence = True
+                fence_marker = marker
+            elif marker == fence_marker:
+                in_fence = False
+                fence_marker = ""
+            continue
+        if in_fence:
+            continue
+
+        if _MORNING_H3_RE.match(line):
+            h3_items.append((_MORNING_MD_LINK_RE.findall(line), []))
+            continue
+        urls = _MORNING_MD_LINK_RE.findall(line)
+        if h3_items:
+            h3_items[-1][1].extend(urls)
+            continue
+
+        stripped = line.strip()
+        if stripped.startswith("|") and not _MORNING_TABLE_SEP_RE.match(stripped) and urls:
+            table_row_urls.append(urls)
+        elif stripped.startswith(("- ", "* ")):
+            bullet_lines.append(stripped)
+
+    if h3_items:
+        counts = {"x": 0, "podcast": 0, "gh_hn": 0, "gh_hn_candidate": 0, "blog": 0}
+        for h3_urls, body_urls in h3_items:
+            h3_kinds = [_classify_morning_url_host(u) for u in h3_urls]
+            has_hn_body = any("news.ycombinator.com" in u.lower() for u in body_urls)
+            if "podcast" in h3_kinds:
+                counts["podcast"] += 1
+            elif "x" in h3_kinds:
+                counts["x"] += 1
+            elif "gh_hn" in h3_kinds:
+                counts["gh_hn"] += 1
+            elif has_hn_body and "blog" in h3_kinds:
+                counts["gh_hn_candidate"] += 1
+            elif "blog" in h3_kinds:
+                counts["blog"] += 1
+
+        gh_total = counts["gh_hn"] + counts["gh_hn_candidate"]
+        if counts["podcast"] > 0 and counts["podcast"] >= max(counts["x"], gh_total, counts["blog"]):
+            return "podcast"
+        if counts["x"] > 0 and counts["x"] >= max(gh_total, counts["blog"]):
+            return "x"
+        if gh_total > 0 and (
+            (counts["gh_hn"] > 0 and gh_total >= counts["blog"]) or counts["gh_hn_candidate"] > counts["blog"]
+        ):
+            return "gh_hn"
+        if counts["blog"] > 0:
+            return "blog"
+        return None
+
+    if table_row_urls:
+        seen_kinds: set[str] = set()
+        for row_urls in table_row_urls:
+            row_kinds = {_classify_morning_url_host(u) for u in row_urls} - {""}
+            if "podcast" in row_kinds:
+                seen_kinds.add("podcast")
+            elif "x" in row_kinds:
+                seen_kinds.add("x")
+            elif "gh_hn" in row_kinds:
+                seen_kinds.add("gh_hn")
+            elif "blog" in row_kinds:
+                seen_kinds.add("blog")
+        if "podcast" in seen_kinds and "blog" in seen_kinds:
+            return "radar"
+        for kind in ("podcast", "blog", "x", "gh_hn"):
+            if kind in seen_kinds:
+                return kind
+        return None
+
+    if any(
+        _MORNING_X_AUTHOR_BULLET_RE.match(b) or (section_index > 0 and _MORNING_X_STATUS_RE.search(b))
+        for b in bullet_lines
+    ):
+        return "x"
+    return None
 
 
 def _split_morning_sections(markdown_text: str) -> tuple[bool, dict[str, str]]:
-    """Split morning brief Markdown into source buckets by ## section headings (outside fences)."""
+    """Split morning brief Markdown into source buckets by ## headings with URL-host fallback."""
     buckets: dict[str, list[str]] = {"x": [], "gh_hn": [], "radar": [], "blog": [], "podcast": []}
-    current_bucket: str | None = None
+    sections: list[tuple[str | None, list[str]]] = []
     saw_h2 = False
     in_fence = False
     fence_marker = ""
@@ -1202,36 +1409,33 @@ def _split_morning_sections(markdown_text: str) -> tuple[bool, dict[str, str]]:
             elif marker == fence_marker:
                 in_fence = False
                 fence_marker = ""
-            if current_bucket is not None:
-                buckets[current_bucket].append(line)
+            if sections:
+                sections[-1][1].append(line)
             continue
         if in_fence:
-            if current_bucket is not None:
-                buckets[current_bucket].append(line)
+            if sections:
+                sections[-1][1].append(line)
             continue
 
         m_h2 = _MORNING_H2_RE.match(line)
         if m_h2:
             saw_h2 = True
-            h_low = m_h2.group(1).strip().lower()
-            if "github" in h_low or "hacker news" in h_low or "still trending" in h_low or "持续霸榜" in h_low:
-                current_bucket = "gh_hn"
-            elif "weekly radar" in h_low or "本周雷达" in h_low or "深挖雷达" in h_low:
-                current_bucket = "radar"
-            elif "blog" in h_low or "博客" in h_low:
-                current_bucket = "blog"
-            elif "podcast" in h_low or "播客" in h_low:
-                current_bucket = "podcast"
-            elif "x " in h_low or h_low.startswith("x") or "quick radar" in h_low or "速览雷达" in h_low:
-                current_bucket = "x"
-            else:
-                current_bucket = None
-            if current_bucket is not None:
-                buckets[current_bucket].append(line)
+            sections.append((_match_morning_h2_bucket(m_h2.group(1)), [line]))
             continue
 
-        if current_bucket is not None:
-            buckets[current_bucket].append(line)
+        if sections:
+            sections[-1][1].append(line)
+
+    for idx, (matched_bucket, sec_lines) in enumerate(sections):
+        if matched_bucket == "_skip":
+            continue
+        target = (
+            matched_bucket
+            if matched_bucket is not None
+            else _classify_unmatched_morning_section(sec_lines, section_index=idx)
+        )
+        if target in buckets:
+            buckets[target].extend(sec_lines)
 
     return saw_h2, {k: "\n".join(v).strip() for k, v in buckets.items()}
 
@@ -1239,6 +1443,26 @@ def _split_morning_sections(markdown_text: str) -> tuple[bool, dict[str, str]]:
 def _draft_contains_weekly_content(markdown_text: str, buckets: dict[str, str]) -> bool:
     if buckets.get("radar") or buckets.get("blog") or buckets.get("podcast"):
         return True
+    in_fence = False
+    fence_marker = ""
+    for line in (markdown_text or "").splitlines():
+        m_fence = _MORNING_FENCE_RE.match(line)
+        if m_fence:
+            marker = m_fence.group(1)
+            if not in_fence:
+                in_fence = True
+                fence_marker = marker
+            elif marker == fence_marker:
+                in_fence = False
+                fence_marker = ""
+            continue
+        if in_fence:
+            continue
+        m_h2 = _MORNING_H2_RE.match(line)
+        if m_h2:
+            h_low = m_h2.group(1).strip().lower()
+            if any(k in h_low for k in _MORNING_WEEKLY_HEADING_KEYWORDS) or _MORNING_ARTICLES_WORD_RE.search(h_low):
+                return True
     return bool(_MORNING_YT_URL_RE.search(markdown_text or ""))
 
 

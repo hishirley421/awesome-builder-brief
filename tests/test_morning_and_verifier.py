@@ -742,6 +742,263 @@ class MorningAndVerifierTests(unittest.TestCase):
             ok, errs = verify_digest_markdown("morning", text, {"context_text": text}, check_urls=False)
             self.assertTrue(ok, f"{label} failed verification: {errs}")
 
+    def test_record_morning_digest_split_en_zh_and_multilang_url_fallback(self) -> None:
+        from builder_brief import feed_client
+
+        sat_dt = datetime(2026, 12, 26, 9, 0, tzinfo=timezone.utc)  # 2026-W52
+
+        en_split_md = (
+            "# Morning Brief · 2026-12-26\n\n"
+            "## 30-Second Scan\n\n"
+            "- Cross-source recap pointing to [ScanLink](https://scan.example.com/do-not-dedup).\n\n"
+            "## X Deep Debates\n\n"
+            "### 1. [FP8 KV Cache](https://x.com/builder1/status/2001)\n\nNotes.\n\n"
+            "## Quick Radar\n\n"
+            "- [@fchollet](https://x.com/fchollet/status/2002): Byte-level scaling.\n\n"
+            "## GitHub Trending Newcomers\n\n"
+            "### 1. [vllm-project/vllm](https://github.com/vllm-project/vllm) (Serving · Python · ★ 99,416 · +55 today)\n\nEngine.\n\n"
+            "## Hacker News Top 8\n\n"
+            "### 1. [Shellvetica](https://eieio.games/shellvetica/)\n\n"
+            "See [HN discussion](https://news.ycombinator.com/item?id=51025885).\n\n"
+            "## Weekly Podcast Shortlist\n\n"
+            "| # | Channel | Title | Duration |\n"
+            "| :--- | :--- | :--- | ---: |\n"
+            "| 1 | Dwarkesh\u00a0Patel | [Robotics](https://youtu.be/ZEheHVY89Iw) | 1h\u00a010m |\n\n"
+            "## Podcast Highlights\n\n"
+            "### 1. [Dwarkesh Patel: Robotics](https://youtu.be/ZEheHVY89Iw)\n\n**Summary:** Chapters.\n\n"
+            "## Weekly Blog Shortlist\n\n"
+            "| # | Blog | Title | Published |\n"
+            "| :--- | :--- | :--- | ---: |\n"
+            "| 2 | Simon\u00a0Willison | [Claude 5.6](https://simonwillison.net/2026/Dec/21/claude-5-6/) | 2026\u201112\u201121 |\n\n"
+            "## Blog Summaries\n\n"
+            "### 2. [Simon Willison: Claude 5.6](https://simonwillison.net/2026/Dec/21/claude-5-6/)\n\n**30-Second Summary:** Review.\n\n"
+            "## Sources\n\n"
+            "Date: `2026-12-26` · See [Archive](https://sources.example.com/do-not-dedup)\n"
+        )
+
+        zh_split_md = (
+            "# 晨报合辑 · 2026-12-26\n\n"
+            "## 30 秒速览\n\n"
+            "- 跨源摘要 [ScanLink](https://scan.example.com/do-not-dedup)。\n\n"
+            "## X 深度讨论\n\n"
+            "### 1. [FP8 讨论](https://x.com/builder1/status/2001)\n\n正文。\n\n"
+            "## 速览雷达\n\n"
+            "- [@fchollet](https://x.com/fchollet/status/2002)：字节训练。\n\n"
+            "## GitHub 今日飙升新星\n\n"
+            "### 1. [vllm-project/vllm](https://github.com/vllm-project/vllm) (推理 · Python · ★ 99,416 · 今日 +55)\n\n正文。\n\n"
+            "## Hacker News 热榜 Top 8\n\n"
+            "### 1. [Shellvetica](https://eieio.games/shellvetica/)\n\n"
+            "见 [HN 讨论](https://news.ycombinator.com/item?id=51025885)。\n\n"
+            "## 本周播客清单\n\n"
+            "| # | 频道 | 标题 | 时长 |\n"
+            "| :--- | :--- | :--- | ---: |\n"
+            "| 1 | Dwarkesh\u00a0Patel | [Robotics](https://youtu.be/ZEheHVY89Iw) | 1h\u00a010m |\n\n"
+            "## 播客导读\n\n"
+            "### 1. [Dwarkesh Patel: Robotics](https://youtu.be/ZEheHVY89Iw)\n\n**导读：** 概要。\n\n"
+            "## 本周博客清单\n\n"
+            "| # | 博客 | 标题 | 发布日期 |\n"
+            "| :--- | :--- | :--- | ---: |\n"
+            "| 2 | Simon\u00a0Willison | [Claude 5.6](https://simonwillison.net/2026/Dec/21/claude-5-6/) | 2026\u201112\u201121 |\n\n"
+            "## 博客摘要\n\n"
+            "### 2. [Simon Willison: Claude 5.6](https://simonwillison.net/2026/Dec/21/claude-5-6/)\n\n**30 秒速览：** 实测。\n\n"
+            "## 数据来源\n\n"
+            "日期：`2026-12-26`\n"
+        )
+
+        zh_tw_md = (
+            "# 晨報合輯 · 2026-12-26\n\n"
+            "## 30 秒速覽\n\n"
+            "- 跨源重點 [ScanLink](https://scan.example.com/do-not-dedup)。\n\n"
+            "## X 深度討論\n\n"
+            "### 1. [FP8 討論](https://x.com/builder1/status/2001)\n\n內文。\n\n"
+            "## 速覽雷達\n\n"
+            "- [@fchollet](https://x.com/fchollet/status/2002)：位元組訓練。\n\n"
+            "## 持續霸榜\n\n"
+            "### 1. [vllm-project/vllm](https://github.com/vllm-project/vllm) (推理 · Python · ★ 99,416 · 今日 +55)\n\n內文。\n\n"
+            "## Hacker News 熱門 Top 8\n\n"
+            "### 1. [Shellvetica](https://eieio.games/shellvetica/)\n\n"
+            "見 [HN 討論](https://news.ycombinator.com/item?id=51025885)。\n\n"
+            "## 本週播客清單\n\n"
+            "| # | 頻道 | 標題 | 時長 |\n"
+            "| :--- | :--- | :--- | ---: |\n"
+            "| 1 | Dwarkesh\u00a0Patel | [Robotics](https://youtu.be/ZEheHVY89Iw) | 1h\u00a010m |\n\n"
+            "## 播客導讀\n\n"
+            "### 1. [Dwarkesh Patel: Robotics](https://youtu.be/ZEheHVY89Iw)\n\n**導讀：** 摘要。\n\n"
+            "## 本週部落格清單\n\n"
+            "| # | 部落格 | 標題 | 發佈日期 |\n"
+            "| :--- | :--- | :--- | ---: |\n"
+            "| 2 | Simon\u00a0Willison | [Claude 5.6](https://simonwillison.net/2026/Dec/21/claude-5-6/) | 2026\u201112\u201121 |\n\n"
+            "## 部落格摘要\n\n"
+            "### 2. [Simon Willison: Claude 5.6](https://simonwillison.net/2026/Dec/21/claude-5-6/)\n\n**30 秒速覽：** 實測。\n\n"
+            "## 資料來源\n\n"
+            "日期：`2026-12-26`\n"
+        )
+
+        ja_md = (
+            "# モーニングブリーフ · 2026-12-26\n\n"
+            "## 30秒サマリー\n\n"
+            "- 要点 [ScanLink](https://scan.example.com/do-not-dedup)。\n\n"
+            "## X の深い議論\n\n"
+            "### 1. [FP8 の議論](https://x.com/builder1/status/2001)\n\n本文。\n\n"
+            "## クイックレーダー\n\n"
+            "- [@fchollet](https://x.com/fchollet/status/2002)：バイト単位スケーリング。\n\n"
+            "## 継続トレンド\n\n"
+            "### 1. [vllm-project/vllm](https://github.com/vllm-project/vllm) (Serving · Python · ★ 99,416 · +55)\n\n本文。\n\n"
+            "## ハッカーニュース Top 8\n\n"
+            "### 1. [Shellvetica](https://eieio.games/shellvetica/)\n\n"
+            "[HN 議論](https://news.ycombinator.com/item?id=51025885) を参照。\n\n"
+            "## 今週のポッドキャスト一覧\n\n"
+            "| # | チャンネル | タイトル | 長さ |\n"
+            "| :--- | :--- | :--- | ---: |\n"
+            "| 1 | Dwarkesh\u00a0Patel | [Robotics](https://youtu.be/ZEheHVY89Iw) | 1h\u00a010m |\n\n"
+            "## ポッドキャストハイライト\n\n"
+            "### 1. [Dwarkesh Patel: Robotics](https://youtu.be/ZEheHVY89Iw)\n\n**要約：** 解説。\n\n"
+            "## 今週のブログ一覧\n\n"
+            "| # | ブログ | タイトル | 公開日 |\n"
+            "| :--- | :--- | :--- | ---: |\n"
+            "| 2 | Simon\u00a0Willison | [Claude 5.6](https://simonwillison.net/2026/Dec/21/claude-5-6/) | 2026\u201112\u201121 |\n\n"
+            "## ブログ要約\n\n"
+            "### 2. [Simon Willison: Claude 5.6](https://simonwillison.net/2026/Dec/21/claude-5-6/)\n\n**30秒要約：** レビュー。\n\n"
+            "## ソース\n\n"
+            "日付：`2026-12-26`\n"
+        )
+
+        fr_md = (
+            "# Brief du matin · 2026-12-26\n\n"
+            "## Aperçu en 30 secondes\n\n"
+            "- Synthèse [ScanLink](https://scan.example.com/do-not-dedup).\n\n"
+            "## Débats approfondis sur X\n\n"
+            "### 1. [Cache KV FP8](https://x.com/builder1/status/2001)\n\nAnalyse.\n\n"
+            "## Radar rapide\n\n"
+            "- [@fchollet](https://x.com/fchollet/status/2002) : mise à l'échelle par octets.\n\n"
+            "## Tendances persistantes\n\n"
+            "### 1. [vllm-project/vllm](https://github.com/vllm-project/vllm) (Serving · Python · ★ 99,416 · +55)\n\nMoteur.\n\n"
+            "## Top 8 Hacker News\n\n"
+            "### 1. [Shellvetica](https://eieio.games/shellvetica/)\n\n"
+            "Voir [discussion HN](https://news.ycombinator.com/item?id=51025885).\n\n"
+            "## Podcasts de la semaine\n\n"
+            "| # | Chaîne | Titre | Durée |\n"
+            "| :--- | :--- | :--- | ---: |\n"
+            "| 1 | Dwarkesh\u00a0Patel | [Robotics](https://youtu.be/ZEheHVY89Iw) | 1h\u00a010m |\n\n"
+            "## Sélection d'articles de la semaine\n\n"
+            "| # | Blog | Titre | Publication |\n"
+            "| :--- | :--- | :--- | ---: |\n"
+            "| 2 | Simon\u00a0Willison | [Claude 5.6](https://simonwillison.net/2026/Dec/21/claude-5-6/) | 2026\u201112\u201121 |\n\n"
+            "## Résumés des articles\n\n"
+            "### 2. [Simon Willison : Claude 5.6](https://simonwillison.net/2026/Dec/21/claude-5-6/)\n\n**Résumé :** Détails.\n\n"
+            "## Sources\n\n"
+            "Date : `2026-12-26`\n"
+        )
+
+        # Unseen language (Persian `fa`) with ZERO EN/ZH/JA/FR keywords in ## headings
+        fa_md = (
+            "# خلاصه صبحگاهی · 2026-12-26\n\n"
+            "## مرور ۳۰ ثانیه‌ای\n\n"
+            "- مرور کلی با لینک [ScanLink](https://scan.example.com/do-not-dedup).\n\n"
+            "## بحث‌های عمیق\n\n"
+            "### 1. [حافظه نهان FP8](https://x.com/builder1/status/2001)\n\n"
+            "توضیحات همراه با ارجاع به [مخزن](https://github.com/google-gemini/demolab) و "
+            "[یادداشت](https://thinkingmachines.ai/blog/taming-reward-seeking).\n\n"
+            "## رادار سریع\n\n"
+            "- [@fchollet](https://x.com/fchollet/status/2002): مقیاس‌بندی بایت.\n\n"
+            "## مخازن داغ\n\n"
+            "### 1. [vllm-project/vllm](https://github.com/vllm-project/vllm) (Serving · Python · ★ 99,416 · +55)\n\n"
+            "موتور استنتاج.\n\n"
+            "## برترین‌های گفتگو\n\n"
+            "### 1. [Shellvetica](https://eieio.games/shellvetica/)\n\n"
+            "بحث در [گفتگوی انجمن](https://news.ycombinator.com/item?id=51025885).\n\n"
+            "## فهرست شنیداری هفته\n\n"
+            "| # | کانال | عنوان | مدت |\n"
+            "| :--- | :--- | :--- | ---: |\n"
+            "| 1 | Dwarkesh\u00a0Patel | [Robotics](https://youtu.be/ZEheHVY89Iw) | 1h\u00a010m |\n\n"
+            "## گزیده شنیداری\n\n"
+            "### 1. [Dwarkesh Patel: Robotics](https://youtu.be/ZEheHVY89Iw)\n\n**خلاصه:** نکات.\n\n"
+            "## فهرست نوشتارهای هفته\n\n"
+            "| # | وبلاگ | عنوان | تاریخ |\n"
+            "| :--- | :--- | :--- | ---: |\n"
+            "| 2 | Simon\u00a0Willison | [Claude 5.6](https://simonwillison.net/2026/Dec/21/claude-5-6/) | 2026\u201112\u201121 |\n\n"
+            "## خلاصه نوشتارها\n\n"
+            "### 2. [Simon Willison: Claude 5.6](https://simonwillison.net/2026/Dec/21/claude-5-6/)\n\n"
+            "**چکیده:** متن آزمایشی به همراه اشاره به [HN](https://news.ycombinator.com/item?id=50986383).\n\n"
+            "### 3. [Boris Cherny: Software Singularity](https://borischerny.com/ai/2026/12/21/software-singularity.html)\n\n"
+            "**چکیده:** افق زمانی.\n\n"
+            "## منابع\n\n"
+            "تاریخ: `2026-12-26` · [Metadata](https://sources.example.com/do-not-dedup)\n"
+        )
+
+        cases = (
+            ("en_split", en_split_md, False),
+            ("zh_split", zh_split_md, False),
+            ("zh_tw", zh_tw_md, False),
+            ("ja", ja_md, False),
+            ("fr", fr_md, False),
+            ("fa_unseen", fa_md, True),
+        )
+
+        for label, md_text, expect_boris in cases:
+            with self.subTest(label=label):
+                with tempfile.TemporaryDirectory() as tmp:
+                    state_dir = Path(tmp) / "state"
+                    rec = feed_client.record_morning_digest(
+                        md_text,
+                        state_dir,
+                        tz_name="UTC",
+                        now=sat_dt,
+                    )
+                    self.assertTrue(rec["weekly_delivered"])
+                    self.assertEqual(rec["last_weekly_iso_week"], "2026-W52")
+
+                    morning_state = json.loads((state_dir / "morning_state.json").read_text(encoding="utf-8"))
+                    self.assertEqual(morning_state["last_weekly_iso_week"], "2026-W52")
+
+                    x_sent = json.dumps(json.loads((state_dir / "x_sent_urls.json").read_text(encoding="utf-8")))
+                    self.assertIn("x.com/builder1/status/2001", x_sent.lower())
+                    self.assertIn("x.com/fchollet/status/2002", x_sent.lower())
+                    self.assertNotIn("simonwillison.net", x_sent.lower())
+                    self.assertNotIn("youtu.be", x_sent.lower())
+                    self.assertNotIn("scan.example.com", x_sent.lower())
+
+                    gh_hn_sent = json.dumps(
+                        json.loads((state_dir / "gh_hn_seen_history.json").read_text(encoding="utf-8"))
+                    )
+                    self.assertIn("github.com/vllm-project/vllm", gh_hn_sent.lower())
+                    self.assertIn("eieio.games/shellvetica", gh_hn_sent.lower())
+                    self.assertIn("news.ycombinator.com/item?id=51025885", gh_hn_sent.lower())
+                    self.assertNotIn("simonwillison.net", gh_hn_sent.lower())
+                    self.assertNotIn("youtu.be", gh_hn_sent.lower())
+
+                    blog_sent = json.dumps(
+                        json.loads((state_dir / "blog_sent_urls.json").read_text(encoding="utf-8"))
+                    )
+                    self.assertIn("simonwillison.net/2026/dec/21/claude-5-6", blog_sent.lower())
+                    if expect_boris:
+                        self.assertIn("borischerny.com/ai/2026/12/21/software-singularity.html", blog_sent.lower())
+                    self.assertNotIn("youtu.be", blog_sent.lower())
+                    self.assertNotIn("scan.example.com", blog_sent.lower())
+                    self.assertNotIn("sources.example.com", blog_sent.lower())
+
+        # Unseen language with podcast-only weekly section (no blog section) still marks weekly_delivered
+        fa_podcast_only_md = (
+            "# خلاصه صبحگاهی · 2026-12-26\n\n"
+            "## مرور ۳۰ ثانیه‌ای\n\n"
+            "- مرور کلی.\n\n"
+            "## فهرست شنیداری هفته\n\n"
+            "| # | کانال | عنوان | مدت |\n"
+            "| :--- | :--- | :--- | ---: |\n"
+            "| 1 | Dwarkesh\u00a0Patel | [Robotics](https://youtu.be/ZEheHVY89Iw) | 1h\u00a010m |\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp) / "state"
+            rec_pod = feed_client.record_morning_digest(
+                fa_podcast_only_md,
+                state_dir,
+                tz_name="UTC",
+                now=sat_dt,
+            )
+            self.assertTrue(rec_pod["weekly_delivered"])
+            self.assertEqual(rec_pod["last_weekly_iso_week"], "2026-W52")
+            self.assertFalse((state_dir / "blog_sent_urls.json").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

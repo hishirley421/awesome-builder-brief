@@ -984,7 +984,7 @@ class IoAndConfigTests(unittest.TestCase):
                     self.assertEqual(val, valid_lang)
                     self.assertEqual(cfg["language"], valid_lang)
 
-            for bad_lang in ("", "   ", "en\nzh", "en\tzh", "en\rzh", "a" * 65):
+            for bad_lang in ("", "   ", "bilingual:", "bilingual:   ", "en\nzh", "en\tzh", "en\rzh", "en\x7fzh", "a" * 65):
                 with self.subTest(bad_lang=bad_lang):
                     with self.assertRaises(ValueError):
                         config.set_config_value("language", bad_lang, user_dir=u_dir)
