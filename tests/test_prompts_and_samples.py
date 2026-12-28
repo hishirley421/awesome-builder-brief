@@ -451,16 +451,39 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
                 self.assertNotIn(f"./docs/assets/{cli_webp}", text, f"{fname} still links local {cli_webp}")
 
             # Language-specific architecture SVGs, thumbnails, blob/assets/ inline full-res links & samples
-            if fname == "README.zh-CN.md":
-                expected_svgs = ("docs/assets/architecture-zh-light.svg", "docs/assets/architecture-zh-dark.svg")
-                expected_thumbs = zh_thumbs
-                expected_sheets = zh_full_sheets
-                expected_samples = zh_samples
-            else:
-                expected_svgs = ("docs/assets/architecture-light.svg", "docs/assets/architecture-dark.svg")
-                expected_thumbs = en_thumbs
-                expected_sheets = en_full_sheets
-                expected_samples = en_samples
+            lang_asset_map = {
+                "README.md": (
+                    ("docs/assets/architecture-light.svg", "docs/assets/architecture-dark.svg"),
+                    en_thumbs,
+                    en_full_sheets,
+                    en_samples,
+                ),
+                "README.zh-CN.md": (
+                    ("docs/assets/architecture-zh-light.svg", "docs/assets/architecture-zh-dark.svg"),
+                    zh_thumbs,
+                    zh_full_sheets,
+                    zh_samples,
+                ),
+                "README.zh-TW.md": (
+                    ("docs/assets/architecture-zh-tw-light.svg", "docs/assets/architecture-zh-tw-dark.svg"),
+                    tuple(s.replace(".webp", "-zh-tw-thumb.webp") for s in en_full_sheets),
+                    tuple(s.replace(".webp", "-zh-tw.webp") for s in en_full_sheets),
+                    en_samples,
+                ),
+                "README.ja.md": (
+                    ("docs/assets/architecture-ja-light.svg", "docs/assets/architecture-ja-dark.svg"),
+                    tuple(s.replace(".webp", "-ja-thumb.webp") for s in en_full_sheets),
+                    tuple(s.replace(".webp", "-ja.webp") for s in en_full_sheets),
+                    en_samples,
+                ),
+                "README.fr.md": (
+                    ("docs/assets/architecture-fr-light.svg", "docs/assets/architecture-fr-dark.svg"),
+                    tuple(s.replace(".webp", "-fr-thumb.webp") for s in en_full_sheets),
+                    tuple(s.replace(".webp", "-fr.webp") for s in en_full_sheets),
+                    en_samples,
+                ),
+            }
+            expected_svgs, expected_thumbs, expected_sheets, expected_samples = lang_asset_map[fname]
 
             for svg_path in expected_svgs:
                 self.assertIn(svg_path, text, f"{fname} missing {svg_path}")
@@ -478,30 +501,43 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
                 self.assertIn(sample_name, text, f"{fname} missing {sample_name}")
                 self.assertTrue((REPO_ROOT / sample_name).is_file(), f"Missing sample file {sample_name}")
 
-        # Ensure docs/assets/ contains ONLY the 6 valid XML SVGs (< 120 KB total) and zero .webp/.png files
+        # Ensure docs/assets/ contains ONLY the 12 valid XML SVGs (< 260 KB total) and zero .webp/.png files
         assets_dir = REPO_ROOT / "docs" / "assets"
         asset_files = sorted(p.name for p in assets_dir.iterdir() if p.is_file())
         self.assertEqual(
             asset_files,
             [
                 "architecture-dark.svg",
+                "architecture-fr-dark.svg",
+                "architecture-fr-light.svg",
+                "architecture-ja-dark.svg",
+                "architecture-ja-light.svg",
                 "architecture-light.svg",
                 "architecture-zh-dark.svg",
                 "architecture-zh-light.svg",
+                "architecture-zh-tw-dark.svg",
+                "architecture-zh-tw-light.svg",
                 "hero-banner-dark.svg",
                 "hero-banner-light.svg",
             ],
         )
         for svg_file in assets_dir.glob("*.svg"):
             ET.fromstring(svg_file.read_text(encoding="utf-8"))
-        self.assertLess(sum(p.stat().st_size for p in assets_dir.iterdir() if p.is_file()), 120 * 1024)
+        self.assertLess(sum(p.stat().st_size for p in assets_dir.iterdir() if p.is_file()), 260 * 1024)
 
-        for arch_svg_name in (
+        arch_svgs = (
             "docs/assets/architecture-light.svg",
             "docs/assets/architecture-dark.svg",
             "docs/assets/architecture-zh-light.svg",
             "docs/assets/architecture-zh-dark.svg",
-        ):
+            "docs/assets/architecture-zh-tw-light.svg",
+            "docs/assets/architecture-zh-tw-dark.svg",
+            "docs/assets/architecture-ja-light.svg",
+            "docs/assets/architecture-ja-dark.svg",
+            "docs/assets/architecture-fr-light.svg",
+            "docs/assets/architecture-fr-dark.svg",
+        )
+        for arch_svg_name in arch_svgs:
             arch_txt = (REPO_ROOT / arch_svg_name).read_text(encoding="utf-8")
             self.assertNotIn("16 YT", arch_txt, arch_svg_name)
             self.assertNotIn("16 个", arch_txt, arch_svg_name)
@@ -516,7 +552,7 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             svg_txt = (REPO_ROOT / zh_svg_name).read_text(encoding="utf-8")
             self.assertNotIn("投递后异步提交", svg_txt, zh_svg_name)
             self.assertIn("投递后状态提交", svg_txt, zh_svg_name)
-        for light_svg_name in ("docs/assets/architecture-light.svg", "docs/assets/architecture-zh-light.svg"):
+        for light_svg_name in (s for s in arch_svgs if s.endswith("-light.svg")):
             svg_txt = (REPO_ROOT / light_svg_name).read_text(encoding="utf-8")
             self.assertNotRegex(
                 svg_txt,
