@@ -259,19 +259,50 @@ def _render_halfblock_grid(grid: Sequence[str], *, color: bool = True) -> list[s
 def _fit_visible(text: str, max_width: int) -> str:
     if max_width <= 0:
         return ""
-    if len(text) <= max_width:
+    if len(strip_ansi(text)) <= max_width:
         return text
     if max_width == 1:
         return "…"
-    return text[: max_width - 1] + "…"
+
+    target = max_width - 1
+    parts: list[str] = []
+    kept = 0
+    pos = 0
+    has_open_sgr = False
+
+    for match in _ANSI_RE.finditer(text):
+        seg = text[pos : match.start()]
+        if seg:
+            if kept + len(seg) >= target:
+                parts.append(seg[: target - kept])
+                kept = target
+                break
+            parts.append(seg)
+            kept += len(seg)
+        seq = match.group(0)
+        parts.append(seq)
+        if seq in ("\033[0m", "\033[m"):
+            has_open_sgr = False
+        elif seq.endswith("m"):
+            has_open_sgr = True
+        pos = match.end()
+    else:
+        seg = text[pos:]
+        if seg and kept < target:
+            parts.append(seg[: target - kept])
+
+    parts.append("…")
+    if has_open_sgr:
+        parts.append("\033[0m")
+    return "".join(parts)
 
 
 def _format_box_row(content: str, *, width: int, border_rgb: tuple[int, int, int], color: bool) -> str:
     inner = width - 4
     plain_len = len(strip_ansi(content))
     if plain_len > inner:
-        content = _fit_visible(strip_ansi(content), inner)
-        plain_len = len(content)
+        content = _fit_visible(content, inner)
+        plain_len = len(strip_ansi(content))
     pad = " " * max(0, inner - plain_len)
     left = _fg_rgb(border_rgb, "│", bold=False) if color else "│"
     right = _fg_rgb(border_rgb, "│", bold=False) if color else "│"

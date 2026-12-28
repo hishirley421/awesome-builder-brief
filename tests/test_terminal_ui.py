@@ -191,6 +191,49 @@ class TestTerminalUI(unittest.TestCase):
             widths = {len(strip_ansi(r)) for r in box_rows}
             self.assertEqual(len(widths), 1, f"Panel row width mismatch: {widths}")
 
+    def test_render_doctor_panel_ansi_truncation_preserves_long_detail_and_valid_escapes(self) -> None:
+        import re
+
+        from builder_brief.terminal_ui import render_doctor_panel, strip_ansi
+
+        long_detail = "HTTP 200 (central_feed reachable in 42ms)"
+        self.assertGreaterEqual(len(long_detail), 35)
+        doctor_report = {
+            "python_version": "3.12.1",
+            "python_ok": True,
+            "user_dir": "~/.awesome-builder-brief",
+            "config_status": "loaded",
+            "config_ok": True,
+            "timezone": "UTC",
+            "resolved_tz": "UTC",
+            "language": "en",
+            "connectivity": [
+                {"label": "central_feed", "ok": True, "detail": long_detail},
+                {"label": "youtube", "ok": False, "detail": "IpBlocked from cloud datacenter IP range (use proxy)"},
+            ],
+            "overall_ok": False,
+        }
+
+        wide = render_doctor_panel(doctor_report, version="1.2.0", color=True, width=72)
+        self.assertIn(long_detail, strip_ansi(wide))
+
+        narrow = render_doctor_panel(doctor_report, version="1.2.0", color=True, width=56)
+        narrow_rows = narrow.splitlines()
+        widths = {len(strip_ansi(row)) for row in narrow_rows}
+        self.assertEqual(widths, {56})
+
+        csi_re = re.compile(r"\033\[[0-9;?]*[ -/]*[@-~]")
+        for row in narrow_rows:
+            self.assertNotIn("\033", strip_ansi(row))
+            sgr_open = False
+            for match in csi_re.finditer(row):
+                seq = match.group(0)
+                if seq in ("\033[0m", "\033[m"):
+                    sgr_open = False
+                elif seq.endswith("m"):
+                    sgr_open = True
+            self.assertFalse(sgr_open, f"Unterminated ANSI SGR in row: {row!r}")
+
 
 if __name__ == "__main__":
     unittest.main()
