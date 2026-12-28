@@ -27,44 +27,45 @@
 <table>
 <tr>
   <td align="center" width="33%" valign="top">
-    <a href="./docs/assets/sample-x-digest-zh.webp"><img src="./docs/assets/sample-x-digest-zh-thumb.webp" alt="X 深度讨论" width="260"></a>
+    <a href="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-x-digest-zh.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-x-digest-zh-thumb.webp" alt="X 深度讨论" width="260"></a>
     <br><sub><b>X 深度讨论</b> · 模式一</sub>
     <br><sub>完整长帖、长文与高赞热评</sub>
   </td>
   <td align="center" width="33%" valign="top">
-    <a href="./docs/assets/sample-podcast-weekly-zh.webp"><img src="./docs/assets/sample-podcast-weekly-zh-thumb.webp" alt="每周播客精选" width="260"></a>
+    <a href="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-podcast-weekly-zh.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-podcast-weekly-zh-thumb.webp" alt="每周播客精选" width="260"></a>
     <br><sub><b>每周播客精选</b> · 模式二 Step 1</sub>
     <br><sub>每周精选播客清单</sub>
   </td>
   <td align="center" width="33%" valign="top">
-    <a href="./docs/assets/sample-podcast-deep-nav-zh.webp"><img src="./docs/assets/sample-podcast-deep-nav-zh-thumb.webp" alt="单集时间戳导读" width="260"></a>
+    <a href="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-podcast-deep-nav-zh.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-podcast-deep-nav-zh-thumb.webp" alt="单集时间戳导读" width="260"></a>
     <br><sub><b>单集时间戳导读</b> · 模式二 Step 2</sub>
     <br><sub>精准可跳转章节时间戳</sub>
   </td>
 </tr>
 <tr>
   <td align="center" width="33%" valign="top">
-    <a href="./docs/assets/sample-blog-weekly-zh.webp"><img src="./docs/assets/sample-blog-weekly-zh-thumb.webp" alt="每周博客精选" width="260"></a>
+    <a href="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-blog-weekly-zh.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-blog-weekly-zh-thumb.webp" alt="每周博客精选" width="260"></a>
     <br><sub><b>每周博客精选</b> · 模式三 Step 1</sub>
     <br><sub>14 个一线实验室与独立博客</sub>
   </td>
   <td align="center" width="33%" valign="top">
-    <a href="./docs/assets/sample-blog-deep-dive-zh.webp"><img src="./docs/assets/sample-blog-deep-dive-zh-thumb.webp" alt="博客原文精读" width="260"></a>
+    <a href="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-blog-deep-dive-zh.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-blog-deep-dive-zh-thumb.webp" alt="博客原文精读" width="260"></a>
     <br><sub><b>博客原文精读</b> · 模式三 Step 2</sub>
     <br><sub>全文技术拆解，可选 /socratic-tutor</sub>
   </td>
   <td align="center" width="33%" valign="top">
-    <a href="./docs/assets/sample-gh-hn-zh.webp"><img src="./docs/assets/sample-gh-hn-zh-thumb.webp" alt="GitHub Trending 与 Hacker News" width="260"></a>
+    <a href="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-gh-hn-zh.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-gh-hn-zh-thumb.webp" alt="GitHub Trending 与 Hacker News" width="260"></a>
     <br><sub><b>GitHub &amp; HN</b> · 模式四</sub>
     <br><sub>飙升新星与热榜实战评论</sub>
   </td>
 </tr>
 </table>
 
-- **原始 Markdown 示例**：[X 深度讨论](./samples/sample-x-digest.zh-CN.md) · [每周播客精选](./samples/sample-podcast-weekly.zh-CN.md) · [单集时间戳导读](./samples/sample-podcast-deep-nav.zh-CN.md) · [每周博客精选](./samples/sample-blog-weekly.zh-CN.md) · [博客原文精读](./samples/sample-blog-deep-dive.zh-CN.md) · [GitHub & Hacker News](./samples/sample-gh-hn.zh-CN.md)
-- **推荐组合搭配的开源 Skill**：
+- **原始 Markdown 示例**：[早报汇总](./samples/sample-morning-brief.zh-CN.md) · [X 深度讨论](./samples/sample-x-digest.zh-CN.md) · [每周播客精选](./samples/sample-podcast-weekly.zh-CN.md) · [单集时间戳导读](./samples/sample-podcast-deep-nav.zh-CN.md) · [每周博客精选](./samples/sample-blog-weekly.zh-CN.md) · [博客原文精读](./samples/sample-blog-deep-dive.zh-CN.md) · [GitHub & Hacker News](./samples/sample-gh-hn.zh-CN.md)
+- **推荐组合搭配的开源 Skill 与致谢**：
   - **高清纸张长图导出**：上方成品长图视觉灵感源自 Tw93 开源的 [`kami`](https://github.com/tw93/kami) 技能——按需安装 [`kami`](https://github.com/tw93/kami) 即可将任意 Markdown 简报渲染为可分享的高清纸张长图。
   - **Step 2 苏格拉底精学**：安装 Jane Street 开源技能 [`socratic-tutor`](https://github.com/janestreet/agent_skills/tree/main/socratic-tutor) 后，可在任意博客原文精读后直接调用 `/socratic-tutor`，进入摸底诊断、0–5 级技能图谱与逐题追问。
+  - **CLI 像素吉祥物**：命令行内的 **Wall Breaker（破墙者）** 像素吉祥物与进度速率联动动画灵感致敬 [RunCat RunnerGallery](https://runcat-dev.github.io/RunnerGallery/) 上的 `总钻风 / custsly`（Apache-2.0）。
 - **需要完整逐字稿或图文出版级长文？** 查看配套仓库：[`youtube-transcript-scraper-and-summary`](https://github.com/hishirley421/youtube-transcript-scraper-and-summary)。
 
 ---
@@ -96,30 +97,38 @@ npx skills add hishirley421/awesome-builder-brief
 - *「深度拆解 `#2`」*（或直接粘贴**任意** YouTube 链接 / 英文技术博客链接）
 - *「配置每天 09:00 自动推到 Telegram / 飞书 / 邮件 / Slack / Obsidian」* —— 零依赖即插即用脚本见 [`docs/DELIVERY_RECIPES.md`](./docs/DELIVERY_RECIPES.md)
 
-<details>
-<summary><strong>方式 B — 本地终端 3 行体验离线示例（0 密钥）</strong></summary>
+### 方式 B — 本地 CLI 体验（3 行命令，0 密钥）
+
+<p align="center">
+  <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-terminal-preview.webp" alt="Awesome Builder Brief CLI 终端界面与 Wall Breaker 破墙者进度条" width="760">
+</p>
 
 ```bash
 git clone https://github.com/hishirley421/awesome-builder-brief.git
 cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
-.venv/bin/brief demo x && .venv/bin/brief demo blog && .venv/bin/brief demo gh-hn && .venv/bin/brief doctor --online
+.venv/bin/brief && .venv/bin/brief morning --demo && .venv/bin/brief doctor --online
 ```
+
+| 命令 | 用途 |
+| :--- | :--- |
+| `brief morning [scope]` | 运行、`--prepare`、`--record` 或 `--demo` 预览统一早报（或指定 `x` / `gh-hn` / `blog` / `podcast`） |
+| `brief deep [<url_or_id>]` | 自动识别 YouTube 视频或技术博客 URL 生成深度导读（`--prepare`、`--verify`、`--demo`） |
+| `brief source <action>` | `add`、`mute`（`--unmute`）、`resolve` `@handle` 或 `poll` 自定义 YouTube 频道与 RSS/Atom 博客 |
+| `brief config <show\|set>` | 查看终端面板配置（或 `--json`），或按 Schema 安全更新配置项 |
+| `brief doctor [--online]` | 检查 Python 环境、配置文件、时区、可选密钥与在线公共源 / YouTube 字幕连通性 |
 
 > **零密钥 vs. 定制自己的赛道（BYOK）**：使用默认起始信源（X、YouTube、博客 RSS 与 GitHub & HN）完全免费（`$0`，直读托管 `feeds` 公共源），且博客 RSS 与 GitHub & HN 在本地也可零密钥实时抓取。如需换自己的 X List 实时抓 X，在 `~/.awesome-builder-brief/.env` 填入 `SOCIALDATA_API_KEY`（约 `$3–4/月`）或 `X_BEARER_TOKEN`（自定义 YouTube 频道可选配 `YOUTUBE_DATA_API_KEY`）。
 
-</details>
+> **中国大陆网络与代理说明**：`brief morning` 直连 GitHub 托管公共源，无需代理即可开箱；仅在使用 `brief deep` 拉取 YouTube 字幕时，国内网络需配置本地代理（`HTTPS_PROXY` / `HTTP_PROXY` 或开启系统 TUN 模式）。如遇拉取异常，运行 `brief doctor --online` 即可一键区分本地代理超时与云主机 IP 限流。
 
 ---
 
 ## 为什么选择 Awesome Builder Brief？
 
-| 维&#8288;度 | 常见轻量单源 Digest Skill | Awesome Builder Brief |
-| :--- | :--- | :--- |
-| **信&#8288;源** | 中心清单写死（想加账号只能提 Issue 等作者改） | **首日 0-Key 公共源 + 随时切换 BYOK**（自定义 X List、YouTube 频道与博客 RSS） |
-| **深&#8288;度** | 仅抓短推文；单期播客无章节跳转时间戳 | **X 长文/自串/外链博客/高赞热评** + 播客两步筛选与可跳转时间戳导读 |
-| **验&#8288;真** | 仅靠 Prompt 软约束，付费墙容易脑补 | **确定性 `brief verify-yt` 校验**（`video_id`、时间换算与越界）+ 付费墙诚实告知 |
-| **推&#8288;送** | 强绑定单一常驻 Agent（普通 crontab 只能推原始 JSON） | **原生无头 `brief auto` 跑真 LLM** + Telegram、飞书、邮件、Slack 与 Obsidian 配方 |
-| **工&#8288;程** | 每日机器人提交污染 `main` 历史；无自动化测试 | **103 项离线单测**、跨平台 CI、独立 `feeds` 分支、SSRF 校验与原子文件锁 |
+- **首日 0-Key 开箱（`$0`），随时切换私有信源（BYOK）** — 直读每日更新的托管公共源（支持英 / 中 / 双语），也可随时换成你自己的 X List、YouTube 频道与技术博客 RSS/Atom。
+- **真实上下文，而不是浅层标题链接清单** — 完整抓取 X 长文、作者自串、外链博客与高赞热评；把数小时技术播客变成「每周精选清单 + 3 层确定性校验 `[MM:SS]` 章节跳转导读」；双层过滤实验室 PR 噪音，遇付费墙如实标注绝不脑补。
+- **确定性工程护栏，而非只靠 Prompt 软约束** — 成稿在推送与写入去重状态前自动经过 URL 白名单核验、反 AI 腔与零运营噪音拦截、以及表格防折行归一化，并由百余项离线单测持续兜底。
+- **对话式 Agent 与无人值守自动化双栖** — 在 Claude Code、Codex、Cursor、Antigravity 或 OpenClaw 里一句话运行，也可用 `brief morning` 配合任意 LLM（`AGENT_CMD` 或零 SDK REST）与开箱即用的 Telegram、飞书、邮件、Slack、Discord、Obsidian 钩子定时推送。
 
 ---
 
@@ -139,6 +148,8 @@ cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
 
 ### 起始 X List — 80 位 AI Builder
 
+精选 80 位一线模型研究者、开源维护者与 AI 产品工程师，每日与每周追踪高信噪比技术交锋。
+
 <!-- ROSTER:X:START -->
 Starter X List: [https://x.com/i/lists/2122626655709729074](https://x.com/i/lists/2122626655709729074) (80 builders)
 
@@ -147,11 +158,15 @@ Starter X List: [https://x.com/i/lists/2122626655709729074](https://x.com/i/list
 
 ### 起始 YouTube 频道 — 17 个精选频道
 
+覆盖长篇深度播客、技术大会演讲与一线工程访谈（含 `Syntax`），按频道相对破圈倍率加权筛选。
+
 <!-- ROSTER:YT:START -->
 [Dwarkesh Patel](https://www.youtube.com/@dwarkeshpatel) · [Latent Space](https://www.youtube.com/@latentspacepod) · [Cognitive Revolution](https://www.youtube.com/@CognitiveRevolutionPodcast) · [No Priors](https://www.youtube.com/@NoPriorsPodcast) · [Y Combinator](https://www.youtube.com/@ycombinator) · [AI Engineer](https://www.youtube.com/@aiDotEngineer) · [Welch Labs](https://www.youtube.com/@WelchLabs) · [Andrej Karpathy](https://www.youtube.com/@AndrejKarpathy) · [The Pragmatic Engineer](https://www.youtube.com/@pragmaticengineer) · [SemiAnalysis](https://www.youtube.com/@SemiAnalysis) · [Lenny's Podcast](https://www.youtube.com/@LennysPodcast) · [Sequoia Capital](https://www.youtube.com/@SequoiaCapital) · [a16z](https://www.youtube.com/@a16z) · [Lex Fridman](https://www.youtube.com/@lexfridman) · [Ryan Peterman](https://www.youtube.com/@RyanLPeterman) · [LangChain](https://www.youtube.com/@LangChain) · [Syntax](https://www.youtube.com/@syntaxfm)
 <!-- ROSTER:YT:END -->
 
 ### 起始技术博客 — 14 个精选 RSS/Atom 信源
+
+结合一线工程实验室（双层过滤 PR 公告）与独立实践者长文，聚焦系统架构、评测与 AI 工具链。
 
 <!-- ROSTER:BLOG:START -->
 [Anthropic Engineering](https://www.anthropic.com/engineering) · [Hugging Face Blog](https://huggingface.co/blog) · [LangChain Blog](https://www.langchain.com/blog) · [Andrej Karpathy](https://karpathy.bearblog.dev/) · [Boris Cherny](https://borischerny.com/) · [Lilian Weng (Lil'Log)](https://lilianweng.github.io/) · [Simon Willison](https://simonwillison.net/) · [Sebastian Raschka (Ahead of AI)](https://magazine.sebastianraschka.com/) · [Nathan Lambert (Interconnects)](https://www.interconnects.ai/) · [Chip Huyen](https://huyenchip.com/blog/) · [Eugene Yan](https://eugeneyan.com/) · [Hamel Husain](https://hamel.dev/) · [Armin Ronacher (Lucumr)](https://lucumr.pocoo.org/) · [Mitchell Hashimoto](https://mitchellh.com/writing)
@@ -162,5 +177,6 @@ Starter X List: [https://x.com/i/lists/2122626655709729074](https://x.com/i/list
 ## 完整技术参考
 
 - **即插即用推送配方（Telegram、邮件、飞书、Slack、Discord、Obsidian）**：[`docs/DELIVERY_RECIPES.md`](./docs/DELIVERY_RECIPES.md)
-- **完整 CLI（23 个子命令）、三层验真机制、BYOK 与无头定时任务**：[`docs/REFERENCE.md`](./docs/REFERENCE.md)
+- **5 命令 CLI、三层验真机制、BYOK 与无头定时任务**：[`docs/REFERENCE.md`](./docs/REFERENCE.md)
+- **参与贡献、模块结构与离线校验门禁**：[`CONTRIBUTING.md`](./CONTRIBUTING.md)
 - **Agent 技能、写稿提示词与配置模板**：[`SKILL.md`](./SKILL.md) · [`prompts/`](./prompts/) · [`.env.example`](./.env.example) · [`LICENSE`](./LICENSE)

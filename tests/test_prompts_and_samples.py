@@ -328,31 +328,56 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
         self.assertIn("README.md", zh_readme)
         self.assertIn("docs/DELIVERY_RECIPES.md", en_readme)
         self.assertIn("docs/DELIVERY_RECIPES.md", zh_readme)
+        self.assertIn("CONTRIBUTING.md", en_readme)
+        self.assertIn("CONTRIBUTING.md", zh_readme)
         self.assertIn("https://github.com/tw93/kami", en_readme)
         self.assertIn("https://github.com/tw93/kami", zh_readme)
+        self.assertIn("https://runcat-dev.github.io/RunnerGallery/", en_readme)
+        self.assertIn("https://runcat-dev.github.io/RunnerGallery/", zh_readme)
+        self.assertIn("custsly", en_readme)
+        self.assertIn("custsly", zh_readme)
         self.assertIn("npx skills add hishirley421/awesome-builder-brief", en_readme)
         self.assertIn("npx skills add hishirley421/awesome-builder-brief", zh_readme)
-        for fname, text, expected_assets, expected_samples in (
+
+        # Ensure docs/assets/ contains ONLY the 4 SVGs and zero .webp files
+        assets_dir = REPO_ROOT / "docs" / "assets"
+        asset_files = sorted(p.name for p in assets_dir.iterdir() if p.is_file())
+        self.assertEqual(
+            asset_files,
+            [
+                "architecture-dark.svg",
+                "architecture-light.svg",
+                "architecture-zh-dark.svg",
+                "architecture-zh-light.svg",
+            ],
+        )
+
+        assets_v1_base = "https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1"
+        for fname, text, expected_local_svgs, expected_remote_webps, expected_samples in (
             (
                 "README.md",
                 en_readme,
                 (
                     "docs/assets/architecture-light.svg",
                     "docs/assets/architecture-dark.svg",
-                    "docs/assets/sample-x-digest.webp",
-                    "docs/assets/sample-x-digest-thumb.webp",
-                    "docs/assets/sample-podcast-weekly.webp",
-                    "docs/assets/sample-podcast-weekly-thumb.webp",
-                    "docs/assets/sample-podcast-deep-nav.webp",
-                    "docs/assets/sample-podcast-deep-nav-thumb.webp",
-                    "docs/assets/sample-blog-weekly.webp",
-                    "docs/assets/sample-blog-weekly-thumb.webp",
-                    "docs/assets/sample-blog-deep-dive.webp",
-                    "docs/assets/sample-blog-deep-dive-thumb.webp",
-                    "docs/assets/sample-gh-hn.webp",
-                    "docs/assets/sample-gh-hn-thumb.webp",
                 ),
                 (
+                    "sample-x-digest.webp",
+                    "sample-x-digest-thumb.webp",
+                    "sample-podcast-weekly.webp",
+                    "sample-podcast-weekly-thumb.webp",
+                    "sample-podcast-deep-nav.webp",
+                    "sample-podcast-deep-nav-thumb.webp",
+                    "sample-blog-weekly.webp",
+                    "sample-blog-weekly-thumb.webp",
+                    "sample-blog-deep-dive.webp",
+                    "sample-blog-deep-dive-thumb.webp",
+                    "sample-gh-hn.webp",
+                    "sample-gh-hn-thumb.webp",
+                    "cli-terminal-preview.webp",
+                ),
+                (
+                    "samples/sample-morning-brief.md",
                     "samples/sample-x-digest.md",
                     "samples/sample-podcast-weekly.md",
                     "samples/sample-podcast-deep-nav.md",
@@ -367,20 +392,24 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
                 (
                     "docs/assets/architecture-zh-light.svg",
                     "docs/assets/architecture-zh-dark.svg",
-                    "docs/assets/sample-x-digest-zh.webp",
-                    "docs/assets/sample-x-digest-zh-thumb.webp",
-                    "docs/assets/sample-podcast-weekly-zh.webp",
-                    "docs/assets/sample-podcast-weekly-zh-thumb.webp",
-                    "docs/assets/sample-podcast-deep-nav-zh.webp",
-                    "docs/assets/sample-podcast-deep-nav-zh-thumb.webp",
-                    "docs/assets/sample-blog-weekly-zh.webp",
-                    "docs/assets/sample-blog-weekly-zh-thumb.webp",
-                    "docs/assets/sample-blog-deep-dive-zh.webp",
-                    "docs/assets/sample-blog-deep-dive-zh-thumb.webp",
-                    "docs/assets/sample-gh-hn-zh.webp",
-                    "docs/assets/sample-gh-hn-zh-thumb.webp",
                 ),
                 (
+                    "sample-x-digest-zh.webp",
+                    "sample-x-digest-zh-thumb.webp",
+                    "sample-podcast-weekly-zh.webp",
+                    "sample-podcast-weekly-zh-thumb.webp",
+                    "sample-podcast-deep-nav-zh.webp",
+                    "sample-podcast-deep-nav-zh-thumb.webp",
+                    "sample-blog-weekly-zh.webp",
+                    "sample-blog-weekly-zh-thumb.webp",
+                    "sample-blog-deep-dive-zh.webp",
+                    "sample-blog-deep-dive-zh-thumb.webp",
+                    "sample-gh-hn-zh.webp",
+                    "sample-gh-hn-zh-thumb.webp",
+                    "cli-terminal-preview.webp",
+                ),
+                (
+                    "samples/sample-morning-brief.zh-CN.md",
                     "samples/sample-x-digest.zh-CN.md",
                     "samples/sample-podcast-weekly.zh-CN.md",
                     "samples/sample-podcast-deep-nav.zh-CN.md",
@@ -394,14 +423,55 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             self.assertIn("actions/workflows/generate-feeds.yml/badge.svg", text, fname)
             self.assertIn("License-MIT", text, fname)
             self.assertIn("Python-3.9", text, fname)
-            for asset_name in expected_assets:
+            for asset_name in expected_local_svgs:
                 self.assertIn(asset_name, text, f"{fname} missing {asset_name}")
-                self.assertTrue((REPO_ROOT / asset_name).is_file(), f"Missing preview asset {asset_name}")
+                self.assertTrue((REPO_ROOT / asset_name).is_file(), f"Missing SVG asset {asset_name}")
+            for webp_name in expected_remote_webps:
+                self.assertIn(f"{assets_v1_base}/{webp_name}", text, f"{fname} missing assets-v1 URL for {webp_name}")
+                self.assertNotIn(f"./docs/assets/{webp_name}", text, f"{fname} still links local {webp_name}")
             for sample_name in expected_samples:
                 self.assertIn(sample_name, text, f"{fname} missing {sample_name}")
                 self.assertTrue((REPO_ROOT / sample_name).is_file(), f"Missing sample file {sample_name}")
             self.assertIn("X List", text, fname)
             self.assertIn("YouTube", text, fname)
+            # 5-command CLI quick-reference table + Option B visible
+            for cmd_tok in ("brief morning", "brief deep", "brief source", "brief config", "brief doctor"):
+                self.assertIn(cmd_tok, text, f"{fname} missing CLI command {cmd_tok}")
+            # Zero legacy commands, zero competitor comparison table
+            for legacy_tok in (
+                "brief demo",
+                "brief auto",
+                "add-channel",
+                "add-blog",
+                "verify-yt",
+                "23 Subcommands",
+                "23 个子命令",
+                "twitterapi_io",
+                "| Dimension |",
+                "| 维",
+                "Typical Single-Feed Digest Skills",
+                "常见轻量单源 Digest Skill",
+            ):
+                self.assertNotIn(legacy_tok, text, f"{fname} must not contain {legacy_tok!r}")
+
+        # Approved 4 reader-facing value bullets
+        self.assertIn("Zero-key Day 1 (`$0`), full BYOK anytime", en_readme)
+        self.assertIn("Real context, not shallow link lists", en_readme)
+        self.assertIn("Deterministic guardrails, not prompt-only hopes", en_readme)
+        self.assertIn("Works in chat OR headless automation", en_readme)
+        self.assertIn("100+ offline unit tests", en_readme)
+        self.assertIn("首日 0-Key 开箱（`$0`），随时切换私有信源（BYOK）", zh_readme)
+        self.assertIn("真实上下文，而不是浅层标题链接清单", zh_readme)
+        self.assertIn("确定性工程护栏，而非只靠 Prompt 软约束", zh_readme)
+        self.assertIn("对话式 Agent 与无人值守自动化双栖", zh_readme)
+        self.assertIn("百余项离线单测", zh_readme)
+
+        # Domestic proxy callout exists in README.zh-CN.md ONLY
+        self.assertIn("中国大陆网络与代理说明", zh_readme)
+        self.assertIn("HTTPS_PROXY", zh_readme)
+        self.assertNotIn("China mainland", en_readme)
+        self.assertNotIn("HTTPS_PROXY", en_readme)
+
         self.assertIn("personal", en_readme.lower())
 
         en_starter_section = en_readme.split("## Starter Sources", 1)[1].split("## Docs & Advanced Reference", 1)[0]

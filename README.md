@@ -27,44 +27,45 @@ Real generated outputs (click any cover to open the full-resolution sheet):
 <table>
 <tr>
   <td align="center" width="33%" valign="top">
-    <a href="./docs/assets/sample-x-digest.webp"><img src="./docs/assets/sample-x-digest-thumb.webp" alt="X Deep Debates" width="260"></a>
+    <a href="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-x-digest.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-x-digest-thumb.webp" alt="X Deep Debates" width="260"></a>
     <br><sub><b>X Deep Debates</b> · Mode 1</sub>
     <br><sub>Threads, articles &amp; top replies</sub>
   </td>
   <td align="center" width="33%" valign="top">
-    <a href="./docs/assets/sample-podcast-weekly.webp"><img src="./docs/assets/sample-podcast-weekly-thumb.webp" alt="Weekly Podcast Shortlist" width="260"></a>
+    <a href="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-podcast-weekly.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-podcast-weekly-thumb.webp" alt="Weekly Podcast Shortlist" width="260"></a>
     <br><sub><b>Podcast Shortlist</b> · Mode 2 Step 1</sub>
     <br><sub>Weekly curated episode shortlist</sub>
   </td>
   <td align="center" width="33%" valign="top">
-    <a href="./docs/assets/sample-podcast-deep-nav.webp"><img src="./docs/assets/sample-podcast-deep-nav-thumb.webp" alt="Verified Episode Deep-Nav" width="260"></a>
+    <a href="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-podcast-deep-nav.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-podcast-deep-nav-thumb.webp" alt="Verified Episode Deep-Nav" width="260"></a>
     <br><sub><b>Episode Deep-Nav</b> · Mode 2 Step 2</sub>
     <br><sub>Timestamp-verified chapter links</sub>
   </td>
 </tr>
 <tr>
   <td align="center" width="33%" valign="top">
-    <a href="./docs/assets/sample-blog-weekly.webp"><img src="./docs/assets/sample-blog-weekly-thumb.webp" alt="Weekly Blog Shortlist" width="260"></a>
+    <a href="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-blog-weekly.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-blog-weekly-thumb.webp" alt="Weekly Blog Shortlist" width="260"></a>
     <br><sub><b>Blog Shortlist</b> · Mode 3 Step 1</sub>
     <br><sub>14 lab &amp; builder RSS feeds</sub>
   </td>
   <td align="center" width="33%" valign="top">
-    <a href="./docs/assets/sample-blog-deep-dive.webp"><img src="./docs/assets/sample-blog-deep-dive-thumb.webp" alt="Blog Technical Deep-Dive" width="260"></a>
+    <a href="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-blog-deep-dive.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-blog-deep-dive-thumb.webp" alt="Blog Technical Deep-Dive" width="260"></a>
     <br><sub><b>Blog Deep-Dive</b> · Mode 3 Step 2</sub>
     <br><sub>Full-text essay breakdown</sub>
   </td>
   <td align="center" width="33%" valign="top">
-    <a href="./docs/assets/sample-gh-hn.webp"><img src="./docs/assets/sample-gh-hn-thumb.webp" alt="GitHub Trending and Hacker News" width="260"></a>
+    <a href="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-gh-hn.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-gh-hn-thumb.webp" alt="GitHub Trending and Hacker News" width="260"></a>
     <br><sub><b>GitHub &amp; HN</b> · Mode 4</sub>
     <br><sub>Trending repos &amp; HN Top 8</sub>
   </td>
 </tr>
 </table>
 
-- **Raw Markdown samples**: [X Deep Debates](./samples/sample-x-digest.md) · [Weekly Podcast Shortlist](./samples/sample-podcast-weekly.md) · [Verified Episode Deep-Nav](./samples/sample-podcast-deep-nav.md) · [Weekly Blog Shortlist](./samples/sample-blog-weekly.md) · [Blog Technical Deep-Dive](./samples/sample-blog-deep-dive.md) · [GitHub & Hacker News](./samples/sample-gh-hn.md)
-- **Composable skill add-ons**:
+- **Raw Markdown samples**: [Morning Brief](./samples/sample-morning-brief.md) · [X Deep Debates](./samples/sample-x-digest.md) · [Weekly Podcast Shortlist](./samples/sample-podcast-weekly.md) · [Verified Episode Deep-Nav](./samples/sample-podcast-deep-nav.md) · [Weekly Blog Shortlist](./samples/sample-blog-weekly.md) · [Blog Technical Deep-Dive](./samples/sample-blog-deep-dive.md) · [GitHub & Hacker News](./samples/sample-gh-hn.md)
+- **Composable skill add-ons & credits**:
   - **Shareable paper cards**: Visual preview sheets above are inspired by Tw93's [`kami`](https://github.com/tw93/kami) skill — install [`kami`](https://github.com/tw93/kami) alongside this skill to turn any Markdown brief into shareable paper cards.
   - **Interactive mastery**: Install Jane Street's [`socratic-tutor`](https://github.com/janestreet/agent_skills/tree/main/socratic-tutor) skill to run `/socratic-tutor` right after a Blog Deep-Dive for diagnostic placement, a level 0–5 skill map, and Socratic Q&A.
+  - **CLI pixel mascot**: The CLI **Wall Breaker（破墙者）** pixel mascot and velocity-coupled progress cadence are inspired by `总钻风 / custsly` on [RunCat RunnerGallery](https://runcat-dev.github.io/RunnerGallery/) (Apache-2.0).
 - **Need verbatim transcripts or illustrated long-form articles?** See [`youtube-transcript-scraper-and-summary`](https://github.com/hishirley421/youtube-transcript-scraper-and-summary).
 
 ---
@@ -96,30 +97,36 @@ Change anything in plain language after setup — no config files to hand-edit:
 - *"Deep-dive `#2`"* (or paste **any** YouTube or engineering blog URL)
 - *"Push daily at 09:00 to Telegram / Email / Feishu / Slack / Obsidian"* — turnkey zero-dependency hooks in [`docs/DELIVERY_RECIPES.md`](./docs/DELIVERY_RECIPES.md)
 
-<details>
-<summary><strong>Option B — Local CLI Offline Preview (3 commands, 0 keys)</strong></summary>
+### Option B — Local CLI (3 commands, 0 API keys)
+
+<p align="center">
+  <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-terminal-preview.webp" alt="Awesome Builder Brief CLI Terminal UI with Wall Breaker mascot" width="760">
+</p>
 
 ```bash
 git clone https://github.com/hishirley421/awesome-builder-brief.git
 cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
-.venv/bin/brief demo x && .venv/bin/brief demo blog && .venv/bin/brief demo gh-hn && .venv/bin/brief doctor --online
+.venv/bin/brief && .venv/bin/brief morning --demo && .venv/bin/brief doctor --online
 ```
 
-> **Zero-Key vs. Your Own Niche (BYOK)**: Starter sources (X, YouTube, Blog RSS, and GitHub & HN) run free (`$0`) via the rolling central `feeds` branch, and both Blog RSS and GitHub & HN also fetch live locally with zero API keys. To track your own X List live, add `SOCIALDATA_API_KEY` (~`$3–4/mo`) or `X_BEARER_TOKEN` in `~/.awesome-builder-brief/.env` (optional `YOUTUBE_DATA_API_KEY` for custom YouTube channels).
+| Command | Purpose |
+| :--- | :--- |
+| `brief morning [scope]` | Run, `--prepare`, `--record`, or `--demo` the unified Morning Brief (or `x` / `gh-hn` / `blog` / `podcast`) |
+| `brief deep [<url_or_id>]` | Auto-detect YouTube vs. engineering blog URL for deep-dive (`--prepare`, `--verify`, `--demo`) |
+| `brief source <action>` | `add`, `mute` (`--unmute`), `resolve` `@handle`, or `poll` custom YouTube channels & RSS/Atom blogs |
+| `brief config <show\|set>` | Print boxed config panel (or `--json`), or atomically update a schema-validated setting |
+| `brief doctor [--online]` | Check Python version, config, timezone, optional keys, and live feed/YouTube caption connectivity |
 
-</details>
+> **Zero-Key vs. Your Own Niche (BYOK)**: Starter sources (X, YouTube, Blog RSS, and GitHub & HN) run free (`$0`) via the rolling central `feeds` branch, and both Blog RSS and GitHub & HN also fetch live locally with zero API keys. To track your own X List live, add `SOCIALDATA_API_KEY` (~`$3–4/mo`) or `X_BEARER_TOKEN` in `~/.awesome-builder-brief/.env` (optional `YOUTUBE_DATA_API_KEY` for custom YouTube channels).
 
 ---
 
 ## Why Awesome Builder Brief?
 
-| Dimension | Typical Single-Feed Digest Skills | Awesome Builder Brief |
-| :--- | :--- | :--- |
-| **Sources** | Fixed central list (open a GitHub issue to request additions) | **Zero-key starter feed Day 1 + full BYOK** (`x.list_id`, `add-channel`, `add-blog`, `mute-*`) |
-| **Depth** | Short tweets only; single podcast recap without timestamps | **Full X Articles, threads, linked blogs & top replies** + 2-step podcast shortlist → chapter jump guide |
-| **Verification** | Prompt-only guardrails; paywalled blogs often extrapolated | **Deterministic `brief verify-yt`** (`video_id`, `[MM:SS]` timestamps & bounds) + strict paywall disclosure |
-| **Automation** | Tied to one persistent agent (crontab pipes raw JSON) | **Real headless `brief auto`** (`AGENT_CMD` or zero-SDK REST) + Telegram, Email, Feishu, Slack & Obsidian hooks |
-| **Engineering** | Daily feed commits pollute `main`; zero automated tests | **103 offline unit tests**, CI matrix, orphan `feeds` branch, SSRF checks & atomic locked state |
+- **Zero-key Day 1 (`$0`), full BYOK anytime** — Start immediately on rolling central feeds (`en` / `zh` / `bilingual`), and swap in your own X List, YouTube channels, or RSS/Atom blogs whenever your focus shifts.
+- **Real context, not shallow link lists** — Captures full X Articles, author threads, linked blogs, and top replies; turns multi-hour podcasts into a weekly shortlist plus 3-layer timestamp-verified `[MM:SS]` chapter jump guides; filters lab PR noise and never fabricates behind paywalls.
+- **Deterministic guardrails, not prompt-only hopes** — Every digest passes deterministic URL whitelisting, anti-cliché/anti-vanity checks, and automatic non-breaking Markdown table formatting before delivery or dedup commit, backed by 100+ offline unit tests.
+- **Works in chat OR headless automation** — Run conversationally inside Claude Code, Codex, Cursor, Antigravity, or OpenClaw, or schedule headless `brief morning` with your own LLM (`AGENT_CMD` or zero-SDK REST) and turnkey hooks for Telegram, Email, Feishu, Slack, Discord, and Obsidian.
 
 ---
 
@@ -139,6 +146,8 @@ cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
 
 ### Starter X List — 80 Builders
 
+Curated frontier researchers, open-source maintainers, and AI product engineers tracked daily and weekly for technical debates.
+
 <!-- ROSTER:X:START -->
 Starter X List: [https://x.com/i/lists/2122626655709729074](https://x.com/i/lists/2122626655709729074) (80 builders)
 
@@ -147,11 +156,15 @@ Starter X List: [https://x.com/i/lists/2122626655709729074](https://x.com/i/list
 
 ### Starter YouTube Channels — 17 Curated Channels
 
+Long-form engineering podcasts, technical conference talks, and deep builder interviews (including `Syntax`) scored by relative channel breakout.
+
 <!-- ROSTER:YT:START -->
 [Dwarkesh Patel](https://www.youtube.com/@dwarkeshpatel) · [Latent Space](https://www.youtube.com/@latentspacepod) · [Cognitive Revolution](https://www.youtube.com/@CognitiveRevolutionPodcast) · [No Priors](https://www.youtube.com/@NoPriorsPodcast) · [Y Combinator](https://www.youtube.com/@ycombinator) · [AI Engineer](https://www.youtube.com/@aiDotEngineer) · [Welch Labs](https://www.youtube.com/@WelchLabs) · [Andrej Karpathy](https://www.youtube.com/@AndrejKarpathy) · [The Pragmatic Engineer](https://www.youtube.com/@pragmaticengineer) · [SemiAnalysis](https://www.youtube.com/@SemiAnalysis) · [Lenny's Podcast](https://www.youtube.com/@LennysPodcast) · [Sequoia Capital](https://www.youtube.com/@SequoiaCapital) · [a16z](https://www.youtube.com/@a16z) · [Lex Fridman](https://www.youtube.com/@lexfridman) · [Ryan Peterman](https://www.youtube.com/@RyanLPeterman) · [LangChain](https://www.youtube.com/@LangChain) · [Syntax](https://www.youtube.com/@syntaxfm)
 <!-- ROSTER:YT:END -->
 
 ### Starter Builder Blogs — 14 Curated RSS/Atom Feeds
+
+Official engineering labs (PR-filtered) paired with independent practitioner essays across systems, evals, and AI tooling.
 
 <!-- ROSTER:BLOG:START -->
 [Anthropic Engineering](https://www.anthropic.com/engineering) · [Hugging Face Blog](https://huggingface.co/blog) · [LangChain Blog](https://www.langchain.com/blog) · [Andrej Karpathy](https://karpathy.bearblog.dev/) · [Boris Cherny](https://borischerny.com/) · [Lilian Weng (Lil'Log)](https://lilianweng.github.io/) · [Simon Willison](https://simonwillison.net/) · [Sebastian Raschka (Ahead of AI)](https://magazine.sebastianraschka.com/) · [Nathan Lambert (Interconnects)](https://www.interconnects.ai/) · [Chip Huyen](https://huyenchip.com/blog/) · [Eugene Yan](https://eugeneyan.com/) · [Hamel Husain](https://hamel.dev/) · [Armin Ronacher (Lucumr)](https://lucumr.pocoo.org/) · [Mitchell Hashimoto](https://mitchellh.com/writing)
@@ -162,5 +175,6 @@ Starter X List: [https://x.com/i/lists/2122626655709729074](https://x.com/i/list
 ## Docs & Advanced Reference
 
 - **Turnkey Delivery Recipes (Telegram, Email, Feishu, Slack, Discord, Obsidian)**: [`docs/DELIVERY_RECIPES.md`](./docs/DELIVERY_RECIPES.md)
-- **Full CLI (23 Subcommands), 3-Layer Verification, BYOK & Headless Cron**: [`docs/REFERENCE.md`](./docs/REFERENCE.md)
+- **Full 5-Command CLI, 3-Layer Verification, BYOK & Headless Automation**: [`docs/REFERENCE.md`](./docs/REFERENCE.md)
+- **Contributing, Module Map & Verification Gates**: [`CONTRIBUTING.md`](./CONTRIBUTING.md)
 - **Agent Skill, Prompts & Config**: [`SKILL.md`](./SKILL.md) · [`prompts/`](./prompts/) · [`.env.example`](./.env.example) · [`LICENSE`](./LICENSE)
