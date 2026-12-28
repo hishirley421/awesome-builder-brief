@@ -614,33 +614,38 @@ class DrafterAndCliTests(unittest.TestCase):
             self.assertFalse(archive_dir2.exists())
 
     def test_cli_subcommands_demo_doctor_verify_and_secret_redaction(self) -> None:
-        from builder_brief import cli
+        from builder_brief import cli, maintainer
 
         parser = cli.build_parser()
-        # Ensure all 16 subcommands parse cleanly
         sample_invocations = [
-            ["prepare-x", "--live", "--window", "weekly", "--out", "x.json"],
-            ["record-x", "draft.md", "--archive"],
-            ["poll-podcasts"],
-            ["prepare-podcast-week", "--live", "--days", "14", "--out", "p.json"],
-            ["fetch-yt", "https://youtu.be/dQw4w9WgXcQ", "--prefer-free", "--out", "yt.json"],
-            ["verify-yt", "draft.md", "--meta", "yt.json"],
-            ["draft", "--kind", "x", "--input", "x.json", "--out", "draft.md"],
-            ["auto", "x", "--live"],
-            ["auto", "yt", "--url", "https://youtu.be/dQw4w9WgXcQ"],
-            ["resolve-channel", "@AndrejKarpathy", "@lexfridman"],
-            ["sync-roster", "--list-id", "2122626655709729074"],
-            ["feed-build", "--out-dir", "_feeds_out", "--prev-feeds-dir", "_prev", "--state-in", "state.json"],
-            ["demo", "podcast-week"],
-            ["doctor", "--online"],
-            ["config", "show"],
+            ["morning"],
+            ["morning", "x", "--live", "--window", "weekly", "--out", "x.json"],
+            ["morning", "x", "--record", "--input", "draft.md", "--archive"],
+            ["morning", "podcast", "--live", "--days", "14", "--out", "p.json"],
+            ["morning", "x", "--input", "x.json", "--out", "draft.md"],
+            ["morning", "podcast", "--demo"],
+            ["deep", "https://youtu.be/dQw4w9WgXcQ", "--prefer-free", "--prepare", "--out", "yt.json"],
+            ["deep", "--verify", "--input", "draft.md", "--meta", "yt.json"],
+            ["deep", "https://youtu.be/dQw4w9WgXcQ"],
+            ["source", "poll"],
+            ["source", "resolve", "@AndrejKarpathy", "@lexfridman"],
+            ["source", "add", "@lexfridman", "--channel-id", "UCSHZKyawb77ixDdsGog4iWA", "--category", "mixed"],
+            ["source", "mute", "@a16z", "--unmute"],
+            ["doctor", "--online", "--json"],
+            ["config", "show", "--json"],
             ["config", "set", "language", "zh"],
-            ["add-channel", "@lexfridman", "--channel-id", "UCSHZKyawb77ixDdsGog4iWA", "--category", "mixed"],
-            ["mute-channel", "@a16z", "--unmute"],
         ]
         for argv in sample_invocations:
             ns = parser.parse_args(argv)
             self.assertEqual(ns.command, argv[0])
+
+        m_parser = maintainer.build_parser()
+        for m_argv in (
+            ["sync-roster", "--list-id", "2122626655709729074"],
+            ["feed-build", "--out-dir", "_feeds_out", "--prev-feeds-dir", "_prev", "--state-in", "state.json"],
+        ):
+            m_ns = m_parser.parse_args(m_argv)
+            self.assertEqual(m_ns.command, m_argv[0])
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
@@ -653,12 +658,12 @@ class DrafterAndCliTests(unittest.TestCase):
             # demo with temp repo_root
             out_demo = io.StringIO()
             with contextlib.redirect_stdout(out_demo):
-                rc_demo = cli.main(["demo", "x", "--repo-root", str(fake_repo)])
+                rc_demo = cli.main(["morning", "x", "--demo", "--repo-root", str(fake_repo)])
             self.assertEqual(rc_demo, 0)
             self.assertIn("# Sample X", out_demo.getvalue())
             self.assertIn("测试中文输出", out_demo.getvalue())
 
-            # verify-yt CLI pass and fail
+            # deep --verify CLI pass and fail
             meta_file = tmp_path / "meta.json"
             meta_file.write_text(json.dumps({"video_id": "dQw4w9WgXcQ", "duration_seconds": 600}), encoding="utf-8")
             good_file = tmp_path / "good_yt.md"
@@ -672,9 +677,9 @@ class DrafterAndCliTests(unittest.TestCase):
             bad_file = tmp_path / "bad_yt.md"
             bad_file.write_text("# [Title](https://youtu.be/dQw4w9WgXcQ)\nOnly one line.\n", encoding="utf-8")
             with contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(cli.main(["verify-yt", str(good_file), "--meta", str(meta_file)]), 0)
+                self.assertEqual(cli.main(["deep", "--verify", "--input", str(good_file), "--meta", str(meta_file)]), 0)
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                self.assertNotEqual(cli.main(["verify-yt", str(bad_file), "--meta", str(meta_file)]), 0)
+                self.assertNotEqual(cli.main(["deep", "--verify", "--input", str(bad_file), "--meta", str(meta_file)]), 0)
 
             # doctor never prints raw secrets
             u_dir = _seed_user_dir(tmp_path)
@@ -714,7 +719,7 @@ class DrafterAndCliTests(unittest.TestCase):
             clean_env["PYTHONWARNINGS"] = "ignore:urllib3 v2 only supports OpenSSL"
 
             proc_doc = subprocess.run(
-                [sys.executable, "-m", "builder_brief", "doctor", "--user-dir", str(u_dir)],
+                [sys.executable, "-m", "builder_brief", "doctor", "--json", "--user-dir", str(u_dir)],
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -726,15 +731,30 @@ class DrafterAndCliTests(unittest.TestCase):
             combined_doc = proc_doc.stdout + "\n" + proc_doc.stderr
             for leak in (secret_sd, secret_xb, secret_llm, secret_yt, "puser", "ppass_secret"):
                 self.assertNotIn(leak, combined_doc)
-            self.assertIn("SOCIALDATA_API_KEY: set", proc_doc.stdout)
-            self.assertIn("X_BEARER_TOKEN: set", proc_doc.stdout)
-            self.assertIn("X_API_PROVIDER: set", proc_doc.stdout)
-            self.assertIn("LLM_API_KEY: set", proc_doc.stdout)
-            self.assertIn("YOUTUBE_TRANSCRIPT_API_KEY: not set", proc_doc.stdout)
+            doc_json = json.loads(proc_doc.stdout)
+            self.assertTrue(doc_json["optional_keys"]["SOCIALDATA_API_KEY"])
+            self.assertTrue(doc_json["optional_keys"]["X_BEARER_TOKEN"])
+            self.assertTrue(doc_json["optional_keys"]["X_API_PROVIDER"])
+            self.assertTrue(doc_json["optional_keys"]["LLM_API_KEY"])
+            self.assertFalse(doc_json["optional_keys"]["YOUTUBE_TRANSCRIPT_API_KEY"])
 
-            # Subprocess UTF-8 check for `python3 -m builder_brief demo`
+            proc_doc_panel = subprocess.run(
+                [sys.executable, "-m", "builder_brief", "doctor", "--user-dir", str(u_dir)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=clean_env,
+                check=False,
+            )
+            self.assertEqual(proc_doc_panel.returncode, 0, msg=proc_doc_panel.stderr)
+            self.assertIn("BRIEF Doctor", proc_doc_panel.stdout)
+            for leak in (secret_sd, secret_xb, secret_llm, secret_yt, "puser", "ppass_secret"):
+                self.assertNotIn(leak, proc_doc_panel.stdout)
+
+            # Subprocess UTF-8 check for `python3 -m builder_brief morning x --demo`
             proc_demo = subprocess.run(
-                [sys.executable, "-m", "builder_brief", "demo", "x", "--repo-root", str(fake_repo)],
+                [sys.executable, "-m", "builder_brief", "morning", "x", "--demo", "--repo-root", str(fake_repo)],
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -746,7 +766,7 @@ class DrafterAndCliTests(unittest.TestCase):
             self.assertIn("测试中文输出", proc_demo.stdout)
 
             # Verify remaining CLI handlers dispatch cleanly end-to-end with mocks
-            ns_paid = parser.parse_args(["fetch-yt", "dQw4w9WgXcQ", "--prefer-paid"])
+            ns_paid = parser.parse_args(["deep", "dQw4w9WgXcQ", "--prefer-paid"])
             self.assertFalse(ns_paid.prefer_free)
 
             x_out = tmp_path / "x_payload.json"
@@ -765,6 +785,7 @@ class DrafterAndCliTests(unittest.TestCase):
 
             with contextlib.ExitStack() as stack:
                 stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+                stack.enter_context(contextlib.redirect_stderr(io.StringIO()))
                 stack.enter_context(patch("builder_brief.cli.prepare_x_payload", return_value=_make_sample_payload("x")))
                 stack.enter_context(
                     patch("builder_brief.cli.prepare_podcast_week_payload", return_value=_make_sample_payload("podcast-week"))
@@ -772,21 +793,21 @@ class DrafterAndCliTests(unittest.TestCase):
                 stack.enter_context(patch("builder_brief.cli.prepare_yt_payload", return_value=_make_sample_payload("yt")))
                 stack.enter_context(patch("builder_brief.cli.draft_from_payload", return_value="# Draft\nhttps://x.com/builder1/status/1001\n"))
                 stack.enter_context(patch("builder_brief.cli.poll_channels_rss", return_value=({"videos": {}}, {"channels_polled": 1, "videos": []})))
-                stack.enter_context(patch("builder_brief.cli.build_central_feeds", return_value={"x_daily_count": 1}))
+                stack.enter_context(patch("builder_brief.maintainer.build_central_feeds", return_value={"x_daily_count": 1}))
                 stack.enter_context(patch("builder_brief.cli.run_auto", return_value=0))
 
-                self.assertEqual(cli.main(["prepare-x", "--user-dir", str(u_dir), "--out", str(x_out)]), 0)
-                self.assertEqual(cli.main(["draft", "--kind", "x", "--input", str(x_out), "--out", str(draft_out), "--user-dir", str(u_dir)]), 0)
-                self.assertEqual(cli.main(["record-x", str(draft_out), "--archive", "--user-dir", str(u_dir)]), 0)
-                self.assertEqual(cli.main(["prepare-podcast-week", "--days", "14", "--user-dir", str(u_dir), "--out", str(p_out)]), 0)
-                self.assertEqual(cli.main(["fetch-yt", "dQw4w9WgXcQ", "--prefer-paid", "--user-dir", str(u_dir), "--out", str(yt_out)]), 0)
+                self.assertEqual(cli.main(["morning", "x", "--prepare", "--user-dir", str(u_dir), "--out", str(x_out)]), 0)
+                self.assertEqual(cli.main(["morning", "x", "--input", str(x_out), "--out", str(draft_out), "--user-dir", str(u_dir)]), 0)
+                self.assertEqual(cli.main(["morning", "x", "--record", "--input", str(draft_out), "--archive", "--user-dir", str(u_dir)]), 0)
+                self.assertEqual(cli.main(["morning", "podcast", "--prepare", "--days", "14", "--user-dir", str(u_dir), "--out", str(p_out)]), 0)
+                self.assertEqual(cli.main(["deep", "dQw4w9WgXcQ", "--prepare", "--prefer-paid", "--user-dir", str(u_dir), "--out", str(yt_out)]), 0)
                 with patch("builder_brief.cli.resolve_channel_handle", return_value="UCresolved00000000000001"):
-                    self.assertEqual(cli.main(["poll-podcasts", "--user-dir", str(u_dir)]), 0)
+                    self.assertEqual(cli.main(["source", "poll", "--user-dir", str(u_dir)]), 0)
                 with patch("builder_brief.cli.resolve_channel_handle", side_effect=["UC1234567890", None]):
-                    self.assertEqual(cli.main(["resolve-channel", "@AndrejKarpathy", "@missing"]), 1)
-                self.assertEqual(cli.main(["sync-roster", "--repo-root", str(readme_dir), "--members-json", str(members_json)]), 0)
-                self.assertEqual(cli.main(["feed-build", "--out-dir", str(tmp_path / "feeds_out"), "--user-dir", str(u_dir)]), 0)
-                self.assertEqual(cli.main(["auto", "podcast-week", "--user-dir", str(u_dir)]), 0)
+                    self.assertEqual(cli.main(["source", "resolve", "@AndrejKarpathy", "@missing"]), 1)
+                self.assertEqual(maintainer.main(["sync-roster", "--repo-root", str(readme_dir), "--members-json", str(members_json)]), 0)
+                self.assertEqual(maintainer.main(["feed-build", "--out-dir", str(tmp_path / "feeds_out"), "--user-dir", str(u_dir)]), 0)
+                self.assertEqual(cli.main(["morning", "podcast", "--user-dir", str(u_dir)]), 0)
 
             self.assertTrue(x_out.is_file())
             self.assertTrue(p_out.is_file())
@@ -810,7 +831,7 @@ class DrafterAndCliTests(unittest.TestCase):
             doc_env["AGENT_CMD"] = "python"
             doc_env["LLM_MODEL"] = "python-claude-custom"
             proc_doc_agent = subprocess.run(
-                [sys.executable, "-m", "builder_brief", "doctor", "--user-dir", str(py_u_dir)],
+                [sys.executable, "-m", "builder_brief", "doctor", "--json", "--user-dir", str(py_u_dir)],
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -819,11 +840,12 @@ class DrafterAndCliTests(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(proc_doc_agent.returncode, 0, msg=proc_doc_agent.stderr)
-            self.assertIn(f"User Dir: {py_u_dir}", proc_doc_agent.stdout)
-            self.assertIn("Local Retention: 7d", proc_doc_agent.stdout)
-            self.assertIn("AGENT_CMD: set", proc_doc_agent.stdout)
-            self.assertIn("LLM_MODEL: python-claude-custom", proc_doc_agent.stdout)
-            self.assertIn(f"Python: {sys.version.split()[0]}", proc_doc_agent.stdout)
+            doc_agent_json = json.loads(proc_doc_agent.stdout)
+            self.assertEqual(doc_agent_json["user_dir"], str(py_u_dir))
+            self.assertEqual(doc_agent_json["retention_label"], "7d")
+            self.assertTrue(doc_agent_json["optional_keys"]["AGENT_CMD"])
+            self.assertEqual(doc_agent_json["llm"]["LLM_MODEL"], "python-claude-custom")
+            self.assertEqual(doc_agent_json["python_version"], sys.version.split()[0])
             self.assertNotIn(default_secret, proc_doc_agent.stdout)
             self.assertNotIn(secret_sd, proc_doc_agent.stdout)
 
@@ -833,7 +855,7 @@ class DrafterAndCliTests(unittest.TestCase):
                 encoding="utf-8",
             )
             proc_doc_off = subprocess.run(
-                [sys.executable, "-m", "builder_brief", "doctor", "--user-dir", str(py_u_dir)],
+                [sys.executable, "-m", "builder_brief", "doctor", "--json", "--user-dir", str(py_u_dir)],
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -842,7 +864,7 @@ class DrafterAndCliTests(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(proc_doc_off.returncode, 0, msg=proc_doc_off.stderr)
-            self.assertIn("Local Retention: off", proc_doc_off.stdout)
+            self.assertEqual(json.loads(proc_doc_off.stdout)["retention_label"], "off")
 
             # main() top-level error handler redacts DEFAULT_USER_DIR/.env secrets even when --user-dir is omitted
             (py_u_dir / ".env").write_text(
@@ -860,14 +882,14 @@ class DrafterAndCliTests(unittest.TestCase):
                     side_effect=RuntimeError(f"boom {default_secret} {secret_sd} {secret_xb}"),
                 ):
                     with contextlib.redirect_stderr(buf_main_err):
-                        rc_main_err = cli.main(["prepare-x"])
+                        rc_main_err = cli.main(["morning", "x", "--prepare"])
             self.assertEqual(rc_main_err, 1)
             self.assertNotIn(default_secret, buf_main_err.getvalue())
             self.assertNotIn(secret_sd, buf_main_err.getvalue())
             self.assertNotIn(secret_xb, buf_main_err.getvalue())
             self.assertIn("***", buf_main_err.getvalue())
 
-            # config show/set, add-channel, mute-channel, and doctor YouTube Captions Note
+            # config show/set, source add/mute, and doctor YouTube Captions Note
             cfg_u_dir = tmp_path / "cfg_cli_home"
             buf_set = io.StringIO()
             with contextlib.redirect_stdout(buf_set):
@@ -877,9 +899,15 @@ class DrafterAndCliTests(unittest.TestCase):
 
             buf_show = io.StringIO()
             with contextlib.redirect_stdout(buf_show):
-                rc_show = cli.main(["config", "show", "--user-dir", str(cfg_u_dir)])
+                rc_show = cli.main(["config", "show", "--json", "--user-dir", str(cfg_u_dir)])
             self.assertEqual(rc_show, 0)
             self.assertEqual(json.loads(buf_show.getvalue())["language"], "bilingual")
+
+            buf_show_panel = io.StringIO()
+            with contextlib.redirect_stdout(buf_show_panel):
+                rc_show_panel = cli.main(["config", "show", "--user-dir", str(cfg_u_dir)])
+            self.assertEqual(rc_show_panel, 0)
+            self.assertIn("BRIEF Config", buf_show_panel.getvalue())
 
             buf_bad_set = io.StringIO()
             with contextlib.redirect_stderr(buf_bad_set):
@@ -891,7 +919,7 @@ class DrafterAndCliTests(unittest.TestCase):
             with patch("builder_brief.cli.resolve_channel_handle", return_value="UCResolvedCli000000001"):
                 with contextlib.redirect_stdout(buf_add):
                     rc_add = cli.main(
-                        ["add-channel", "@NewBuilderPod", "--name", "New Builder Pod", "--category", "talk", "--user-dir", str(cfg_u_dir)]
+                        ["source", "add", "@NewBuilderPod", "--name", "New Builder Pod", "--category", "talk", "--user-dir", str(cfg_u_dir)]
                     )
             self.assertEqual(rc_add, 0)
             added_obj = json.loads(buf_add.getvalue())["added"]
@@ -900,20 +928,20 @@ class DrafterAndCliTests(unittest.TestCase):
 
             buf_mute = io.StringIO()
             with contextlib.redirect_stdout(buf_mute):
-                rc_mute = cli.main(["mute-channel", "@a16z", "--user-dir", str(cfg_u_dir)])
+                rc_mute = cli.main(["source", "mute", "@a16z", "--user-dir", str(cfg_u_dir)])
             self.assertEqual(rc_mute, 0)
             self.assertTrue(json.loads(buf_mute.getvalue())["muted"])
 
             buf_unmute = io.StringIO()
             with contextlib.redirect_stdout(buf_unmute):
-                rc_unmute = cli.main(["mute-channel", "@a16z", "--unmute", "--user-dir", str(cfg_u_dir)])
+                rc_unmute = cli.main(["source", "mute", "@a16z", "--unmute", "--user-dir", str(cfg_u_dir)])
             self.assertEqual(rc_unmute, 0)
             self.assertFalse(json.loads(buf_unmute.getvalue())["muted"])
 
-            # doctor prints YouTube Captions Note when neither HTTPS_PROXY nor YOUTUBE_TRANSCRIPT_API_KEY is set,
+            # doctor includes YouTube captions note when neither HTTPS_PROXY nor YOUTUBE_TRANSCRIPT_API_KEY is set,
             # and omits it once HTTPS_PROXY is configured
             proc_hint = subprocess.run(
-                [sys.executable, "-m", "builder_brief", "doctor", "--user-dir", str(cfg_u_dir)],
+                [sys.executable, "-m", "builder_brief", "doctor", "--json", "--user-dir", str(cfg_u_dir)],
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -922,25 +950,26 @@ class DrafterAndCliTests(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(proc_hint.returncode, 0, msg=proc_hint.stderr)
-            self.assertIn("YouTube Captions Note:", proc_hint.stdout)
-            self.assertNotIn("YouTube Captions Note:", proc_doc.stdout)
+            hint_notes = "\n".join(json.loads(proc_hint.stdout)["notes"])
+            self.assertIn("HTTPS_PROXY", hint_notes)
+            self.assertEqual(doc_json["notes"], [])
 
     def test_blog_cli_commands_and_run_auto_blog_state_gate(self) -> None:
         from builder_brief import cli, drafter
 
         parser = cli.build_parser()
         for argv in (
-            ["prepare-blogs", "--live", "--days", "7", "--out", "b.json"],
-            ["record-blogs", "draft.md", "--archive"],
-            ["fetch-blog", "https://borischerny.com/ai/2026/12/21/software-singularity.html", "--out", "bd.json"],
-            ["add-blog", "https://borischerny.com/feed.xml", "--name", "Boris Cherny", "--category", "builder"],
-            ["mute-blog", "huggingface", "--unmute"],
-            ["demo", "blog"],
-            ["demo", "blog-deep"],
-            ["draft", "--kind", "blog", "--input", "b.json"],
-            ["draft", "--kind", "blog-deep", "--input", "bd.json"],
-            ["auto", "blog", "--live"],
-            ["auto", "blog-deep", "--url", "https://borischerny.com/ai/2026/12/21/software-singularity.html"],
+            ["morning", "blog", "--prepare", "--live", "--days", "7", "--out", "b.json"],
+            ["morning", "blog", "--record", "--input", "draft.md", "--archive"],
+            ["deep", "https://borischerny.com/ai/2026/12/21/software-singularity.html", "--prepare", "--out", "bd.json"],
+            ["source", "add", "https://borischerny.com/feed.xml", "--name", "Boris Cherny", "--category", "builder"],
+            ["source", "mute", "huggingface", "--unmute"],
+            ["morning", "blog", "--demo"],
+            ["deep", "https://borischerny.com/ai/2026/12/21/software-singularity.html", "--demo"],
+            ["morning", "blog", "--input", "b.json"],
+            ["deep", "--input", "bd.json"],
+            ["morning", "blog", "--live"],
+            ["deep", "https://borischerny.com/ai/2026/12/21/software-singularity.html"],
         ):
             ns = parser.parse_args(argv)
             self.assertEqual(ns.command, argv[0])
@@ -956,24 +985,27 @@ class DrafterAndCliTests(unittest.TestCase):
             # demo blog and demo blog-deep
             out_b = io.StringIO()
             with contextlib.redirect_stdout(out_b):
-                self.assertEqual(cli.main(["demo", "blog", "--repo-root", str(fake_repo)]), 0)
+                self.assertEqual(cli.main(["morning", "blog", "--demo", "--repo-root", str(fake_repo)]), 0)
             self.assertIn("# Sample Blog Weekly", out_b.getvalue())
 
             out_bd = io.StringIO()
             with contextlib.redirect_stdout(out_bd):
-                self.assertEqual(cli.main(["demo", "blog-deep", "--repo-root", str(fake_repo)]), 0)
+                self.assertEqual(
+                    cli.main(["deep", "https://borischerny.com/ai/2026/12/21/software-singularity.html", "--demo", "--repo-root", str(fake_repo)]),
+                    0,
+                )
             self.assertIn("# Sample Blog Deep", out_bd.getvalue())
 
-            # add-blog (offline default) + mute-blog
+            # source add blog (offline default) + source mute blog
             buf_add = io.StringIO()
             with contextlib.redirect_stdout(buf_add):
-                rc_add = cli.main(["add-blog", "https://example.org/rss.xml", "--user-dir", str(u_dir)])
+                rc_add = cli.main(["source", "add", "https://example.org/rss.xml", "--user-dir", str(u_dir)])
             self.assertEqual(rc_add, 0)
             self.assertEqual(json.loads(buf_add.getvalue())["added"]["feed_url"], "https://example.org/rss.xml")
 
             buf_mute = io.StringIO()
             with contextlib.redirect_stdout(buf_mute):
-                rc_mute = cli.main(["mute-blog", "example", "--user-dir", str(u_dir)])
+                rc_mute = cli.main(["source", "mute", "example", "--user-dir", str(u_dir)])
             self.assertEqual(rc_mute, 0)
             self.assertTrue(json.loads(buf_mute.getvalue())["muted"])
 
@@ -1107,11 +1139,11 @@ class DrafterAndCliTests(unittest.TestCase):
 
         parser = cli.build_parser()
         for argv in (
-            ["prepare-gh-hn", "--live", "--since", "weekly", "--out", "g.json"],
-            ["record-gh-hn", "draft.md", "--archive"],
-            ["demo", "gh-hn"],
-            ["draft", "--kind", "gh-hn", "--input", "g.json"],
-            ["auto", "gh-hn", "--live"],
+            ["morning", "gh-hn", "--prepare", "--live", "--since", "weekly", "--out", "g.json"],
+            ["morning", "gh-hn", "--record", "--input", "draft.md", "--archive"],
+            ["morning", "gh-hn", "--demo"],
+            ["morning", "gh-hn", "--input", "g.json"],
+            ["morning", "gh-hn", "--live"],
         ):
             ns = parser.parse_args(argv)
             self.assertEqual(ns.command, argv[0])
@@ -1126,14 +1158,14 @@ class DrafterAndCliTests(unittest.TestCase):
             # demo gh-hn
             out_g = io.StringIO()
             with contextlib.redirect_stdout(out_g):
-                self.assertEqual(cli.main(["demo", "gh-hn", "--repo-root", str(fake_repo)]), 0)
+                self.assertEqual(cli.main(["morning", "gh-hn", "--demo", "--repo-root", str(fake_repo)]), 0)
             self.assertIn("# Sample GH-HN", out_g.getvalue())
 
             # doctor reports gh_hn mode
             out_doc = io.StringIO()
             with contextlib.redirect_stdout(out_doc):
-                self.assertEqual(cli.main(["doctor", "--user-dir", str(u_dir)]), 0)
-            self.assertIn("gh_hn=central_feed", out_doc.getvalue())
+                self.assertEqual(cli.main(["doctor", "--json", "--user-dir", str(u_dir)]), 0)
+            self.assertEqual(json.loads(out_doc.getvalue())["modes"]["gh_hn"], "central_feed")
 
             # run_auto("gh-hn") commits gh_hn_seen_history.json ONLY when delivery hook succeeds
             gh_payload = {
@@ -1173,6 +1205,213 @@ class DrafterAndCliTests(unittest.TestCase):
                     rc_ok = drafter.run_auto("gh-hn", user_dir=u_dir)
             self.assertEqual(rc_ok, 0)
             self.assertTrue((u_dir / "state" / "gh_hn_seen_history.json").exists())
+
+    def test_five_command_cli_clean_break_and_home_screen(self) -> None:
+        from builder_brief import cli
+
+        parser = cli.build_parser()
+        sub_actions = [a for a in parser._actions if a.dest == "command"]
+        self.assertEqual(len(sub_actions), 1)
+        self.assertEqual(set(sub_actions[0].choices.keys()), {"morning", "deep", "source", "config", "doctor"})
+
+        for legacy in ("prepare-x", "fetch-yt", "verify-yt", "add-channel", "auto", "demo", "feed-build", "sync-roster"):
+            with contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as ctx:
+                    parser.parse_args([legacy])
+                self.assertEqual(ctx.exception.code, 2, msg=f"Legacy command {legacy!r} should exit 2")
+
+        buf_home = io.StringIO()
+        with contextlib.redirect_stdout(buf_home):
+            rc = cli.main([])
+        self.assertEqual(rc, 0)
+        out_home = buf_home.getvalue()
+        self.assertIn("Awesome Builder Brief — Only for REAL Builders.", out_home)
+        for cmd in ("brief morning", "brief deep", "brief source", "brief config", "brief doctor"):
+            self.assertIn(cmd, out_home)
+
+    def test_cli_auto_detection_for_deep_and_source(self) -> None:
+        from builder_brief import cli
+
+        for yt_raw in (
+            "https://youtu.be/ZEheHVY89Iw",
+            "https://www.youtube.com/watch?v=ZEheHVY89Iw",
+            "https://www.youtube.com/shorts/ZEheHVY89Iw",
+            "ZEheHVY89Iw",
+        ):
+            self.assertEqual(cli._detect_deep_target(yt_raw), ("yt", yt_raw))
+
+        for blog_raw in (
+            "https://simonwillison.net/2026/Dec/21/claude-5-6/",
+            "https://example.com/ab12CD34ef5",
+        ):
+            self.assertEqual(cli._detect_deep_target(blog_raw), ("blog-deep", blog_raw))
+
+        self.assertEqual(cli._detect_source_target("@syntaxfm"), "yt")
+        self.assertEqual(cli._detect_source_target("https://www.youtube.com/@syntaxfm"), "yt")
+        self.assertEqual(cli._detect_source_target("https://example.com/feed.xml"), "blog")
+        self.assertEqual(cli._detect_source_target("huggingface"), "blog")
+
+    def test_piped_stdout_purity_even_when_stderr_is_tty(self) -> None:
+        from builder_brief import cli
+
+        class _FakeTTY(io.StringIO):
+            def isatty(self) -> bool:
+                return True
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            u_dir = _seed_user_dir(tmp_path)
+            fake_repo = tmp_path / "repo"
+            (fake_repo / "samples").mkdir(parents=True, exist_ok=True)
+            (fake_repo / "samples" / "sample-morning-brief.md").write_text("# Morning Sample\n", encoding="utf-8")
+            (fake_repo / "samples" / "sample-podcast-deep-nav.md").write_text("# Deep Sample\n", encoding="utf-8")
+
+            cases = [
+                (["morning", "--demo", "--repo-root", str(fake_repo)], None),
+                (["morning", "--prepare", "--user-dir", str(u_dir), "--repo-root", str(fake_repo)], "json"),
+                (["deep", "--demo", "--repo-root", str(fake_repo)], None),
+                (["deep", "https://youtu.be/ZEheHVY89Iw", "--prepare", "--user-dir", str(u_dir)], "json"),
+                (["config", "show", "--json", "--user-dir", str(u_dir)], "json"),
+                (["doctor", "--json", "--user-dir", str(u_dir)], "json"),
+            ]
+
+            with contextlib.ExitStack() as stack:
+                stack.enter_context(
+                    patch("builder_brief.cli.prepare_morning_payload", return_value={"kind": "morning", "items": []})
+                )
+                stack.enter_context(
+                    patch("builder_brief.cli.prepare_yt_payload", return_value=_make_sample_payload("yt"))
+                )
+                for argv, fmt in cases:
+                    out_buf = io.StringIO()
+                    err_tty = _FakeTTY()
+                    with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_tty):
+                        rc = cli.main(argv)
+                    self.assertEqual(rc, 0, msg=f"Command {argv} failed: {err_tty.getvalue()}")
+                    out = out_buf.getvalue()
+                    self.assertNotIn("\033[", out, msg=f"ANSI leaked to stdout for {argv}")
+                    if fmt == "json":
+                        parsed = json.loads(out)
+                        self.assertIsInstance(parsed, dict)
+
+            # Headless `brief morning` and `brief deep` run WallBreakerProgress strictly on stderr
+            out_headless = io.StringIO()
+            err_tty = _FakeTTY()
+            with patch.dict(os.environ, {"TERM": "xterm-256color"}, clear=True), patch(
+                "builder_brief.cli.run_auto", return_value=0
+            ):
+                with contextlib.redirect_stdout(out_headless), contextlib.redirect_stderr(err_tty):
+                    rc_m = cli.main(["morning", "--user-dir", str(u_dir)])
+                    rc_d = cli.main(["deep", "https://youtu.be/ZEheHVY89Iw", "--user-dir", str(u_dir)])
+            self.assertEqual(rc_m, 0)
+            self.assertEqual(rc_d, 0)
+            self.assertEqual(out_headless.getvalue(), "")
+            self.assertIn("\033[?25l", err_tty.getvalue())
+            self.assertIn("\033[?25h", err_tty.getvalue())
+
+    def test_doctor_online_youtube_failure_classification_and_remediation(self) -> None:
+        from builder_brief import cli
+
+        cat_net, rem_net = cli._classify_youtube_probe_error(
+            "ReadTimeoutError: HTTPSConnectionPool(host='www.youtube.com'): Read timed out",
+            has_proxy=False,
+        )
+        self.assertEqual(cat_net, "proxy_or_network")
+        self.assertIn("HTTPS_PROXY", rem_net)
+        self.assertIn("TUN", rem_net)
+
+        cat_rst, rem_rst = cli._classify_youtube_probe_error(
+            "ConnectionResetError: [Errno 54] Connection reset by peer",
+            has_proxy=False,
+        )
+        self.assertEqual(cat_rst, "proxy_or_network")
+        self.assertIn("HTTPS_PROXY", rem_rst)
+
+        for err_msg in (
+            "IpBlocked: YouTube is blocking requests from your IP",
+            "RequestBlocked: YouTube throttled requests",
+            "free source HTTP 429 Too Many Requests",
+        ):
+            cat_blk, rem_blk = cli._classify_youtube_probe_error(err_msg, has_proxy=False)
+            self.assertEqual(cat_blk, "vps_ip_blocked", msg=err_msg)
+            self.assertIn("YOUTUBE_TRANSCRIPT_API_KEY", rem_blk, msg=err_msg)
+
+        # doctor --online always tries free YouTube fetch even when HTTPS_PROXY is unset
+        with tempfile.TemporaryDirectory() as tmp:
+            u_dir = _seed_user_dir(Path(tmp))
+            ok_resp = MagicMock(status_code=200)
+            sess = MagicMock()
+            sess.get.return_value = ok_resp
+
+            out_json = io.StringIO()
+            with patch.dict(os.environ, {}, clear=True), patch(
+                "builder_brief.cli.get_thread_session", return_value=sess
+            ), patch(
+                "builder_brief.cli._probe_youtube_free",
+                side_effect=RuntimeError("IpBlocked: datacenter IP blocked"),
+            ) as mock_probe:
+                with contextlib.redirect_stdout(out_json):
+                    rc = cli.main(["doctor", "--online", "--json", "--user-dir", str(u_dir)])
+
+            self.assertEqual(rc, 1)
+            self.assertEqual(mock_probe.call_count, 1)
+            report = json.loads(out_json.getvalue())
+            yt_cap = [c for c in report["connectivity"] if c["label"] == "youtube_captions"][0]
+            self.assertFalse(yt_cap["ok"])
+            self.assertEqual(yt_cap["category"], "vps_ip_blocked")
+            self.assertIn("YOUTUBE_TRANSCRIPT_API_KEY", yt_cap["remediation"])
+
+            # Also verify proxy_or_network classification end-to-end through doctor --online --json
+            out_net = io.StringIO()
+            with patch.dict(os.environ, {}, clear=True), patch(
+                "builder_brief.cli.get_thread_session", return_value=sess
+            ), patch(
+                "builder_brief.cli._probe_youtube_free",
+                side_effect=RuntimeError("ReadTimeoutError: Read timed out"),
+            ):
+                with contextlib.redirect_stdout(out_net):
+                    rc_net = cli.main(["doctor", "--online", "--json", "--user-dir", str(u_dir)])
+
+            self.assertEqual(rc_net, 1)
+            report_net = json.loads(out_net.getvalue())
+            yt_cap_net = [c for c in report_net["connectivity"] if c["label"] == "youtube_captions"][0]
+            self.assertFalse(yt_cap_net["ok"])
+            self.assertEqual(yt_cap_net["category"], "proxy_or_network")
+            self.assertIn("HTTPS_PROXY", yt_cap_net["remediation"])
+            self.assertIn("TUN", yt_cap_net["remediation"])
+
+    def test_maintainer_entrypoint_sync_roster_and_feed_build(self) -> None:
+        from builder_brief import maintainer
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            u_dir = _seed_user_dir(tmp_path)
+            members_json = tmp_path / "members.json"
+            members_json.write_text(json.dumps([{"handle": "karpathy", "name": "Andrej"}]), encoding="utf-8")
+            readme_dir = tmp_path / "readme_repo"
+            readme_dir.mkdir(exist_ok=True)
+            (readme_dir / "README.md").write_text(
+                "<!-- ROSTER:X:START -->\nold\n<!-- ROSTER:X:END -->\n"
+                "<!-- ROSTER:YT:START -->\nold\n<!-- ROSTER:YT:END -->\n",
+                encoding="utf-8",
+            )
+            out_dir = tmp_path / "feeds_out"
+
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc_sync = maintainer.main(
+                    ["sync-roster", "--repo-root", str(readme_dir), "--members-json", str(members_json)]
+                )
+            self.assertEqual(rc_sync, 0)
+            self.assertIn("https://x.com/karpathy", (readme_dir / "README.md").read_text(encoding="utf-8"))
+
+            with patch("builder_brief.maintainer.build_central_feeds", return_value={"x_daily_count": 2}) as mock_build:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    rc_feed = maintainer.main(
+                        ["feed-build", "--out-dir", str(out_dir), "--allow-partial-x", "--user-dir", str(u_dir)]
+                    )
+            self.assertEqual(rc_feed, 0)
+            self.assertEqual(mock_build.call_count, 1)
+            self.assertTrue(mock_build.call_args.kwargs["allow_partial_x"])
 
 
 if __name__ == "__main__":
