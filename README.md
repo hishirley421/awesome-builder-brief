@@ -7,7 +7,7 @@
 
 **English** | [简体中文](./README.zh-CN.md)
 
-**An executable AI Agent Skill & zero-key CLI** *(not a static link list)* — follow frontier AI builders, not influencers. Turn noisy X timelines, multi-hour technical podcasts, 14 engineering blogs, and GitHub Trending + Hacker News into verified, de-AI-fied Markdown briefs.
+**An executable AI Agent Skill & zero-key CLI** — follow 80 frontier AI builders on X, 17 Curated YouTube Channels, and 14 RSS feeds. Turn noisy X timelines, multi-hour technical podcasts, engineering blogs, GitHub Trending and Hacker News into verified, de-AI-fied Markdown briefs.
 
 | Mode | What You Get | Depth & Verification |
 | :--- | :--- | :--- |
@@ -162,7 +162,7 @@ Long-form engineering podcasts, technical conference talks, and deep builder int
 [Dwarkesh Patel](https://www.youtube.com/@dwarkeshpatel) · [Latent Space](https://www.youtube.com/@latentspacepod) · [Cognitive Revolution](https://www.youtube.com/@CognitiveRevolutionPodcast) · [No Priors](https://www.youtube.com/@NoPriorsPodcast) · [Y Combinator](https://www.youtube.com/@ycombinator) · [AI Engineer](https://www.youtube.com/@aiDotEngineer) · [Welch Labs](https://www.youtube.com/@WelchLabs) · [Andrej Karpathy](https://www.youtube.com/@AndrejKarpathy) · [The Pragmatic Engineer](https://www.youtube.com/@pragmaticengineer) · [SemiAnalysis](https://www.youtube.com/@SemiAnalysis) · [Lenny's Podcast](https://www.youtube.com/@LennysPodcast) · [Sequoia Capital](https://www.youtube.com/@SequoiaCapital) · [a16z](https://www.youtube.com/@a16z) · [Lex Fridman](https://www.youtube.com/@lexfridman) · [Ryan Peterman](https://www.youtube.com/@RyanLPeterman) · [LangChain](https://www.youtube.com/@LangChain) · [Syntax](https://www.youtube.com/@syntaxfm)
 <!-- ROSTER:YT:END -->
 
-### Starter Builder Blogs — 14 Curated RSS/Atom Feeds
+### Starter Builder Blogs — 14 Curated RSS
 
 Official engineering labs (PR-filtered) paired with independent practitioner essays across systems, evals, and AI tooling.
 
