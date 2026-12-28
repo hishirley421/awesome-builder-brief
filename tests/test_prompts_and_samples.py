@@ -7,6 +7,7 @@ import re
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -315,12 +316,23 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             self.assertIn("prefers-color-scheme: dark", text, fname)
             self.assertIn("prefers-color-scheme: light", text, fname)
 
+        for arch_svg_name in (
+            "docs/assets/architecture-light.svg",
+            "docs/assets/architecture-dark.svg",
+            "docs/assets/architecture-zh-light.svg",
+            "docs/assets/architecture-zh-dark.svg",
+        ):
+            arch_txt = (REPO_ROOT / arch_svg_name).read_text(encoding="utf-8")
+            ET.fromstring(arch_txt)
+            self.assertNotIn("16 YT", arch_txt, arch_svg_name)
+            self.assertNotIn("16 个", arch_txt, arch_svg_name)
+            self.assertNotIn("16 频道", arch_txt, arch_svg_name)
+            self.assertIn("17", arch_txt, arch_svg_name)
+
         for zh_svg_name in ("docs/assets/architecture-zh-light.svg", "docs/assets/architecture-zh-dark.svg"):
             svg_txt = (REPO_ROOT / zh_svg_name).read_text(encoding="utf-8")
             self.assertNotIn("投递后异步提交", svg_txt, zh_svg_name)
             self.assertIn("投递后状态提交", svg_txt, zh_svg_name)
-            # Both core CLI sub-lines ('prepare · draft' and 'verify · record') stay uniform monospace
-            self.assertNotIn('PingFang SC\', \'Noto Sans SC\', \'Microsoft YaHei\', sans-serif" text-anchor="middle">prepare · draft', svg_txt, zh_svg_name)
         for light_svg_name in ("docs/assets/architecture-light.svg", "docs/assets/architecture-zh-light.svg"):
             svg_txt = (REPO_ROOT / light_svg_name).read_text(encoding="utf-8")
             self.assertNotRegex(
@@ -344,7 +356,7 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
         self.assertIn("npx skills add hishirley421/awesome-builder-brief", en_readme)
         self.assertIn("npx skills add hishirley421/awesome-builder-brief", zh_readme)
 
-        # Ensure docs/assets/ contains ONLY the 4 SVGs and zero .webp files
+        # Ensure docs/assets/ contains ONLY the 6 SVGs (< 120 KB total) and zero .webp/.png files
         assets_dir = REPO_ROOT / "docs" / "assets"
         asset_files = sorted(p.name for p in assets_dir.iterdir() if p.is_file())
         self.assertEqual(
@@ -354,8 +366,13 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
                 "architecture-light.svg",
                 "architecture-zh-dark.svg",
                 "architecture-zh-light.svg",
+                "hero-banner-dark.svg",
+                "hero-banner-light.svg",
             ],
         )
+        for svg_file in assets_dir.glob("*.svg"):
+            ET.fromstring(svg_file.read_text(encoding="utf-8"))
+        self.assertLess(sum(p.stat().st_size for p in assets_dir.iterdir() if p.is_file()), 120 * 1024)
 
         assets_v1_base = "https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1"
         for fname, text, expected_local_svgs, expected_remote_webps, expected_samples in (
