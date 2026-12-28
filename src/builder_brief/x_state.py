@@ -452,10 +452,15 @@ def record_x_digest(
     tz_name: str = "UTC",
     archive_dir: Path | None = None,
     retention_days: int = DEFAULT_LOCAL_RETENTION_DAYS,
+    now: datetime | None = None,
 ) -> dict[str, Any]:
     """Commit published URLs (7d) and headings (5d) post-draft and optionally archive Markdown."""
     base = Path(state_dir)
-    now_dt = tz_now(tz_name)
+    if now is not None:
+        aware_now = now if now.tzinfo is not None else now.replace(tzinfo=timezone.utc)
+        now_dt = aware_now.astimezone(resolve_tz(tz_name))
+    else:
+        now_dt = tz_now(tz_name)
     today = now_dt.strftime("%Y-%m-%d")
     url_cutoff = (now_dt - timedelta(days=SENT_URLS_KEEP_DAYS)).strftime("%Y-%m-%d")
     head_cutoff = (now_dt - timedelta(days=RECENT_HEADLINES_KEEP_DAYS)).strftime("%Y-%m-%d")

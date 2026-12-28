@@ -121,6 +121,8 @@ class RepoHygieneTests(unittest.TestCase):
         self.assertNotIn("blog", schema["required"])
         self.assertIn("gh_hn", schema["properties"])
         self.assertNotIn("gh_hn", schema["required"])
+        self.assertIn("morning", schema["properties"])
+        self.assertNotIn("morning", schema["required"])
 
         import builder_brief
         import re

@@ -54,7 +54,7 @@ def main() -> int:
         req = urllib.request.Request(
             url,
             data=json.dumps({field: part}).encode("utf-8"),
-            headers={"Content-Type": "application/json", "User-Agent": "awesome-builder-brief/1.1"},
+            headers={"Content-Type": "application/json", "User-Agent": "awesome-builder-brief/1.2"},
         )
         with urllib.request.urlopen(req, timeout=20) as resp:
             resp.read()

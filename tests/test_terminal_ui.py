@@ -234,6 +234,67 @@ class TestTerminalUI(unittest.TestCase):
                     sgr_open = True
             self.assertFalse(sgr_open, f"Unterminated ANSI SGR in row: {row!r}")
 
+    def test_render_config_panel_handles_non_numeric_retention_days(self) -> None:
+        from builder_brief.config import default_config
+        from builder_brief.terminal_ui import render_config_panel
+
+        for raw_val, expected in (("bad", "7d"), (None, "7d"), (False, "7d"), (-3, "7d"), (0, "off"), ("14", "14d")):
+            cfg = default_config()
+            cfg["delivery"]["retention_days"] = raw_val
+            panel = render_config_panel(cfg, version="1.2.0", color=False)
+            self.assertIn(expected, panel, msg=f"retention_days={raw_val!r}")
+
+    def test_render_config_and_doctor_panels_align_with_cjk_text(self) -> None:
+        from builder_brief.config import default_config
+        from builder_brief.terminal_ui import _display_width, render_config_panel, render_doctor_panel, strip_ansi
+
+        cfg = default_config()
+        cfg["delivery"]["local_dir"] = "/Users/测试用户/我的简报归档目录/digests_超长中文路径测试"
+
+        doctor_report = {
+            "python_version": "3.12.1",
+            "python_ok": True,
+            "user_dir": "/Users/测试用户/.awesome-builder-brief/中文配置目录",
+            "config_status": "已加载 (中文配置)",
+            "config_ok": True,
+            "timezone": "Asia/Shanghai",
+            "resolved_tz": "Asia/Shanghai",
+            "language": "zh",
+            "modes": {"x": "central_feed"},
+            "retention_label": "7d",
+            "connectivity": [
+                {"label": "中文节点", "ok": False, "detail": "网络超时：请检查本地代理或隧道设置是否正常连接"},
+            ],
+            "notes": ["提示：云服务器遇到 429 时请配置住宅代理或 API Key。"],
+            "overall_ok": False,
+        }
+
+        for color_flag in (True, False):
+            for width in (72, 56):
+                for panel in (
+                    render_config_panel(cfg, version="1.2.0", color=color_flag, width=width),
+                    render_doctor_panel(doctor_report, version="1.2.0", color=color_flag, width=width),
+                ):
+                    box_rows = [
+                        r for r in panel.splitlines() if strip_ansi(r).startswith(("┌", "│", "├", "└"))
+                    ]
+                    self.assertGreaterEqual(len(box_rows), 5)
+                    widths = {_display_width(r) for r in box_rows}
+                    self.assertEqual(widths, {width}, f"CJK panel width mismatch for width={width}, color={color_flag}")
+
+    def test_wall_breaker_progress_handles_isatty_exception(self) -> None:
+        from builder_brief.terminal_ui import WallBreakerProgress
+
+        class _BrokenTTYStream(io.StringIO):
+            def isatty(self) -> bool:
+                raise ValueError("I/O operation on closed file")
+
+        broken_stream = _BrokenTTYStream()
+        with WallBreakerProgress(2, title="Safe Progress", stream=broken_stream, color=True) as progress:
+            self.assertFalse(progress._interactive)
+            progress.advance("Step 1", completed=1)
+            progress.finish("Done")
+
 
 if __name__ == "__main__":
     unittest.main()

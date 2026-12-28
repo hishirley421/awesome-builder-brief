@@ -17,6 +17,7 @@ import re
 import sys
 import threading
 import time
+import unicodedata
 from typing import Any, Mapping, Sequence
 
 TAGLINE = "Awesome Builder Brief — Only for REAL Builders."
@@ -159,6 +160,27 @@ def strip_ansi(text: str) -> str:
     return _ANSI_RE.sub("", text)
 
 
+def _char_display_width(ch: str) -> int:
+    if unicodedata.combining(ch):
+        return 0
+    return 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+
+
+def _display_width(text: str) -> int:
+    """Return terminal display width of ``text`` ignoring ANSI escapes."""
+    return sum(_char_display_width(ch) for ch in strip_ansi(text))
+
+
+def _coerce_retention_days(raw: Any, default: int = 7) -> int:
+    if raw is None or isinstance(raw, bool):
+        return default
+    try:
+        val = int(raw)
+    except (TypeError, ValueError):
+        return default
+    return default if val < 0 else val
+
+
 def supports_color(stream: Any, env: Mapping[str, str] | None = None) -> bool:
     """Return True when ``stream`` is an interactive TTY and color is not disabled."""
     isatty_fn = getattr(stream, "isatty", None)
@@ -259,7 +281,7 @@ def _render_halfblock_grid(grid: Sequence[str], *, color: bool = True) -> list[s
 def _fit_visible(text: str, max_width: int) -> str:
     if max_width <= 0:
         return ""
-    if len(strip_ansi(text)) <= max_width:
+    if _display_width(text) <= max_width:
         return text
     if max_width == 1:
         return "…"
@@ -269,16 +291,23 @@ def _fit_visible(text: str, max_width: int) -> str:
     kept = 0
     pos = 0
     has_open_sgr = False
+    truncated = False
 
     for match in _ANSI_RE.finditer(text):
         seg = text[pos : match.start()]
         if seg:
-            if kept + len(seg) >= target:
-                parts.append(seg[: target - kept])
-                kept = target
+            seg_fit: list[str] = []
+            for ch in seg:
+                w = _char_display_width(ch)
+                if kept + w > target:
+                    truncated = True
+                    break
+                seg_fit.append(ch)
+                kept += w
+            if seg_fit:
+                parts.append("".join(seg_fit))
+            if truncated:
                 break
-            parts.append(seg)
-            kept += len(seg)
         seq = match.group(0)
         parts.append(seq)
         if seq in ("\033[0m", "\033[m"):
@@ -289,7 +318,15 @@ def _fit_visible(text: str, max_width: int) -> str:
     else:
         seg = text[pos:]
         if seg and kept < target:
-            parts.append(seg[: target - kept])
+            seg_fit = []
+            for ch in seg:
+                w = _char_display_width(ch)
+                if kept + w > target:
+                    break
+                seg_fit.append(ch)
+                kept += w
+            if seg_fit:
+                parts.append("".join(seg_fit))
 
     parts.append("…")
     if has_open_sgr:
@@ -299,11 +336,11 @@ def _fit_visible(text: str, max_width: int) -> str:
 
 def _format_box_row(content: str, *, width: int, border_rgb: tuple[int, int, int], color: bool) -> str:
     inner = width - 4
-    plain_len = len(strip_ansi(content))
-    if plain_len > inner:
+    plain_w = _display_width(content)
+    if plain_w > inner:
         content = _fit_visible(content, inner)
-        plain_len = len(strip_ansi(content))
-    pad = " " * max(0, inner - plain_len)
+        plain_w = _display_width(content)
+    pad = " " * max(0, inner - plain_w)
     left = _fg_rgb(border_rgb, "│", bold=False) if color else "│"
     right = _fg_rgb(border_rgb, "│", bold=False) if color else "│"
     return f"{left} {content}{pad} {right}"
@@ -322,9 +359,11 @@ def _format_box_border(
     inner_width = width - 2
     if title:
         label = f" {title} "
-        if len(label) > inner_width - 2:
+        label_w = _display_width(label)
+        if label_w > inner_width - 2:
             label = _fit_visible(label, max(1, inner_width - 2))
-        fill = max(0, inner_width - 1 - len(label))
+            label_w = _display_width(label)
+        fill = max(0, inner_width - 1 - label_w)
         if color:
             return (
                 _fg_rgb(border_rgb, f"{left_ch}─")
@@ -379,7 +418,7 @@ def _build_sectioned_box(
         for k, v in rows:
             k_fit = _fit_visible(k, key_col)
             v_fit = _fit_visible(v, val_budget)
-            k_pad = " " * (key_col - len(k_fit))
+            k_pad = " " * max(0, key_col - _display_width(k_fit))
             k_rendered = _fg_rgb((148, 163, 184), k_fit) if color else k_fit
             row_content = f"{k_rendered}{k_pad} {v_fit}"
             lines.append(_format_box_row(row_content, width=box_w, border_rgb=border_rgb, color=color))
@@ -440,7 +479,7 @@ def render_home_screen(*, color: bool = True, width: int = 72) -> str:
     for cmd, desc in _HOME_COMMANDS:
         cmd_fit = _fit_visible(cmd, cmd_col)
         desc_fit = _fit_visible(desc, desc_budget)
-        pad = " " * (cmd_col - len(cmd_fit))
+        pad = " " * max(0, cmd_col - _display_width(cmd_fit))
         if color:
             row_text = f"{_fg_rgb(cmd_rgb, cmd_fit, bold=True)}{pad}  {_fg_rgb(desc_rgb, desc_fit)}"
         else:
@@ -489,7 +528,7 @@ def render_config_panel(cfg: Mapping[str, Any], *, version: str, color: bool = T
 
     custom_yt = len(pod_cfg.get("custom_channels") or ())
     custom_blogs = len(blog_cfg.get("custom_blogs") or ())
-    ret_days = deliv_cfg.get("retention_days", 7)
+    ret_days = _coerce_retention_days(deliv_cfg.get("retention_days", 7), default=7)
     cmd_set = "configured" if str(deliv_cfg.get("command") or "").strip() else "not set"
 
     sections: list[tuple[str, list[tuple[str, str]]]] = [
@@ -521,7 +560,7 @@ def render_config_panel(cfg: Mapping[str, Any], *, version: str, color: bool = T
             [
                 ("Mode", str(deliv_cfg.get("mode") or "in_chat")),
                 ("Local Archive", str(deliv_cfg.get("local_dir") or "~/.awesome-builder-brief/digests")),
-                ("Retention", f"{ret_days}d" if int(ret_days or 0) > 0 else "off"),
+                ("Retention", f"{ret_days}d" if ret_days > 0 else "off"),
                 ("Hook Command", cmd_set),
             ],
         ),
@@ -666,7 +705,7 @@ def render_wall_breaker_frame(
     ratio = max(0.0, min(1.0, float(progress_ratio)))
     pct_str = f"{int(round(ratio * 100)):3d}%"
     header_left = _fit_visible(label or "Wall Breaker", total_w - len(pct_str) - 2)
-    header_pad = " " * max(1, total_w - len(header_left) - len(pct_str))
+    header_pad = " " * max(1, total_w - _display_width(header_left) - len(pct_str))
     header = (
         f"{_fg_rgb((56, 189, 248), header_left, bold=True)}{header_pad}{_fg_rgb((245, 158, 11), pct_str, bold=True)}"
         if color
@@ -725,7 +764,13 @@ class WallBreakerProgress:
         self.width = max(48, int(width))
 
         isatty_fn = getattr(self.stream, "isatty", None)
-        is_tty = bool(callable(isatty_fn) and isatty_fn())
+        if callable(isatty_fn):
+            try:
+                is_tty = bool(isatty_fn())
+            except Exception:
+                is_tty = False
+        else:
+            is_tty = False
         self._interactive = bool(is_tty and self.color)
 
         self._lock = threading.Lock()

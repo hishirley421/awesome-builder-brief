@@ -1279,7 +1279,7 @@ def record_morning_digest(
         gh_hn_md = markdown_text
         blog_md = markdown_text if weekly_delivered else ""
 
-    x_summary = record_x_digest(x_md, base, tz_name=tz_name) if x_md.strip() else None
+    x_summary = record_x_digest(x_md, base, tz_name=tz_name, now=now_dt) if x_md.strip() else None
     gh_hn_summary = record_gh_hn_digest(gh_hn_md, base, tz_name=tz_name, now=now_dt) if gh_hn_md.strip() else None
     blog_summary = (
         record_blog_digest(blog_md, base, tz_name=tz_name, now=now_dt)

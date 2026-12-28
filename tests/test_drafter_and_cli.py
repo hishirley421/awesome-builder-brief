@@ -177,6 +177,20 @@ class DrafterAndCliTests(unittest.TestCase):
             win_simple = drafter._split_command('"C:\\Program Files\\Claude\\claude.exe" -p', posix=False)
             self.assertEqual(win_simple, ["C:\\Program Files\\Claude\\claude.exe", "-p"])
 
+            # 4. Plain shell-split hook command strings and defensive JSON string arrays both work
+            self.assertEqual(
+                drafter._split_command("python3 /ABS/HOME/.awesome-builder-brief/hooks/send_telegram.py"),
+                ["python3", "/ABS/HOME/.awesome-builder-brief/hooks/send_telegram.py"],
+            )
+            self.assertEqual(
+                drafter._split_command('["python3", "/path with spaces/send_telegram.py"]'),
+                ["python3", "/path with spaces/send_telegram.py"],
+            )
+            self.assertEqual(
+                drafter._split_command('["python3", ""]'),
+                ["[python3,", "]"],
+            )
+
     def test_draft_with_pure_requests_rest_openai_gemini_anthropic(self) -> None:
         from builder_brief import cli, drafter
 
@@ -676,10 +690,23 @@ class DrafterAndCliTests(unittest.TestCase):
             )
             bad_file = tmp_path / "bad_yt.md"
             bad_file.write_text("# [Title](https://youtu.be/dQw4w9WgXcQ)\nOnly one line.\n", encoding="utf-8")
+            cliche_file = tmp_path / "cliche_yt.md"
+            cliche_file.write_text(
+                "# [Title](https://youtu.be/dQw4w9WgXcQ)\n"
+                "## [00:00](https://youtu.be/dQw4w9WgXcQ?t=0) A\nThis is a paradigm shift.\n"
+                "## [02:00](https://youtu.be/dQw4w9WgXcQ?t=120) B\nDetails.\n"
+                "## [05:00](https://youtu.be/dQw4w9WgXcQ?t=300) C\nMore.\n",
+                encoding="utf-8",
+            )
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(cli.main(["deep", "--verify", "--input", str(good_file), "--meta", str(meta_file)]), 0)
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 self.assertNotEqual(cli.main(["deep", "--verify", "--input", str(bad_file), "--meta", str(meta_file)]), 0)
+            cliche_err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(cliche_err):
+                rc_cliche = cli.main(["deep", "--verify", "--input", str(cliche_file), "--meta", str(meta_file)])
+            self.assertEqual(rc_cliche, 1)
+            self.assertIn("paradigm shift", cliche_err.getvalue().lower())
 
             # doctor never prints raw secrets
             u_dir = _seed_user_dir(tmp_path)
@@ -1400,10 +1427,18 @@ class DrafterAndCliTests(unittest.TestCase):
             "IpBlocked: YouTube is blocking requests from your IP",
             "RequestBlocked: YouTube throttled requests",
             "free source HTTP 429 Too Many Requests",
+            "upstream failed with status=429",
+            "429",
         ):
             cat_blk, rem_blk = cli._classify_youtube_probe_error(err_msg, has_proxy=False)
             self.assertEqual(cat_blk, "vps_ip_blocked", msg=err_msg)
             self.assertIn("YOUTUBE_TRANSCRIPT_API_KEY", rem_blk, msg=err_msg)
+
+        cat_port, _ = cli._classify_youtube_probe_error(
+            "ConnectionError: failed connecting to 127.0.0.1:429",
+            has_proxy=True,
+        )
+        self.assertEqual(cat_port, "proxy_or_network")
 
         # doctor --online always tries free YouTube fetch even when HTTPS_PROXY is unset
         with tempfile.TemporaryDirectory() as tmp:
@@ -1481,6 +1516,35 @@ class DrafterAndCliTests(unittest.TestCase):
             self.assertEqual(rc_feed, 0)
             self.assertEqual(mock_build.call_count, 1)
             self.assertTrue(mock_build.call_args.kwargs["allow_partial_x"])
+
+    def test_deep_demo_target_resolution(self) -> None:
+        from builder_brief import cli
+
+        out_default = io.StringIO()
+        with contextlib.redirect_stdout(out_default):
+            rc_default = cli.main(["deep", "--demo", "--repo-root", str(REPO_ROOT)])
+        self.assertEqual(rc_default, 0)
+        self.assertIn("https://youtu.be/ZEheHVY89Iw", out_default.getvalue())
+        self.assertNotIn("langchain.com/blog", out_default.getvalue())
+
+        out_yt = io.StringIO()
+        with contextlib.redirect_stdout(out_yt):
+            rc_yt = cli.main(["deep", "--demo", "yt", "--repo-root", str(REPO_ROOT)])
+        self.assertEqual(rc_yt, 0)
+        self.assertIn("https://youtu.be/ZEheHVY89Iw", out_yt.getvalue())
+        self.assertNotIn("langchain.com/blog", out_yt.getvalue())
+
+        out_blog = io.StringIO()
+        with contextlib.redirect_stdout(out_blog):
+            rc_blog = cli.main(["deep", "--demo", "blog", "--repo-root", str(REPO_ROOT)])
+        self.assertEqual(rc_blog, 0)
+        self.assertIn("https://www.langchain.com/blog/machine-learning-eval-scores", out_blog.getvalue())
+
+        err_bad = io.StringIO()
+        with contextlib.redirect_stderr(err_bad):
+            rc_bad = cli.main(["deep", "--demo", "invalid-target", "--repo-root", str(REPO_ROOT)])
+        self.assertNotEqual(rc_bad, 0)
+        self.assertIn("Unsupported demo target", err_bad.getvalue())
 
 
 if __name__ == "__main__":

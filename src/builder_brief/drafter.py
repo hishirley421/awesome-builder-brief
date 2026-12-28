@@ -47,7 +47,6 @@ from builder_brief.io_utils import (
 from builder_brief.verify_digest import (
     extract_allowed_url_keys,
     sanitize_draft_markdown,
-    verify_deep_nav_markdown,
     verify_digest_markdown,
 )
 from builder_brief.x_fetcher import record_x_digest
@@ -96,6 +95,13 @@ def _split_command(raw_cmd: str, *, posix: bool | None = None) -> list[str]:
     text = (raw_cmd or "").strip()
     if not text:
         raise ValueError("Command string is empty")
+    if text.startswith("["):
+        try:
+            parsed = json.loads(text)
+        except ValueError:
+            parsed = None
+        if isinstance(parsed, list) and parsed and all(isinstance(x, str) and bool(x.strip()) for x in parsed):
+            return [str(x) for x in parsed]
     use_posix = (os.name != "nt") if posix is None else posix
     tokens = shlex.split(text, posix=use_posix)
     if not use_posix:
@@ -874,17 +880,8 @@ def run_auto(
             target_id = str(payload.get("video_id") or "")
 
         draft_md = sanitize_draft_markdown(target_norm, draft_from_payload(target_norm, payload, env=env))
-        if target_norm == "yt":
-            ok, errors = verify_deep_nav_markdown(
-                draft_md,
-                video_id=target_id,
-                duration_seconds=int(payload.get("duration_seconds") or 0),
-            )
-            if ok:
-                ok, errors = verify_digest_markdown("yt", draft_md, payload)
-        else:
-            check_urls = not _is_minimal_empty_mock_payload(payload)
-            ok, errors = verify_digest_markdown(target_norm, draft_md, payload, check_urls=check_urls)
+        check_urls = (target_norm != "yt") and (not _is_minimal_empty_mock_payload(payload))
+        ok, errors = verify_digest_markdown(target_norm, draft_md, payload, check_urls=check_urls)
 
         if not ok:
             diagnostics = "\n".join(errors)
@@ -892,17 +889,7 @@ def run_auto(
                 target_norm,
                 draft_from_payload(target_norm, payload, env=env, repair_feedback=diagnostics),
             )
-            if target_norm == "yt":
-                ok, errors = verify_deep_nav_markdown(
-                    draft_md,
-                    video_id=target_id,
-                    duration_seconds=int(payload.get("duration_seconds") or 0),
-                )
-                if ok:
-                    ok, errors = verify_digest_markdown("yt", draft_md, payload)
-            else:
-                check_urls = not _is_minimal_empty_mock_payload(payload)
-                ok, errors = verify_digest_markdown(target_norm, draft_md, payload, check_urls=check_urls)
+            ok, errors = verify_digest_markdown(target_norm, draft_md, payload, check_urls=check_urls)
 
         if not ok:
             prefix = "Deep-Nav verification failed after retry:\n" if target_norm == "yt" else "Digest verification failed after retry:\n"

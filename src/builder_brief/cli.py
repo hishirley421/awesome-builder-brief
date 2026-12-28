@@ -8,6 +8,7 @@ import io
 import json
 import os
 import platform
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -69,7 +70,7 @@ from builder_brief.terminal_ui import (
     render_home_screen,
     supports_color,
 )
-from builder_brief.verify_digest import verify_deep_nav_markdown, verify_digest_markdown
+from builder_brief.verify_digest import verify_digest_markdown
 from builder_brief.x_fetcher import record_x_digest
 from builder_brief.youtube_transcript import _fetch_from_free_source, extract_video_id
 
@@ -210,10 +211,6 @@ def _classify_youtube_probe_error(exc_or_msg: str, *, has_proxy: bool) -> tuple[
             "request blocked",
             "toomanyrequests",
             "too many requests",
-            "http 429",
-            "status 429",
-            " 429",
-            "429 ",
             "youtube blocked",
             "blocked ip",
             "datacenter",
@@ -221,7 +218,7 @@ def _classify_youtube_probe_error(exc_or_msg: str, *, has_proxy: bool) -> tuple[
             "botcheck",
             "throttled",
         )
-    ):
+    ) or re.search(r"(?:http|status|code)[\s:=]+429|(?<!:)\b429\b", low):
         return (
             "vps_ip_blocked",
             "YouTube blocked or throttled this datacenter/VPS IP (HTTP 429 / IpBlocked). "
@@ -442,7 +439,19 @@ def _cmd_deep(args: argparse.Namespace) -> int:
     repo_root = _resolve_repo_root(args.repo_root)
 
     if args.demo:
-        kind = _detect_deep_target(args.url)[0] if args.url else "yt"
+        if args.url is None:
+            kind = "yt"
+        else:
+            raw_demo = args.url.strip()
+            low_demo = raw_demo.lower()
+            if low_demo in {"yt", "youtube"}:
+                kind = "yt"
+            elif low_demo in {"blog", "blog-deep"}:
+                kind = "blog-deep"
+            elif "://" in raw_demo or extract_video_id(raw_demo) is not None:
+                kind = _detect_deep_target(raw_demo)[0]
+            else:
+                raise ValueError(f"Unsupported demo target: {args.url!r}. Use 'yt' or 'blog'.")
         text = resolve_bundled_text("samples", _DEMO_SAMPLES[kind], repo_root=repo_root)
         _write_text_output(text, args.out)
         return 0
@@ -462,14 +471,8 @@ def _cmd_deep(args: argparse.Namespace) -> int:
             ok, errors = verify_digest_markdown("blog-deep", draft_text, meta)
             ident = str(meta.get("url") or "")
         else:
-            video_id = str(meta.get("video_id") or "").strip()
-            duration_seconds = int(meta.get("duration_seconds") or 0)
-            ok, errors = verify_deep_nav_markdown(
-                draft_text,
-                video_id=video_id,
-                duration_seconds=duration_seconds,
-            )
-            ident = video_id
+            ok, errors = verify_digest_markdown("yt", draft_text, meta)
+            ident = str(meta.get("video_id") or "").strip()
 
         if ok:
             _write_json_output(

@@ -71,7 +71,7 @@ Converts pure standard Markdown into clean **Telegram HTML** with nested-code li
    cp examples/hooks/send_telegram.py ~/.awesome-builder-brief/hooks/
    "$SKILL_DIR/.venv/bin/brief" morning --demo | ~/.awesome-builder-brief/hooks/send_telegram.py
    "$SKILL_DIR/.venv/bin/brief" config set delivery.mode custom_command
-   "$SKILL_DIR/.venv/bin/brief" config set delivery.command '["python3", "/ABS/HOME/.awesome-builder-brief/hooks/send_telegram.py"]'
+   "$SKILL_DIR/.venv/bin/brief" config set delivery.command 'python3 /ABS/HOME/.awesome-builder-brief/hooks/send_telegram.py'
    ```
 
 ---
@@ -91,7 +91,7 @@ Free tier includes 100 emails/day at [resend.com](https://resend.com).
    cp examples/hooks/send_email.py ~/.awesome-builder-brief/hooks/
    "$SKILL_DIR/.venv/bin/brief" morning --demo | ~/.awesome-builder-brief/hooks/send_email.py
    "$SKILL_DIR/.venv/bin/brief" config set delivery.mode custom_command
-   "$SKILL_DIR/.venv/bin/brief" config set delivery.command '["python3", "/ABS/HOME/.awesome-builder-brief/hooks/send_email.py"]'
+   "$SKILL_DIR/.venv/bin/brief" config set delivery.command 'python3 /ABS/HOME/.awesome-builder-brief/hooks/send_email.py'
    ```
 
 ---
@@ -111,7 +111,7 @@ Converts GFM pipe tables into crisp numbered rows, inserts native Card 2.0 `{"ta
    cp examples/hooks/send_feishu.py ~/.awesome-builder-brief/hooks/
    "$SKILL_DIR/.venv/bin/brief" morning --demo | ~/.awesome-builder-brief/hooks/send_feishu.py
    "$SKILL_DIR/.venv/bin/brief" config set delivery.mode custom_command
-   "$SKILL_DIR/.venv/bin/brief" config set delivery.command '["python3", "/ABS/HOME/.awesome-builder-brief/hooks/send_feishu.py"]'
+   "$SKILL_DIR/.venv/bin/brief" config set delivery.command 'python3 /ABS/HOME/.awesome-builder-brief/hooks/send_feishu.py'
    ```
 
 ---
@@ -129,7 +129,7 @@ Converts GFM pipe tables into crisp numbered rows, inserts native Card 2.0 `{"ta
    cp examples/hooks/send_webhook.py ~/.awesome-builder-brief/hooks/
    "$SKILL_DIR/.venv/bin/brief" morning --demo | ~/.awesome-builder-brief/hooks/send_webhook.py
    "$SKILL_DIR/.venv/bin/brief" config set delivery.mode custom_command
-   "$SKILL_DIR/.venv/bin/brief" config set delivery.command '["python3", "/ABS/HOME/.awesome-builder-brief/hooks/send_webhook.py"]'
+   "$SKILL_DIR/.venv/bin/brief" config set delivery.command 'python3 /ABS/HOME/.awesome-builder-brief/hooks/send_webhook.py'
    ```
 
 *(Replace `/ABS/HOME` in `delivery.command` with your expanded home directory, because `shell=False` does not expand `~`.)*

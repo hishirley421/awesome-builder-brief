@@ -10,7 +10,7 @@ Write a high-signal, de-AI-fied X builder digest in **pure standard Markdown** f
 
 ## 2. Selection & Anti-Noise Discipline
 
-Upstream `prepare-x` already scores candidates by HN-style discussion heat, hydrates Note Tweets, fetches full X Articles, stitches author self-threads, pulls ad-filtered `[Top Community Replies]`, and extracts non-repeat external engineering blogs.
+Upstream `brief morning x --prepare` already scores candidates by HN-style discussion heat, hydrates Note Tweets, fetches full X Articles, stitches author self-threads, pulls ad-filtered `[Top Community Replies]`, and extracts non-repeat external engineering blogs.
 
 1. **Select 5–7 high-signal Deep Discussion topics** (use **4–5 topics** on quiet days; never pad with thin 10–30-like filler).
 2. **Author diversity**: assign at most **1 main slot per author** per digest. Relax to 2 slots only if the same builder shipped two completely independent, substantive launches or technical posts on the same day; otherwise route a second noteworthy pointer to `## Quick Radar`.

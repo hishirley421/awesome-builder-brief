@@ -42,7 +42,7 @@ Run this audit carefully before emitting your final Markdown:
 1. **Strict Transcript Grounding**: every benchmark, architecture claim, tool/model name, anecdote, and quote must trace directly to the provided `[Timestamped Chapter / Segment Buckets]` or `[Grounded Timestamped Transcript]`. Leave unmentioned numbers or details out.
 2. **Proper-Noun Audit (ASR Guard)**: speech-to-text transcripts frequently misspell people, labs, models, benchmarks, and repositories. Cross-check every proper noun against `[YouTube Deep-Nav Video Metadata]` (`title`, `channel`, `description`, `[Official Chapters]`). When a proper noun stays ambiguous and a web search tool is available interactively, verify exact spelling before publishing; in offline/headless mode, do not guess unverified spellings.
 3. **Host vs. Guest Attribution**: strictly separate host questions or hypothetical prompts from guest claims and empirical findings.
-4. **Exact Timestamp & URL Integrity (Checked Deterministically by Layer-3 `brief verify-yt`)**:
+4. **Exact Timestamp & URL Integrity (Checked Deterministically by Layer-3 `brief deep --verify`)**:
    - Use the exact `video_id` from metadata (`https://youtu.be/<VID>?t=<S>` or `https://www.youtube.com/watch?v=<VID>&t=<S>s`). Never emit placeholder strings (`TBD`, `VIDEO_ID`, `<VID>`, `<S>`).
    - Select timestamps directly from the precomputed `[Timestamped Chapter / Segment Buckets]` or verified transcript line anchors.
    - Display label `[MM:SS]` (or `[H:MM:SS]`) **must match integer `S` to the exact second** (e.g., `[04:15]` requires `?t=255`; `[1:02:05]` requires `?t=3725`).
