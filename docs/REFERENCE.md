@@ -131,7 +131,7 @@ When running on `crontab`, `launchd`, or CI without an interactive agent session
 | Command | Purpose |
 | :--- | :--- |
 | `python -m builder_brief.maintainer feed-build --out-dir DIR [--prev-feeds-dir DIR] [--prev-feeds-base-url URL] [--state-in FILE] [--list-id ID] [--allow-partial-x] [--summary-out FILE]` | Build rolling central orphan-branch JSON snapshots (`feed-x`, `feed-x-weekly`, `feed-podcast-state`, `feed-podcasts-pool`, `feed-blogs`, `feed-gh-hn`) |
-| `python -m builder_brief.maintainer sync-roster [--list-id ID] [--repo-root DIR] [--members-json FILE]` | Sync clickable X List, YouTube, and Blog RSS starter rosters inside `README.md` / `README.zh-CN.md` marker blocks |
+| `python -m builder_brief.maintainer sync-roster [--list-id ID] [--repo-root DIR] [--members-json FILE]` | Sync clickable X List, YouTube, and Blog RSS starter rosters inside `README.md`, `README.zh-CN.md`, `README.zh-TW.md`, `README.ja.md`, and `README.fr.md` marker blocks |
 
 ---
 
