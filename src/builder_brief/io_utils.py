@@ -110,10 +110,11 @@ _SECRET_QUERY_RE = re.compile(
 _SECRET_HEADER_RE = re.compile(
     r"""(?<![?&])(\b(?:x-api-key|x-goog-api-key|anthropic-api-key|api-key|api_key|"""
     r"""SOCIALDATA_API_KEY|X_BEARER_TOKEN|"""
-    r"""TWITTERAPI_IO_KEY|YOUTUBE_DATA_API_KEY|YOUTUBE_TRANSCRIPT_API_KEY|LLM_API_KEY)"""
+    r"""YOUTUBE_DATA_API_KEY|YOUTUBE_TRANSCRIPT_API_KEY|LLM_API_KEY)"""
     r"""['"]?\s*[:=]\s*['"]?)[^,\s'";}&]+""",
     re.IGNORECASE,
 )
+_BEARER_BASIC_PREFIX_RE = re.compile(r"^(?:bearer|basic)\s+(.+)$", re.IGNORECASE)
 _RAW_TOKEN_RE = re.compile(
     r"\b(?:ntn_[A-Za-z0-9_-]+|secret_[A-Za-z0-9_-]+|"
     r"sk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,}|"
@@ -148,7 +149,7 @@ _ARTICLE_ALLOWED_CT = ("text/html", "application/xhtml+xml", "text/plain")
 _MAX_REDIRECT_HOPS = 5
 
 DEFAULT_LOCAL_RETENTION_DAYS = 7
-_MANAGED_DIGEST_SUBDIRS = ("x", "podcast-weekly", "podcast-deep-nav", "blog-weekly", "blog-deep-dive", "gh-hn")
+_MANAGED_DIGEST_SUBDIRS = ("x", "morning", "podcast-weekly", "podcast-deep-nav", "blog-weekly", "blog-deep-dive", "gh-hn")
 _DIGEST_DATE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:-[A-Za-z0-9_-]+)?\.(?:md|txt)$")
 _DIGEST_WEEK_RE = re.compile(r"^(\d{4})-W(\d{2})(?:-[A-Za-z0-9_-]+)?\.(?:md|txt)$")
 _TRANSCRIPT_CACHE_RE = re.compile(r"^[A-Za-z0-9_-]{11}\.json$")
@@ -312,6 +313,30 @@ def redact_secrets(text: str) -> str:
     s = _SECRET_QUERY_RE.sub(r"\1***", s)
     s = _SECRET_HEADER_RE.sub(r"\1***", s)
     return _RAW_TOKEN_RE.sub("***", s)
+
+
+def redact_secret_values(
+    text: Any,
+    *secrets: str,
+    include_generic: bool = True,
+) -> str:
+    """Mask explicit secret values (and bare Bearer/Basic tokens) plus known token formats."""
+    msg = "" if text is None else str(text)
+    if not msg:
+        return ""
+    candidates: list[str] = []
+    for secret in secrets:
+        clean = (secret or "").strip()
+        if len(clean) >= 4:
+            candidates.append(clean)
+            match = _BEARER_BASIC_PREFIX_RE.match(clean)
+            if match:
+                bare = match.group(1).strip()
+                if len(bare) >= 4:
+                    candidates.append(bare)
+    for cand in sorted(set(candidates), key=len, reverse=True):
+        msg = msg.replace(cand, "***")
+    return redact_secrets(msg) if include_generic else msg
 
 
 def resolve_tz(tz_name: str | None = None) -> tzinfo:

@@ -1,29 +1,20 @@
-"""X List fetcher, 4-stage HN-style discussion funnel, enrichment, context formatting, and post-draft state."""
+"""X List fetcher, thread stitching, concurrent enrichment, and re-exports for scoring/state."""
 
 from __future__ import annotations
 
-import json
 import re
 import sys
 import threading
 import time
 from datetime import datetime, timedelta, timezone
-from email.utils import parsedate_to_datetime
-from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 
 import requests
 
 from builder_brief.io_utils import (
-    DEFAULT_LOCAL_RETENTION_DAYS,
-    atomic_json_update,
-    atomic_write_text,
     fetch_public_article_text,
     get_thread_session,
     parallel_map,
-    prune_local_digests,
-    resolve_tz,
     tz_now,
     url_key,
 )
@@ -41,7 +32,6 @@ from builder_brief.x_content import (
     looks_truncated_tweet,
 )
 from builder_brief.x_providers import (
-    TWITTERAPI_IO_BASE as TWITTERAPI_IO_BASE,
     fetch_socialdata_article,
     fetch_socialdata_comments,
     fetch_socialdata_list_page,
@@ -49,26 +39,53 @@ from builder_brief.x_providers import (
     fetch_socialdata_tweet_by_id,
     fetch_x_v2_conversation_tweets,
     fetch_x_v2_list_page,
-    format_http_error,
     provider_backend_label,
     redact_secret_values,
     resolve_x_credentials,
 )
-
-_TWITTERAPI_RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
-_X_ARTICLE_ID_RE = re.compile(r"/i/article/(\d+)", re.IGNORECASE)
+from builder_brief.x_scoring import (
+    DEFAULT_CROSS_AUTHOR_TARGET_CAP as DEFAULT_CROSS_AUTHOR_TARGET_CAP,
+    DEFAULT_MAX_CONTEXT_TWEETS as DEFAULT_MAX_CONTEXT_TWEETS,
+    DEFAULT_PER_ACCOUNT_CAP as DEFAULT_PER_ACCOUNT_CAP,
+    _discussion_rank as _discussion_rank,
+    _is_low_signal_tweet as _is_low_signal_tweet,
+    _is_quote_row as _is_quote_row,
+    _is_specific_ext_url as _is_specific_ext_url,
+    _parse_datetime as _parse_datetime,
+    _row_created_at as _row_created_at,
+    _row_handle as _row_handle,
+    _row_heat as _row_heat,
+    _row_name as _row_name,
+    _row_qt_url as _row_qt_url,
+    _strip_own_tweet_text as _strip_own_tweet_text,
+    apply_quality_funnel as apply_quality_funnel,
+    calc_discussion_heat as calc_discussion_heat,
+    select_diverse_context_rows as select_diverse_context_rows,
+)
+from builder_brief.x_state import (
+    DEFAULT_ARTICLE_MAX_CHARS as DEFAULT_ARTICLE_MAX_CHARS,
+    DEFAULT_EXT_BLOG_MAX_CHARS as DEFAULT_EXT_BLOG_MAX_CHARS,
+    DEFAULT_SELF_THREAD_MAX_TWEETS as DEFAULT_SELF_THREAD_MAX_TWEETS,
+    RECENT_HEADLINES_KEEP_DAYS as RECENT_HEADLINES_KEEP_DAYS,
+    SENT_URLS_KEEP_DAYS as SENT_URLS_KEEP_DAYS,
+    _X_ARTICLE_ID_RE,
+    _clean_extracted_url as _clean_extracted_url,
+    _clean_heading_text as _clean_heading_text,
+    _clip_article_text,
+    _collect_row_reference_urls as _collect_row_reference_urls,
+    _extract_published_urls as _extract_published_urls,
+    _extract_topic_headings as _extract_topic_headings,
+    _format_recent_headlines_block as _format_recent_headlines_block,
+    format_x_context as format_x_context,
+    load_x_state as load_x_state,
+    record_x_digest as record_x_digest,
+)
 
 DEFAULT_LIST_SCAN_LIMIT = 500
 WEEKLY_LIST_SCAN_LIMIT = 1500
 WEEKLY_WINDOW_THRESHOLD_H = 72
-DEFAULT_PER_ACCOUNT_CAP = 2
-DEFAULT_CROSS_AUTHOR_TARGET_CAP = 2
-DEFAULT_MAX_CONTEXT_TWEETS = 40
-DEFAULT_ARTICLE_MAX_CHARS = 50000
 DEFAULT_ARTICLE_FETCH_LIMIT = 12
-DEFAULT_EXT_BLOG_MAX_CHARS = 6000
 DEFAULT_EXT_BLOG_FETCH_LIMIT = 10
-DEFAULT_SELF_THREAD_MAX_TWEETS = 15
 DEFAULT_THREAD_FETCH_LIMIT = 12
 DEFAULT_REPLY_FETCH_LIMIT = 16
 DEFAULT_REPLY_MIN_REPLIES = 5
@@ -76,72 +93,10 @@ DEFAULT_MAX_REPLIES_PER_POST = 5
 DEFAULT_REPLY_TEXT_MAX_CHARS = 800
 MAX_AUTHOR_SELF_REPLIES = 1
 
-SENT_URLS_KEEP_DAYS = 7
-RECENT_HEADLINES_KEEP_DAYS = 5
-
 _ICYMI_RE = re.compile(
     r"\b(?:icymi|in case you missed it|resurfacing|reposting|bumping this)\b",
     re.IGNORECASE,
 )
-_QUOTE_BLOCK_SPLIT_RE = re.compile(r"\s*\[(?:Quoted|引用)\s+")
-_URL_STRIP_RE = re.compile(r"https?://\S+")
-_MENTION_STRIP_RE = re.compile(r"(?:^|\s)\.?@[A-Za-z0-9_]+")
-_ALNUM_CJK_RE = re.compile(r"[A-Za-z0-9\u4e00-\u9fff]+")
-_CJK_RE = re.compile(r"[\u4e00-\u9fff]")
-_WORD_RE = re.compile(r"[A-Za-z0-9_]+")
-_REACTION_QT_RE = re.compile(
-    r"^(?:agree|agreed|this is (?:incredible|amazing|huge|wild|insane|great|awesome|cool|true|so good)|"
-    r"cool|nice|wow|wild|huge|true|exactly|indeed|based|interesting|congrats|congratulations|"
-    r"100%|same|yep|yes|lol|lmao|great thread|must read|worth reading|check this out|"
-    r"very cool|love this|so true|big if true|spot on|well said)[!.,\s:)\U00010000-\U0010ffff]*$",
-    re.IGNORECASE,
-)
-
-_MD_LINK_RE = re.compile(r"(?<!!)\[([^\]]*)\]\(([^)\s]+)(?:\s+[\"'][^\"']*[\"'])?\)")
-_HTML_HREF_RE = re.compile(r'href\s*=\s*["\'](https?://[^"\']+)["\']', re.IGNORECASE)
-_BARE_URL_RE = re.compile(r"https?://[^\s<>()\[\]\"'`]+")
-_HEADING_RE = re.compile(r"^(#{2,3})\s+(.+?)\s*$")
-_FENCE_RE = re.compile(r"^\s*(```|~~~)")
-
-_BOILERPLATE_HEADINGS = frozenset(
-    {
-        "30-second scan",
-        "30 second scan",
-        "30秒速览",
-        "quick radar",
-        "radar",
-        "快讯雷达",
-        "sources",
-        "references",
-        "links",
-        "来源",
-        "参考链接",
-        "参考来源",
-        "deep debates",
-        "deep discussions",
-        "core discussions",
-        "深度讨论",
-        "核心讨论",
-        "tldr",
-        "summary",
-    }
-)
-
-
-def _parse_datetime(raw: str) -> datetime | None:
-    """Parse ISO-8601 or Twitter RFC2822 timestamp string into UTC-aware datetime."""
-    if not raw:
-        return None
-    try:
-        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
-        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
-    except Exception:
-        pass
-    try:
-        dt = parsedate_to_datetime(raw)
-        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
-    except Exception:
-        return None
 
 
 def _parse_list_id(raw: str | int) -> str:
@@ -153,310 +108,6 @@ def _parse_list_id(raw: str | int) -> str:
     if match:
         return match.group(1)
     raise ValueError(f"Invalid X list ID: {raw!r}")
-
-
-def _row_handle(row: dict[str, Any]) -> str:
-    return str(row.get("author_handle") or row.get("handle") or "").lstrip("@").strip()
-
-
-def _row_name(row: dict[str, Any]) -> str:
-    return str(row.get("author_name") or row.get("name") or _row_handle(row)).strip()
-
-
-def _row_created_at(row: dict[str, Any]) -> str:
-    return str(row.get("created_at") or row.get("createdAt") or "").strip()
-
-
-def _row_qt_url(row: dict[str, Any]) -> str:
-    qt = row.get("quoted_tweet")
-    if isinstance(qt, dict) and qt.get("url"):
-        return str(qt["url"]).strip()
-    return str(row.get("qt_url") or "").strip()
-
-
-def _is_quote_row(row: dict[str, Any]) -> bool:
-    return bool(row.get("quoted_tweet") or row.get("isQuote") or row.get("is_quote") or row.get("qt_url"))
-
-
-def _row_heat(row: dict[str, Any]) -> int:
-    if row.get("heat_score") is not None:
-        return int(row["heat_score"])
-    return calc_discussion_heat(row)
-
-
-def _discussion_rank(row: dict[str, Any]) -> tuple[int, int]:
-    return (-_row_heat(row), -int(row.get("likes") or 0))
-
-
-def calc_discussion_heat(row: dict[str, Any]) -> int:
-    """Compute HN-style discussion heat score with 0.25x penalty for ICYMI/repeat external posts."""
-    likes = int(row.get("likes") or 0)
-    replies = int(row.get("replies") or 0)
-    retweets = int(row.get("retweets") or 0)
-    quotes = int(row.get("quotes") or 0)
-    score = likes + replies * 12 + retweets * 3 + quotes * 8
-    if row.get("has_article"):
-        score += 180
-    if row.get("is_repeat_ext") or row.get("is_icymi"):
-        score = int(score * 0.25)
-    return score
-
-
-def _strip_own_tweet_text(text: str) -> str:
-    """Remove appended quote block, URLs, and @mentions to measure author-written substance."""
-    own = _QUOTE_BLOCK_SPLIT_RE.split(text or "", maxsplit=1)[0]
-    own = _URL_STRIP_RE.sub(" ", own)
-    own = _MENTION_STRIP_RE.sub(" ", own)
-    return re.sub(r"\s+", " ", own).strip()
-
-
-def _is_low_signal_tweet(row: dict[str, Any]) -> bool:
-    """Stage 1 filter: drop empty reaction QTs and short low-engagement chatter."""
-    if row.get("has_article") or row.get("ext_urls") or row.get("thread_parts"):
-        return False
-    own = _strip_own_tweet_text(str(row.get("text") or ""))
-    cjk_cnt = len(_CJK_RE.findall(own))
-    alnum_cjk_len = sum(len(m) for m in _ALNUM_CJK_RE.findall(own))
-    wc = cjk_cnt + len(_WORD_RE.findall(own))
-    likes = int(row.get("likes") or 0)
-    replies = int(row.get("replies") or 0)
-
-    if _is_quote_row(row):
-        if cjk_cnt < 6 and alnum_cjk_len < 12 and likes < 500 and replies < 40:
-            return True
-        if _REACTION_QT_RE.match(own) and likes < 300 and replies < 30:
-            return True
-        return False
-
-    if cjk_cnt >= 12:
-        return False
-    return (alnum_cjk_len < 30 or wc < 6) and likes < 1500 and replies < 100
-
-
-def _is_specific_ext_url(url: str) -> bool:
-    """True when URL points to a specific path/query rather than a bare domain homepage."""
-    try:
-        parts = urlsplit((url or "").strip())
-    except Exception:
-        return False
-    return len((parts.path or "").strip("/")) >= 4 or bool(parts.query)
-
-
-def apply_quality_funnel(
-    raw_rows: list[dict[str, Any]],
-    *,
-    per_account_cap: int = DEFAULT_PER_ACCOUNT_CAP,
-    cross_author_target_cap: int = DEFAULT_CROSS_AUTHOR_TARGET_CAP,
-) -> tuple[list[dict[str, Any]], dict[str, int]]:
-    """Run the 4-stage low-noise and diversity funnel over candidate tweet rows."""
-    cap = max(1, int(per_account_cap))
-    cross_cap = int(cross_author_target_cap)
-
-    stage1: list[dict[str, Any]] = []
-    dropped_low_signal = 0
-    for row in raw_rows:
-        if _is_low_signal_tweet(row):
-            dropped_low_signal += 1
-        else:
-            stage1.append(row)
-
-    stage1.sort(key=_discussion_rank)
-
-    author_seen: dict[str, set[str]] = {}
-    global_target_authors: dict[str, set[str]] = {}
-    stage2: list[dict[str, Any]] = []
-    dropped_cluster = 0
-    for row in stage1:
-        handle_l = _row_handle(row).lower()
-        my_uk = url_key(str(row.get("url") or ""))
-        qt_uk = url_key(_row_qt_url(row))
-        a_keys: set[str] = set()
-        shared_keys: set[str] = set()
-        if my_uk:
-            a_keys.add(f"self:{my_uk}")
-        if qt_uk:
-            a_keys.add(f"qt:{qt_uk}")
-            shared_keys.add(f"qt:{qt_uk}")
-            if handle_l and f"/{handle_l}/status/" in qt_uk.lower():
-                a_keys.add(f"self:{qt_uk}")
-        for eu in row.get("ext_urls") or []:
-            e_uk = url_key(str(eu))
-            if e_uk and _is_specific_ext_url(e_uk):
-                a_keys.add(f"ext:{e_uk}")
-                shared_keys.add(f"ext:{e_uk}")
-
-        seen_a = author_seen.setdefault(handle_l, set())
-        if not row.get("has_article"):
-            if a_keys & seen_a:
-                dropped_cluster += 1
-                continue
-            if cross_cap > 0 and any(
-                len(global_target_authors.get(tk, set()) - {handle_l}) >= cross_cap
-                for tk in shared_keys
-            ):
-                dropped_cluster += 1
-                continue
-
-        seen_a.update(a_keys)
-        for tk in shared_keys:
-            global_target_authors.setdefault(tk, set()).add(handle_l)
-        stage2.append(row)
-
-    by_author_cnt: dict[str, int] = {}
-    kept: list[dict[str, Any]] = []
-    dropped_cap = 0
-    for row in stage2:
-        handle_l = _row_handle(row).lower()
-        cnt = by_author_cnt.get(handle_l, 0)
-        if cnt >= cap:
-            dropped_cap += 1
-            continue
-        by_author_cnt[handle_l] = cnt + 1
-        kept.append(row)
-
-    return kept, {
-        "dropped_low_signal": dropped_low_signal,
-        "dropped_cluster": dropped_cluster,
-        "dropped_cap": dropped_cap,
-    }
-
-
-def select_diverse_context_rows(rows: list[dict[str, Any]], *, limit: int = DEFAULT_MAX_CONTEXT_TWEETS) -> list[dict[str, Any]]:
-    """Select up to `limit` rows breadth-first: 1 non-stale post per builder first, then fill."""
-    max_n = max(0, int(limit))
-    if max_n <= 0:
-        return []
-    if len(rows) <= max_n:
-        return sorted(rows, key=_discussion_rank)
-
-    ranked = sorted(enumerate(rows), key=lambda pair: _discussion_rank(pair[1]))
-    picked_indices: set[int] = set()
-    picked: list[dict[str, Any]] = []
-    seen_handles: set[str] = set()
-
-    for idx, row in ranked:
-        if row.get("is_repeat_ext") or row.get("is_icymi"):
-            continue
-        hl = _row_handle(row).lower()
-        if hl and hl in seen_handles:
-            continue
-        if hl:
-            seen_handles.add(hl)
-        picked.append(row)
-        picked_indices.add(idx)
-        if len(picked) >= max_n:
-            break
-
-    for include_stale in (False, True):
-        if len(picked) >= max_n:
-            break
-        for idx, row in ranked:
-            if idx in picked_indices:
-                continue
-            if not include_stale and (row.get("is_repeat_ext") or row.get("is_icymi")):
-                continue
-            picked.append(row)
-            picked_indices.add(idx)
-            if len(picked) >= max_n:
-                break
-
-    picked.sort(key=_discussion_rank)
-    return picked
-
-
-def _twitterapi_get(
-    path: str,
-    *,
-    params: dict[str, Any],
-    api_key: str,
-    timeout: int = 25,
-    max_attempts: int = 4,
-) -> requests.Response:
-    """Execute a bounded retry GET request to twitterapi.io using per-call X-API-Key header."""
-    url = f"{TWITTERAPI_IO_BASE}{path}"
-    headers = {"X-API-Key": api_key}
-    last_exc: Exception | None = None
-    for attempt in range(1, max_attempts + 1):
-        try:
-            resp = get_thread_session().get(
-                url,
-                params=params,
-                headers=headers,
-                timeout=timeout,
-            )
-            if resp.status_code in _TWITTERAPI_RETRY_STATUSES and attempt < max_attempts:
-                delay = 2 * (2 ** (attempt - 1))
-                print(
-                    f"[WARN] twitterapi.io HTTP {resp.status_code} (attempt {attempt}/{max_attempts}); retrying in {delay}s",
-                    file=sys.stderr,
-                )
-                time.sleep(delay)
-                continue
-            return resp
-        except requests.RequestException as exc:
-            last_exc = exc
-            if attempt < max_attempts:
-                delay = 2 * (2 ** (attempt - 1))
-                print(
-                    f"[WARN] twitterapi.io network error (attempt {attempt}/{max_attempts}): "
-                    f"{redact_secret_values(str(exc), api_key)}; retrying in {delay}s",
-                    file=sys.stderr,
-                )
-                time.sleep(delay)
-                continue
-            raise
-    if last_exc is not None:
-        raise last_exc
-    raise RuntimeError("twitterapi.io request failed")
-
-
-def _clip_article_text(text: str, *, limit: int = DEFAULT_ARTICLE_MAX_CHARS) -> tuple[str, int, bool]:
-    """Clip X Article body when limit > 0, returning (text, total_chars, was_truncated)."""
-    raw = (text or "").strip()
-    total = len(raw)
-    eff_limit = int(limit)
-    if eff_limit > 0 and total > eff_limit:
-        return raw[:eff_limit], total, True
-    return raw, total, False
-
-
-def _fetch_tweets_by_ids(tweet_ids: list[str], api_key: str) -> dict[str, dict[str, Any]]:
-    """Batch-hydrate truncated Note Tweets via /twitter/tweets?tweet_ids=... (chunks of 20)."""
-    clean_ids = [str(tid).strip() for tid in tweet_ids if str(tid).strip()]
-    if not clean_ids:
-        return {}
-    out: dict[str, dict[str, Any]] = {}
-    for start in range(0, len(clean_ids), 20):
-        batch = clean_ids[start : start + 20]
-        try:
-            resp = _twitterapi_get(
-                "/twitter/tweets",
-                params={"tweet_ids": ",".join(batch)},
-                api_key=api_key,
-                timeout=20,
-                max_attempts=2,
-            )
-            if resp.status_code >= 400:
-                continue
-            payload = resp.json()
-        except Exception as exc:
-            print(
-                f"[WARN] Batch tweet hydration failed ({len(batch)} items): {redact_secret_values(str(exc), api_key)}",
-                file=sys.stderr,
-            )
-            continue
-        tweets = (
-            payload.get("tweets") or payload.get("data") or []
-            if isinstance(payload, dict)
-            else (payload if isinstance(payload, list) else [])
-        )
-        for item in tweets:
-            if not isinstance(item, dict):
-                continue
-            tid = str(item.get("id") or "").strip()
-            if tid:
-                out[tid] = item
-    return out
 
 
 def _chrono_id_sort_key(raw_ts: str, item_id: str) -> tuple[float, int, str]:
@@ -587,7 +238,7 @@ def _fetch_author_self_thread(
     root_handle: str,
     api_key: str,
     *,
-    provider: str = "twitterapi_io",
+    provider: str = "socialdata",
     conversation_id: str | None = None,
     max_parts: int = DEFAULT_SELF_THREAD_MAX_TWEETS,
     seed_chain_ids: set[str] | None = None,
@@ -609,21 +260,8 @@ def _fetch_author_self_thread(
             session_getter=lambda: get_thread_session(),
         )
     else:
-        resp = _twitterapi_get(
-            "/twitter/tweet/thread_context",
-            params={"tweetId": str(tweet_id)},
-            api_key=api_key,
-            timeout=18,
-            max_attempts=2,
-        )
-        if resp.status_code >= 400:
-            return []
-        payload = resp.json()
-        raw_tweets = (
-            payload.get("tweets") or payload.get("data") or []
-            if isinstance(payload, dict)
-            else (payload if isinstance(payload, list) else [])
-        )
+        raise ValueError(f"Unsupported X provider: {provider!r}")
+
     return _filter_self_thread_tweets(
         raw_tweets,
         tweet_id,
@@ -720,7 +358,7 @@ def _fetch_tweet_top_replies(
     root_handle: str,
     api_key: str,
     *,
-    provider: str = "twitterapi_io",
+    provider: str = "socialdata",
     max_replies: int = DEFAULT_MAX_REPLIES_PER_POST,
     conversation_id: str | None = None,
     exclude_ids: set[str] | None = None,
@@ -742,21 +380,8 @@ def _fetch_tweet_top_replies(
             session_getter=lambda: get_thread_session(),
         )
     else:
-        resp = _twitterapi_get(
-            "/twitter/tweet/replies/v2",
-            params={"tweetId": str(tweet_id), "queryType": "Relevance"},
-            api_key=api_key,
-            timeout=18,
-            max_attempts=2,
-        )
-        if resp.status_code >= 400:
-            return []
-        payload = resp.json()
-        raw_replies = (
-            payload.get("tweets") or payload.get("replies") or payload.get("data") or []
-            if isinstance(payload, dict)
-            else []
-        )
+        raise ValueError(f"Unsupported X provider: {provider!r}")
+
     return _filter_and_score_replies(
         raw_replies,
         tweet_id,
@@ -766,43 +391,6 @@ def _fetch_tweet_top_replies(
         exclude_ids=exclude_ids,
         apply_cap=apply_cap,
     )
-
-
-def _fetch_twitterapi_article(tweet_id: str, api_key: str) -> tuple[str, str]:
-    """Fetch complete X Article body via /twitter/article?tweet_id=..."""
-    resp = _twitterapi_get(
-        "/twitter/article",
-        params={"tweet_id": str(tweet_id)},
-        api_key=api_key,
-        timeout=25,
-        max_attempts=3,
-    )
-    resp.raise_for_status()
-    payload = resp.json()
-    art = None
-    if isinstance(payload, dict):
-        for key in ("article", "data"):
-            cand = payload.get(key)
-            if isinstance(cand, dict) and cand:
-                art = cand
-                break
-        if art is None and any(
-            payload.get(k)
-            for k in (
-                "contents",
-                "contentState",
-                "content_state",
-                "body",
-                "blocks",
-                "title",
-                "fullText",
-                "full_text",
-                "text",
-                "markdown",
-            )
-        ):
-            art = payload
-    return extract_article_text(art)
 
 
 def _pick_diverse_reply_candidates(
@@ -859,7 +447,7 @@ def _build_tweet_row(
     conv_id: str,
     sent_set: set[str],
     article_max_chars: int,
-    provider: str = "twitterapi_io",
+    provider: str = "socialdata",
 ) -> dict[str, Any]:
     """Build a pinned-schema X row dictionary from a canonical tweet payload."""
     url = f"https://x.com/{handle}/status/{t_id}"
@@ -983,55 +571,57 @@ def _hydrate_note_tweets(
     rows: list[dict[str, Any]],
     api_key: str,
     *,
-    provider: str = "twitterapi_io",
+    provider: str = "socialdata",
     article_max_chars: int,
     sent_set: set[str],
 ) -> int:
-    """Hydrate truncated Note Tweets for twitterapi.io (batch) or socialdata (per-ID); skipped on x_api_v2."""
+    """Hydrate truncated Note Tweets for socialdata (per-ID); skipped on x_api_v2."""
     if provider == "x_api_v2":
         return 0
+    if provider != "socialdata":
+        raise ValueError(f"Unsupported X provider: {provider!r}")
+
     hydrate_rows = [r for r in rows if r.get("_needs_hydrate")][:30]
     if not hydrate_rows:
         return 0
-    if provider == "socialdata":
-        hydrated_map: dict[str, dict[str, Any]] = {}
-        tids = [str(row["id"]) for row in hydrate_rows]
 
-        def _fetch_one_sd(tid: str) -> tuple[str, dict[str, Any] | None]:
-            item = fetch_socialdata_tweet_by_id(
-                tid,
-                api_key,
-                session_getter=lambda: get_thread_session(),
-            )
-            return tid, item
+    hydrated_map: dict[str, dict[str, Any]] = {}
+    tids = [str(row["id"]) for row in hydrate_rows]
 
-        def _on_sd_hydrate_err(tid: str, exc: Exception) -> None:
-            print(
-                f"[WARN] SocialData tweet hydration failed for {tid}: {redact_secret_values(str(exc), api_key)}",
-                file=sys.stderr,
-            )
+    def _fetch_one_sd(tid: str) -> tuple[str, dict[str, Any] | None]:
+        item = fetch_socialdata_tweet_by_id(
+            tid,
+            api_key,
+            session_getter=lambda: get_thread_session(),
+        )
+        return tid, item
 
-        if len(tids) == 1:
-            try:
-                tid0, item0 = _fetch_one_sd(tids[0])
-                if item0:
-                    hydrated_map[tid0] = item0
-            except Exception as exc:
-                _on_sd_hydrate_err(tids[0], exc)
-        else:
-            results = parallel_map(
-                _fetch_one_sd,
-                tids,
-                max_workers=4,
-                total_timeout=30.0,
-                default=None,
-                on_error=_on_sd_hydrate_err,
-            )
-            for res in results:
-                if res and res[1]:
-                    hydrated_map[res[0]] = res[1]
+    def _on_sd_hydrate_err(tid: str, exc: Exception) -> None:
+        print(
+            f"[WARN] SocialData tweet hydration failed for {tid}: {redact_secret_values(str(exc), api_key)}",
+            file=sys.stderr,
+        )
+
+    if len(tids) == 1:
+        try:
+            tid0, item0 = _fetch_one_sd(tids[0])
+            if item0:
+                hydrated_map[tid0] = item0
+        except Exception as exc:
+            _on_sd_hydrate_err(tids[0], exc)
     else:
-        hydrated_map = _fetch_tweets_by_ids([str(r["id"]) for r in hydrate_rows], api_key)
+        results = parallel_map(
+            _fetch_one_sd,
+            tids,
+            max_workers=4,
+            total_timeout=30.0,
+            default=None,
+            on_error=_on_sd_hydrate_err,
+        )
+        for res in results:
+            if res and res[1]:
+                hydrated_map[res[0]] = res[1]
+
     hydrated_count = 0
     for row in hydrate_rows:
         full_obj = hydrated_map.get(str(row["id"]))
@@ -1072,7 +662,7 @@ def _enrich_rows_concurrently(
     rows: list[dict[str, Any]],
     api_key: str,
     *,
-    provider: str = "twitterapi_io",
+    provider: str = "socialdata",
     article_max_chars: int,
     ext_blog_max_chars: int,
     article_fetch_limit: int,
@@ -1142,30 +732,28 @@ def _enrich_rows_concurrently(
         kind, row_obj, ext_u = task
         if kind == "article":
             with twitter_sem:
-                if provider == "socialdata":
-                    candidate_ids = [str(row_obj["id"]).strip()]
-                    alt_art_id = str(row_obj.get("_article_id") or "").strip()
-                    if alt_art_id and alt_art_id not in candidate_ids:
-                        candidate_ids.append(alt_art_id)
-                    last_exc: Exception | None = None
-                    for target_id in candidate_ids:
-                        try:
-                            art_obj = fetch_socialdata_article(
-                                target_id,
-                                api_key,
-                                session_getter=lambda: get_thread_session(),
-                            )
-                        except (RuntimeError, requests.RequestException, ValueError) as exc:
-                            last_exc = exc
-                            continue
-                        if art_obj:
-                            title_txt, body_txt = extract_article_text(art_obj)
-                            if body_txt:
-                                return title_txt, body_txt
-                    if last_exc is not None:
-                        raise last_exc
-                    return "", ""
-                return _fetch_twitterapi_article(str(row_obj["id"]), api_key)
+                candidate_ids = [str(row_obj["id"]).strip()]
+                alt_art_id = str(row_obj.get("_article_id") or "").strip()
+                if alt_art_id and alt_art_id not in candidate_ids:
+                    candidate_ids.append(alt_art_id)
+                last_exc: Exception | None = None
+                for target_id in candidate_ids:
+                    try:
+                        art_obj = fetch_socialdata_article(
+                            target_id,
+                            api_key,
+                            session_getter=lambda: get_thread_session(),
+                        )
+                    except (RuntimeError, requests.RequestException, ValueError) as exc:
+                        last_exc = exc
+                        continue
+                    if art_obj:
+                        title_txt, body_txt = extract_article_text(art_obj)
+                        if body_txt:
+                            return title_txt, body_txt
+                if last_exc is not None:
+                    raise last_exc
+                return "", ""
         if kind == "thread":
             with twitter_sem:
                 seed_ids = {str(p.get("id") or "") for p in (row_obj.get("thread_parts") or []) if p.get("id")}
@@ -1312,8 +900,11 @@ def fetch_x_list(
     if not clean_api_key:
         raise ValueError(
             "X API key is required for live X List fetching "
-            "(set SOCIALDATA_API_KEY, X_BEARER_TOKEN, or TWITTERAPI_IO_KEY)"
+            "(set SOCIALDATA_API_KEY or X_BEARER_TOKEN)"
         )
+    if eff_provider not in ("socialdata", "x_api_v2"):
+        raise ValueError(f"Unsupported X provider: {eff_provider!r}")
+
     parsed_list_id = _parse_list_id(list_id)
     eff_reply_fetch_limit = (
         int(reply_fetch_limit)
@@ -1323,7 +914,6 @@ def fetch_x_list(
 
     now_utc = now.astimezone(timezone.utc) if now is not None else tz_now("UTC").astimezone(timezone.utc)
     cutoff = now_utc - timedelta(hours=int(window_hours))
-    since_ts = int(cutoff.timestamp())
     eff_scan_limit = (
         max(1, int(list_scan_limit))
         if list_scan_limit is not None
@@ -1348,43 +938,13 @@ def fetch_x_list(
                 cursor=cursor,
                 session_getter=lambda: get_thread_session(),
             )
-        elif eff_provider == "x_api_v2":
+        else:
             tweets, next_cursor, has_next = fetch_x_v2_list_page(
                 parsed_list_id,
                 clean_api_key,
                 pagination_token=cursor,
                 session_getter=lambda: get_thread_session(),
             )
-        else:
-            params: dict[str, str | int] = {
-                "listId": parsed_list_id,
-                "sinceTime": since_ts,
-                "includeReplies": "true" if include_replies else "false",
-            }
-            if cursor:
-                params["cursor"] = cursor
-
-            resp = _twitterapi_get(
-                "/twitter/list/tweets",
-                params=params,
-                api_key=clean_api_key,
-                timeout=25,
-                max_attempts=4,
-            )
-            if resp.status_code >= 400:
-                raise RuntimeError(format_http_error("twitterapi_io", resp.status_code, resp.text, clean_api_key))
-            data = resp.json()
-            if not isinstance(data, dict):
-                raise RuntimeError(
-                    f"twitterapi.io returned non-object JSON: {redact_secret_values(str(data)[:4000], clean_api_key)[:200]}"
-                )
-            if str(data.get("status", "")).lower() == "error":
-                err_detail = data.get("msg") or data.get("message") or data
-                raise RuntimeError(f"twitterapi.io error: {redact_secret_values(str(err_detail), clean_api_key)}")
-
-            tweets = data.get("tweets") or []
-            next_cursor = str(data.get("next_cursor") or data.get("nextCursor") or "").strip()
-            has_next = bool(data.get("has_next_page", data.get("hasNextPage", bool(next_cursor))))
 
         if not tweets:
             break
@@ -1538,450 +1098,3 @@ def fetch_x_list(
         "fetched_at": now_utc.isoformat(),
     }
     return rows, stats
-
-
-def _collect_row_reference_urls(row: dict[str, Any]) -> list[str]:
-    """Collect deduplicated non-primary URLs referenced across tweet text, quotes, and thread parts."""
-    primary_uk = url_key(str(row.get("url") or ""))
-    candidates: list[str] = []
-
-    qt = row.get("quoted_tweet")
-    if isinstance(qt, dict) and qt.get("url"):
-        candidates.append(str(qt["url"]).strip())
-    for u in row.get("ext_urls") or []:
-        if u:
-            candidates.append(str(u).strip())
-    for u in _BARE_URL_RE.findall(str(row.get("text") or "")):
-        candidates.append(_clean_extracted_url(u))
-    for part in row.get("thread_parts") or []:
-        if not isinstance(part, dict):
-            continue
-        for u in part.get("ext_urls") or []:
-            if u:
-                candidates.append(str(u).strip())
-        for u in _BARE_URL_RE.findall(str(part.get("text") or "")):
-            candidates.append(_clean_extracted_url(u))
-
-    seen: set[str] = set()
-    if primary_uk:
-        seen.add(primary_uk)
-    out: list[str] = []
-    for raw_u in candidates:
-        clean_u = _clean_extracted_url(raw_u)
-        if not clean_u.lower().startswith(("http://", "https://")):
-            continue
-        if _X_ARTICLE_ID_RE.search(clean_u):
-            continue
-        uk = url_key(clean_u)
-        if not uk or uk in seen:
-            continue
-        seen.add(uk)
-        out.append(clean_u)
-        if len(out) >= 12:
-            break
-    return out
-
-
-def _format_recent_headlines_block(recent_headlines: list[dict[str, Any]] | None) -> str:
-    """Format rolling 5-day self headlines into a dedup reminder header."""
-    if not recent_headlines:
-        return ""
-    lines = [
-        "=== RECENT_HEADLINES_BEGIN ===",
-        "[Recently Covered Topics (Last 5 Days) — Skip Reposts/ICYMI Unless Materially New]",
-    ]
-    added = 0
-    for entry in recent_headlines:
-        if not isinstance(entry, dict):
-            continue
-        date_s = str(entry.get("date") or "").strip()
-        heads = entry.get("headlines")
-        if isinstance(heads, list):
-            clean = [str(h).strip() for h in heads if str(h).strip()]
-        elif entry.get("headline"):
-            clean = [str(entry["headline"]).strip()]
-        else:
-            clean = []
-        if clean:
-            label = date_s or "recent"
-            lines.append(f"- {label}: {' ; '.join(clean)}")
-            added += 1
-    if not added:
-        return ""
-    lines.append("=== RECENT_HEADLINES_END ===")
-    return "\n".join(lines)
-
-
-def format_x_context(
-    rows: list[dict[str, Any]],
-    stats: dict[str, Any],
-    *,
-    recent_headlines: list[dict[str, Any]] | None = None,
-    article_max_chars: int = DEFAULT_ARTICLE_MAX_CHARS,
-    ext_blog_max_chars: int = DEFAULT_EXT_BLOG_MAX_CHARS,
-) -> str:
-    """Render ranked X debate items, enrichment excerpts, and warnings for drafting."""
-    times = [dt for dt in (_parse_datetime(_row_created_at(r)) for r in rows) if dt is not None]
-    span = (
-        f"{min(times).strftime('%Y-%m-%d %H:%M')} ~ {max(times).strftime('%Y-%m-%d %H:%M')} UTC"
-        if times
-        else "none"
-    )
-
-    raw_fetched = stats.get("fetched_at")
-    if isinstance(raw_fetched, datetime):
-        fetched_dt = raw_fetched.astimezone(timezone.utc)
-    elif isinstance(raw_fetched, str):
-        fetched_dt = _parse_datetime(raw_fetched) or tz_now("UTC").astimezone(timezone.utc)
-    else:
-        fetched_dt = tz_now("UTC").astimezone(timezone.utc)
-
-    max_ctx = int(stats.get("max_context_tweets") or DEFAULT_MAX_CONTEXT_TWEETS)
-    shown_rows = select_diverse_context_rows(rows, limit=max_ctx)
-    omitted = len(rows) - len(shown_rows)
-
-    lines: list[str] = []
-    headlines_block = _format_recent_headlines_block(recent_headlines)
-    if headlines_block:
-        lines.append(headlines_block)
-        lines.append("")
-
-    lines.extend(
-        [
-            f"[Fetch Mode] X List / {stats.get('backend') or 'x_list'} "
-            f"(List ID: {stats.get('list_id', '')}, window {stats.get('window_hours', 24)}h, "
-            f"fetched {fetched_dt.strftime('%Y-%m-%d %H:%M')} UTC)",
-            f"[Tweet Span] {span}",
-            f"[Candidates] {len(rows)} tweets ({stats.get('builders', 0)} builders | "
-            f"scanned {stats.get('scanned', len(rows))}, dropped rt={stats.get('dropped_rt', 0)} "
-            f"reply={stats.get('dropped_reply', 0)} old={stats.get('dropped_old', 0)} "
-            f"dup={stats.get('dropped_dup', 0)} low_signal={stats.get('dropped_low_signal', 0)} "
-            f"cluster={stats.get('dropped_cluster', 0)} cap={stats.get('dropped_cap', 0)} | "
-            f"enriched replies={stats.get('enriched_replies', 0)} articles={stats.get('enriched_articles', 0)} "
-            f"blogs={stats.get('enriched_blogs', 0)} threads={stats.get('enriched_threads', 0)} "
-            f"hydrated={stats.get('hydrated_long_tweets', 0)})",
-            "",
-            "Ranking: sorted by HN discussion heat (likes + replies*12 + retweets*3 + quotes*8 + 180*has_article; "
-            "0.25x for ICYMI/repeat links) with breadth-first builder diversity.",
-        ]
-    )
-    if omitted > 0:
-        lines.append(f"(Showing top {len(shown_rows)} items; omitted {omitted} lower-heat items.)")
-    lines.append("")
-
-    for idx, row in enumerate(shown_rows, 1):
-        handle = _row_handle(row)
-        name = _row_name(row)
-        when_dt = _parse_datetime(_row_created_at(row))
-        when_s = when_dt.strftime("%m-%d %H:%M UTC") if when_dt else _row_created_at(row)
-
-        flags: list[str] = []
-        if _is_quote_row(row):
-            flags.append("[Quoted]")
-        if row.get("has_article"):
-            flags.append("[X Article]")
-        if row.get("thread_parts"):
-            flags.append(f"[Thread +{len(row['thread_parts'])}]")
-        if row.get("is_repeat_ext") or row.get("is_icymi"):
-            flags.append("[ICYMI / Repeat External URL — Skip Unless Materially New]")
-        flag_str = (" " + " ".join(flags)) if flags else ""
-
-        lines.append(f"--- {idx}. @{handle} ({name})")
-        lines.append(
-            f"[Time] {when_s} | [Heat] {_row_heat(row)} | "
-            f"likes={int(row.get('likes') or 0)} replies={int(row.get('replies') or 0)} "
-            f"retweets={int(row.get('retweets') or 0)} quotes={int(row.get('quotes') or 0)}{flag_str}"
-        )
-        lines.append(f"[Tweet URL] {row.get('url', '')}")
-        lines.append(f"[Text] {row.get('text', '')}")
-
-        thread_parts = row.get("thread_parts") or []
-        if thread_parts:
-            lines.append(f"[Author Self-Thread ({len(thread_parts)} continuation tweets, chronological)]:")
-            for idx_p, part in enumerate(thread_parts, 2):
-                lines.append(f"  ({idx_p}) {part.get('text', '')}")
-            if len(thread_parts) >= DEFAULT_SELF_THREAD_MAX_TWEETS:
-                lines.append(
-                    f"  [Note: reached self-thread cap ({DEFAULT_SELF_THREAD_MAX_TWEETS} continuation tweets); "
-                    "additional posts may exist at [Tweet URL].]"
-                )
-
-        ref_urls = _collect_row_reference_urls(row)
-        if ref_urls:
-            lines.append("[Referenced Links (preserve relevant citations as inline Markdown links)]:")
-            for ru in ref_urls:
-                lines.append(f"  - {ru}")
-
-        top_replies = row.get("top_replies") or []
-        if top_replies:
-            lines.append("[Top Community Replies (Relevance-ranked, ad-filtered)]:")
-            for rep in top_replies:
-                r_handle = str(rep.get("author_handle") or rep.get("handle") or "").lstrip("@")
-                role_tag = " [Author Follow-up]" if rep.get("is_author") else ""
-                lines.append(
-                    f"  * @{r_handle}{role_tag} ({int(rep.get('likes') or 0)} likes, "
-                    f"{int(rep.get('replies') or 0)} replies): {rep.get('text', '')}"
-                )
-
-        art_raw = str(row.get("article_text") or row.get("article_full_text") or "")
-        if art_raw:
-            a_title = str(row.get("article_title") or "X Article")
-            art_body, art_total, art_trunc = _clip_article_text(art_raw, limit=article_max_chars)
-            recorded_total = max(int(row.get("article_total_chars") or 0), art_total)
-            was_trunc = bool(row.get("article_truncated")) or art_trunc
-            lines.append(f"[X Article ({a_title}, {recorded_total} chars — attribute to [Tweet URL] above)]:")
-            lines.append(art_body)
-            if was_trunc:
-                lines.append(
-                    f"[TRUNCATION WARNING: X Article is {recorded_total} chars total; "
-                    f"truncated to article_max_chars={article_max_chars} chars (set 0 for unlimited).]"
-                )
-
-        ext_items = row.get("ext_articles") or row.get("ext_excerpts") or []
-        for item in ext_items:
-            if isinstance(item, dict):
-                ext_u = str(item.get("url") or "")
-                ext_txt = str(item.get("text") or "")
-            elif isinstance(item, (tuple, list)) and len(item) >= 2:
-                ext_u = str(item[0])
-                ext_txt = str(item[1])
-            else:
-                continue
-            if not ext_txt:
-                continue
-            ext_out = ext_txt[:ext_blog_max_chars] if int(ext_blog_max_chars) > 0 else ext_txt
-            lines.append(f"[External Link] {ext_u}")
-            lines.append(f"[External Article Excerpt]:\n{ext_out}")
-
-        lines.append("")
-
-    return "\n".join(lines)
-
-
-def _parse_ymd(raw: Any) -> str | None:
-    if not isinstance(raw, str):
-        return None
-    cand = raw.strip()[:10]
-    if len(cand) != 10:
-        return None
-    try:
-        return datetime.strptime(cand, "%Y-%m-%d").strftime("%Y-%m-%d")
-    except ValueError:
-        return None
-
-
-def _normalize_headlines_bucket(raw_val: Any) -> list[str]:
-    items = raw_val.get("headlines") if isinstance(raw_val, dict) else raw_val
-    if not isinstance(items, list):
-        return []
-    out: list[str] = []
-    seen: set[str] = set()
-    for item in items:
-        s = str(item).strip()
-        if s and s not in seen:
-            seen.add(s)
-            out.append(s)
-    return out
-
-
-def _read_json_dict(path: Path) -> dict[str, Any]:
-    if not path.is_file():
-        return {}
-    try:
-        loaded = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return loaded if isinstance(loaded, dict) else {}
-
-
-def load_x_state(
-    state_dir: Path,
-    *,
-    tz_name: str = "UTC",
-    now: datetime | None = None,
-) -> tuple[set[str], list[dict[str, Any]]]:
-    """Read-only load of 7-day sent URLs and 5-day recent headlines, pruning expired entries in memory."""
-    base = Path(state_dir)
-    if now is None:
-        now_dt = tz_now(tz_name)
-    else:
-        utc_now = now.astimezone(timezone.utc) if now.tzinfo else now.replace(tzinfo=timezone.utc)
-        now_dt = utc_now.astimezone(resolve_tz(tz_name))
-    url_cutoff = (now_dt - timedelta(days=SENT_URLS_KEEP_DAYS)).strftime("%Y-%m-%d")
-    head_cutoff = (now_dt - timedelta(days=RECENT_HEADLINES_KEEP_DAYS)).strftime("%Y-%m-%d")
-
-    sent_urls: set[str] = set()
-    raw_sent = _read_json_dict(base / "x_sent_urls.json")
-    for raw_u, raw_d in raw_sent.items():
-        d = _parse_ymd(raw_d)
-        uk = url_key(str(raw_u))
-        if d and d >= url_cutoff and uk:
-            sent_urls.add(uk)
-
-    recent_headlines: list[dict[str, Any]] = []
-    raw_heads = _read_json_dict(base / "x_recent_headlines.json")
-    for raw_d in sorted(raw_heads.keys(), reverse=True):
-        d = _parse_ymd(raw_d)
-        if not d or d < head_cutoff:
-            continue
-        heads = _normalize_headlines_bucket(raw_heads[raw_d])
-        if heads:
-            recent_headlines.append({"date": d, "headlines": heads})
-
-    return sent_urls, recent_headlines
-
-
-def _clean_extracted_url(raw_url: str) -> str:
-    return raw_url.strip().strip("<>").rstrip(".,;:!?\"'")
-
-
-def _extract_published_urls(draft_markdown: str) -> list[str]:
-    """Extract and canonicalize all published HTTP(S) URLs from final Markdown."""
-    if not draft_markdown:
-        return []
-    candidates: list[str] = []
-    for _label, target in _MD_LINK_RE.findall(draft_markdown):
-        cleaned = _clean_extracted_url(target)
-        if cleaned.lower().startswith(("http://", "https://")):
-            candidates.append(cleaned)
-    for target in _HTML_HREF_RE.findall(draft_markdown):
-        cleaned = _clean_extracted_url(target)
-        candidates.append(cleaned)
-    for target in _BARE_URL_RE.findall(draft_markdown):
-        cleaned = _clean_extracted_url(target)
-        if cleaned.lower().startswith(("http://", "https://")):
-            candidates.append(cleaned)
-
-    seen: set[str] = set()
-    out: list[str] = []
-    for u in candidates:
-        uk = url_key(u)
-        if uk and uk not in seen:
-            seen.add(uk)
-            out.append(uk)
-    return out
-
-
-def _clean_heading_text(raw_heading: str) -> str:
-    text = raw_heading.strip().rstrip("#").strip()
-    text = _MD_LINK_RE.sub(lambda m: m.group(1).strip(), text)
-    text = re.sub(r"[*_`]+", "", text)
-    text = re.sub(r"\s+", " ", text).strip()
-    return text
-
-
-def _extract_topic_headings(draft_markdown: str) -> list[str]:
-    """Extract non-boilerplate ## / ### topic headings from published Markdown."""
-    if not draft_markdown:
-        return []
-    headings: list[str] = []
-    seen: set[str] = set()
-    in_fence = False
-    fence_marker = ""
-
-    for line in draft_markdown.splitlines():
-        fence_match = _FENCE_RE.match(line)
-        if fence_match:
-            marker = fence_match.group(1)
-            if not in_fence:
-                in_fence = True
-                fence_marker = marker
-            elif marker == fence_marker:
-                in_fence = False
-                fence_marker = ""
-            continue
-        if in_fence:
-            continue
-
-        match = _HEADING_RE.match(line)
-        if not match:
-            continue
-        cleaned = _clean_heading_text(match.group(2))
-        if not cleaned:
-            continue
-        norm = re.sub(r"[:：\-\u2014\s]+$", "", cleaned).strip().casefold()
-        if norm in _BOILERPLATE_HEADINGS:
-            continue
-        if cleaned not in seen:
-            seen.add(cleaned)
-            headings.append(cleaned)
-    return headings
-
-
-def record_x_digest(
-    draft_markdown: str,
-    state_dir: Path,
-    *,
-    tz_name: str = "UTC",
-    archive_dir: Path | None = None,
-    retention_days: int = DEFAULT_LOCAL_RETENTION_DAYS,
-) -> dict[str, Any]:
-    """Commit published URLs (7d) and headings (5d) post-draft and optionally archive Markdown."""
-    base = Path(state_dir)
-    now_dt = tz_now(tz_name)
-    today = now_dt.strftime("%Y-%m-%d")
-    url_cutoff = (now_dt - timedelta(days=SENT_URLS_KEEP_DAYS)).strftime("%Y-%m-%d")
-    head_cutoff = (now_dt - timedelta(days=RECENT_HEADLINES_KEEP_DAYS)).strftime("%Y-%m-%d")
-
-    urls = _extract_published_urls(draft_markdown)
-    headlines = _extract_topic_headings(draft_markdown)
-
-    def _mutate_urls(data: dict[str, Any]) -> dict[str, str]:
-        cleaned: dict[str, str] = {}
-        for raw_u, raw_d in data.items():
-            d = _parse_ymd(raw_d)
-            uk = url_key(str(raw_u))
-            if d and d >= url_cutoff and uk:
-                prev = cleaned.get(uk, "")
-                cleaned[uk] = d if d > prev else prev
-        for uk in urls:
-            cleaned[uk] = today
-        return cleaned
-
-    def _mutate_headlines(data: dict[str, Any]) -> dict[str, list[str]]:
-        cleaned: dict[str, list[str]] = {}
-        for raw_d, raw_val in data.items():
-            d = _parse_ymd(raw_d)
-            if not d or d < head_cutoff:
-                continue
-            heads = _normalize_headlines_bucket(raw_val)
-            if heads:
-                existing = cleaned.setdefault(d, [])
-                for h in heads:
-                    if h not in existing:
-                        existing.append(h)
-        if headlines:
-            bucket = cleaned.setdefault(today, [])
-            for h in headlines:
-                if h not in bucket:
-                    bucket.append(h)
-        return dict(sorted(cleaned.items(), reverse=True))
-
-    saved_urls = atomic_json_update(base / "x_sent_urls.json", _mutate_urls, indent=2)
-    saved_heads = atomic_json_update(base / "x_recent_headlines.json", _mutate_headlines, indent=2)
-
-    archive_path_str = ""
-    archives_pruned = 0
-    if archive_dir is not None:
-        archive_path = Path(archive_dir) / f"{today}.md"
-        atomic_write_text(archive_path, draft_markdown)
-        archive_path_str = str(archive_path)
-        archives_pruned = prune_local_digests(
-            archive_dir,
-            retention_days=retention_days,
-            tz_name=tz_name,
-            now=now_dt,
-            leaf_subdir=True,
-        )
-
-    return {
-        "date": today,
-        "urls_added": len(urls),
-        "total_sent_urls": len(saved_urls),
-        "headlines_added": len(headlines),
-        "recent_days": len(saved_heads),
-        "urls": urls,
-        "headlines": headlines,
-        "archive_path": archive_path_str,
-        "archives_pruned": archives_pruned,
-    }

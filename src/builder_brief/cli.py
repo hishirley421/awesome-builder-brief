@@ -47,7 +47,7 @@ from builder_brief.feed_client import (
     prepare_x_payload,
 )
 from builder_brief.gh_hn_fetcher import record_gh_hn_digest
-from builder_brief.io_utils import atomic_write_text, get_thread_session, resolve_tz
+from builder_brief.io_utils import atomic_write_text, get_thread_session, redact_secret_values, resolve_tz
 from builder_brief.podcast_funnel import (
     load_podcast_state,
     poll_channels_rss,
@@ -75,7 +75,6 @@ _DOCTOR_DISPLAY_KEYS = (
     "SOCIALDATA_API_KEY",
     "X_BEARER_TOKEN",
     "X_API_PROVIDER",
-    "TWITTERAPI_IO_KEY",
     "YOUTUBE_DATA_API_KEY",
     "YOUTUBE_TRANSCRIPT_API_KEY",
     "AGENT_CMD",
@@ -460,15 +459,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
                         pass
 
     # Scrub explicit secret values only; generic regex redaction would mask "KEY: set" status lines.
-    report = "\n".join(lines)
-    for secret in secret_values:
-        clean = (secret or "").strip()
-        if len(clean) >= 4:
-            report = report.replace(clean, "***")
-            if clean.lower().startswith(("bearer ", "basic ")):
-                bare = clean[6:].strip()
-                if len(bare) >= 4:
-                    report = report.replace(bare, "***")
+    report = redact_secret_values("\n".join(lines), *secret_values, include_generic=False)
     print(report)
     return 0 if (py_ok and cfg_ok and online_ok) else 1
 
@@ -674,7 +665,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_px.add_argument(
         "--live",
         action="store_true",
-        help="Force live BYOK fetch using SOCIALDATA_API_KEY, X_BEARER_TOKEN, or TWITTERAPI_IO_KEY",
+        help="Force live BYOK fetch using SOCIALDATA_API_KEY or X_BEARER_TOKEN",
     )
     p_px.add_argument("--window", choices=("daily", "weekly"), default=None, help="Override X window")
     p_px.add_argument("--out", default=None, help="Write JSON payload atomically to FILE")

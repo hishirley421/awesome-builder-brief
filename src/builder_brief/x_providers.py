@@ -1,4 +1,4 @@
-"""Pluggable X API backends (SocialData, Official X API v2, legacy twitterapi.io compat) and normalizers."""
+"""Pluggable X API backends (SocialData and Official X API v2) and normalizers."""
 
 from __future__ import annotations
 
@@ -10,23 +10,23 @@ from typing import Any, Callable, Mapping
 
 import requests
 
-from builder_brief.io_utils import get_thread_session, redact_secrets
+from builder_brief.io_utils import (
+    get_thread_session,
+    redact_secret_values as redact_secret_values,
+)
 from builder_brief.x_content import extract_article_text
 
 SOCIALDATA_BASE = "https://api.socialdata.tools"
 X_API_V2_BASE = "https://api.x.com/2"
-TWITTERAPI_IO_BASE = "https://api.twitterapi.io"
 
 _PROVIDER_ENV_KEYS = (
     ("socialdata", "SOCIALDATA_API_KEY"),
     ("x_api_v2", "X_BEARER_TOKEN"),
-    ("twitterapi_io", "TWITTERAPI_IO_KEY"),
 )
 _PROVIDER_KEY_MAP = dict(_PROVIDER_ENV_KEYS)
 _PROVIDER_LABELS = {
     "socialdata": "socialdata",
     "x_api_v2": "x_api_v2",
-    "twitterapi_io": "twitterapi.io",
 }
 _PROVIDER_ALIASES = {
     "socialdata": "socialdata",
@@ -35,8 +35,6 @@ _PROVIDER_ALIASES = {
     "xapiv2": "x_api_v2",
     "x_v2": "x_api_v2",
     "v2": "x_api_v2",
-    "twitterapi_io": "twitterapi_io",
-    "twitterapiio": "twitterapi_io",
 }
 
 _RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
@@ -47,8 +45,6 @@ _X_V2_TWEET_FIELDS = (
 _X_V2_EXPANSIONS = "author_id,referenced_tweets.id,referenced_tweets.id.author_id"
 _X_V2_USER_FIELDS = "name,username,description,public_metrics"
 
-_HTTP_410_MIGRATION_HINT = " (twitterapi.io was discontinued; set SOCIALDATA_API_KEY or X_BEARER_TOKEN)"
-
 
 def normalize_x_provider(raw: str | None) -> str:
     """Normalize provider identifier; treat empty or 'auto' as unset."""
@@ -58,7 +54,7 @@ def normalize_x_provider(raw: str | None) -> str:
     resolved = _PROVIDER_ALIASES.get(clean)
     if resolved is None:
         raise ValueError(
-            f"Unsupported X_API_PROVIDER: {raw!r} (expected one of: socialdata, x_api_v2, twitterapi_io)"
+            f"Unsupported X_API_PROVIDER: {raw!r} (expected one of: socialdata, x_api_v2)"
         )
     return resolved
 
@@ -74,7 +70,7 @@ def resolve_x_credentials(
     api_key: str | None = None,
     provider: str | None = None,
 ) -> tuple[str, str]:
-    """Resolve (provider, secret) from explicit args or env (SocialData > X API v2 > twitterapi.io)."""
+    """Resolve (provider, secret) from explicit args or env (SocialData > X API v2)."""
     env_map = env if env is not None else os.environ
     clean_key = (api_key or "").strip()
     explicit_provider = normalize_x_provider(provider)
@@ -86,8 +82,7 @@ def resolve_x_credentials(
         return explicit_provider, str(env_map.get(env_key_name) or "").strip()
 
     if clean_key:
-        # Preserve backwards compatibility for direct calls passing api_key without provider.
-        return "twitterapi_io", clean_key
+        return "socialdata", clean_key
 
     env_provider = normalize_x_provider(env_map.get("X_API_PROVIDER"))
     if env_provider:
@@ -102,28 +97,12 @@ def resolve_x_credentials(
     return "", ""
 
 
-def redact_secret_values(text: Any, *secrets: str) -> str:
-    """Mask explicit secret values (and bare Bearer/Basic tokens) plus known token formats."""
-    msg = str(text or "")
-    for secret in secrets:
-        clean = (secret or "").strip()
-        if len(clean) >= 4:
-            msg = msg.replace(clean, "***")
-            lower = clean.lower()
-            if lower.startswith(("bearer ", "basic ")):
-                bare = clean[6:].strip()
-                if len(bare) >= 4:
-                    msg = msg.replace(bare, "***")
-    return redact_secrets(msg)
-
-
 def format_http_error(provider: str, status_code: int, raw_text: Any, api_key: str = "") -> str:
-    """Build a bounded, secret-redacted HTTP error string with HTTP 410 migration guidance."""
+    """Build a bounded, secret-redacted HTTP error string."""
     label = provider_backend_label(provider)
     bounded = str(raw_text or "")[:4000]
     redacted = redact_secret_values(bounded, api_key)[:240]
-    hint = _HTTP_410_MIGRATION_HINT if int(status_code) == 410 and label == "twitterapi.io" else ""
-    return f"{label} HTTP {int(status_code)}: {redacted}{hint}"
+    return f"{label} HTTP {int(status_code)}: {redacted}"
 
 
 def _int_or_zero(value: Any) -> int:

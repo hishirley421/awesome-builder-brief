@@ -247,7 +247,7 @@ class FeedClientAndRosterTests(unittest.TestCase):
                     ),
                     _make_x_row("103", "carol", created_dt=now - timedelta(hours=1), heat_score=450, text="Fresh kernel insight"),
                 ],
-                "stats": {"backend": "twitterapi.io", "list_id": DEFAULT_X_LIST_ID},
+                "stats": {"backend": "socialdata", "list_id": DEFAULT_X_LIST_ID},
             }
             weekly_feed = {
                 "generated_at": now.isoformat(),
@@ -270,7 +270,7 @@ class FeedClientAndRosterTests(unittest.TestCase):
 
             with contextlib.ExitStack() as stack:
                 stack.enter_context(patch("builder_brief.feed_client.get_thread_session", return_value=session))
-                stack.enter_context(patch("builder_brief.x_fetcher.tz_now", return_value=datetime(2027, 6, 1, 12, 0, tzinfo=timezone.utc)))
+                stack.enter_context(patch("builder_brief.x_state.tz_now", return_value=datetime(2027, 6, 1, 12, 0, tzinfo=timezone.utc)))
                 stack.enter_context(patch("builder_brief.io_utils.tz_now", return_value=datetime(2027, 6, 1, 12, 0, tzinfo=timezone.utc)))
                 res_daily = prepare_x_payload(
                     cfg_daily,
@@ -323,7 +323,7 @@ class FeedClientAndRosterTests(unittest.TestCase):
             # BYOK / live=True routing checks
             byok_rows = [_make_x_row("301", "eve", created_dt=now - timedelta(hours=4), heat_score=700)]
             byok_stats = {
-                "backend": "twitterapi.io",
+                "backend": "socialdata",
                 "list_id": DEFAULT_X_LIST_ID,
                 "window_hours": 24,
                 "builders": 1,
@@ -631,15 +631,15 @@ class FeedClientAndRosterTests(unittest.TestCase):
             sync_readme_rosters,
         )
 
-        # Verify fetch_x_list_members pagination and per-request header
+        # Verify fetch_x_list_members pagination and per-request header (SocialData)
         session = MagicMock()
         session.get.side_effect = [
             _make_http_resp(
                 200,
                 json_data={
-                    "members": [
-                        {"id": "1", "userName": "karpathy", "name": "Andrej Karpathy"},
-                        {"id": "2", "userName": "swyx", "name": "swyx"},
+                    "users": [
+                        {"id_str": "1", "screen_name": "karpathy", "name": "Andrej Karpathy"},
+                        {"id_str": "2", "screen_name": "swyx", "name": "swyx"},
                     ],
                     "has_next_page": True,
                     "next_cursor": "cursor_page_2",
@@ -648,8 +648,8 @@ class FeedClientAndRosterTests(unittest.TestCase):
             _make_http_resp(
                 200,
                 json_data={
-                    "members": [
-                        {"id": "3", "userName": "simonw", "name": "Simon Willison"},
+                    "users": [
+                        {"id_str": "3", "screen_name": "simonw", "name": "Simon Willison"},
                     ],
                     "has_next_page": False,
                     "next_cursor": "",
@@ -662,10 +662,12 @@ class FeedClientAndRosterTests(unittest.TestCase):
 
         self.assertEqual([m["handle"] for m in members], ["karpathy", "swyx", "simonw"])
         self.assertEqual(session.get.call_count, 2)
-        self.assertEqual(session.get.call_args_list[0].kwargs["headers"], {"X-API-Key": "test_x_api_key"})
-        self.assertEqual(session.get.call_args_list[0].kwargs["params"]["list_id"], DEFAULT_X_LIST_ID)
-        self.assertNotIn("listId", session.get.call_args_list[0].kwargs["params"])
-        self.assertEqual(session.get.call_args_list[1].kwargs["params"]["cursor"], "cursor_page_2")
+        self.assertEqual(
+            session.get.call_args_list[0].kwargs["headers"],
+            {"Authorization": "Bearer test_x_api_key", "Accept": "application/json"},
+        )
+        self.assertEqual(session.get.call_args_list[0].kwargs["params"], {})
+        self.assertEqual(session.get.call_args_list[1].kwargs["params"], {"cursor": "cursor_page_2"})
 
         starter = load_starter_sources()
         x_md = render_x_roster_markdown(members, DEFAULT_X_LIST_ID)
@@ -795,7 +797,7 @@ class FeedClientAndRosterTests(unittest.TestCase):
             state_in_file.write_text(json.dumps(state_override), encoding="utf-8")
 
             daily_x_rows = [_make_x_row("new_1", "karpathy", created_dt=now - timedelta(hours=2), heat_score=750)]
-            daily_x_stats = {"backend": "twitterapi.io", "list_id": DEFAULT_X_LIST_ID, "window_hours": 24, "builders": 1}
+            daily_x_stats = {"backend": "socialdata", "list_id": DEFAULT_X_LIST_ID, "window_hours": 24, "builders": 1}
 
             def _fake_poll(channels, *, state=None, **kwargs):
                 videos = dict((state or {}).get("videos") or {})
@@ -1210,7 +1212,7 @@ class FeedClientAndRosterTests(unittest.TestCase):
                 stack.enter_context(
                     patch(
                         "builder_brief.feed_client.fetch_x_list",
-                        side_effect=RuntimeError(f"twitterapi.io HTTP 410: Gone {secret_x_key} (set SOCIALDATA_API_KEY or X_BEARER_TOKEN)"),
+                        side_effect=RuntimeError(f"socialdata HTTP 503: Unavailable {secret_x_key} (set SOCIALDATA_API_KEY or X_BEARER_TOKEN)"),
                     )
                 )
                 stack.enter_context(patch("builder_brief.podcast_funnel.resolve_channel_handle", return_value="UCresolved"))
@@ -1243,7 +1245,7 @@ class FeedClientAndRosterTests(unittest.TestCase):
             self.assertEqual(summary["x_status"], "error")
             self.assertEqual(summary["youtube_status"], "ok")
             self.assertNotIn(secret_x_key, summary["x_error"])
-            self.assertIn("410", summary["x_error"])
+            self.assertIn("503", summary["x_error"])
             self.assertEqual(summary["podcast_pool_count"], 1)
 
             saved_x = json.loads((out_dir / "feed-x.json").read_text(encoding="utf-8"))

@@ -17,6 +17,7 @@ from builder_brief.io_utils import (
     atomic_json_write,
     get_thread_session,
     prune_transcript_cache,
+    redact_secret_values,
     redact_secrets,
 )
 
@@ -604,16 +605,6 @@ def _fetch_from_paid_source(
         "Content-Type": "application/json",
         "User-Agent": DEFAULT_BROWSER_UA,
     }
-    def _clean_err(msg: str) -> str:
-        masked = str(msg or "")
-        if len(raw_key) >= 4:
-            masked = masked.replace(raw_key, "***")
-            if raw_key.lower().startswith(("basic ", "bearer ")):
-                bare = raw_key[6:].strip()
-                if len(bare) >= 4:
-                    masked = masked.replace(bare, "***")
-        return redact_secrets(masked)
-
     session = get_thread_session()
     try:
         resp = session.post(
@@ -623,17 +614,19 @@ def _fetch_from_paid_source(
             timeout=timeout,
         )
     except Exception as exc:
-        raise TranscriptError(f"paid source request failed: {_clean_err(str(exc))}") from exc
+        raise TranscriptError(f"paid source request failed: {redact_secret_values(exc, raw_key)}") from exc
 
     status = getattr(resp, "status_code", 0)
     if status != 200:
         raw_detail = str(getattr(resp, "text", "") or "")
-        raise TranscriptError(f"paid source HTTP {status}: {_clean_err(raw_detail[:4000])[:200]}")
+        raise TranscriptError(
+            f"paid source HTTP {status}: {redact_secret_values(raw_detail[:4000], raw_key)[:200]}"
+        )
 
     try:
         payload = resp.json()
     except Exception as exc:
-        raise TranscriptError(f"paid source returned invalid JSON: {_clean_err(str(exc))}") from exc
+        raise TranscriptError(f"paid source returned invalid JSON: {redact_secret_values(exc, raw_key)}") from exc
 
     item = _extract_paid_item(payload, video_id)
     if not item:

@@ -73,11 +73,15 @@ def _make_tweet(
 
 class XPipelineTests(unittest.TestCase):
     def test_discussion_heat_and_four_stage_funnel_diversity(self) -> None:
+        from builder_brief import x_fetcher, x_scoring
         from builder_brief.x_fetcher import (
             apply_quality_funnel,
             calc_discussion_heat,
             select_diverse_context_rows,
         )
+        self.assertIs(x_fetcher.calc_discussion_heat, x_scoring.calc_discussion_heat)
+        self.assertIs(x_fetcher.apply_quality_funnel, x_scoring.apply_quality_funnel)
+        self.assertIs(x_fetcher.select_diverse_context_rows, x_scoring.select_diverse_context_rows)
 
         # Exact HN-style formula: likes + replies*12 + retweets*3 + quotes*8 + 180*has_article
         base_row = {
@@ -275,24 +279,22 @@ class XPipelineTests(unittest.TestCase):
         self.assertEqual(len(body_35k), 35000)
 
         def _run_case(full_body: str, *, article_max_chars: int):
-            article_calls: list[dict] = []
+            article_calls: list[str] = []
 
             def _fake_get(url: str, *, params=None, headers=None, timeout=None, **_kwargs):
-                self.assertEqual((headers or {}).get("X-API-Key"), "test_api_key")
-                if url.endswith("/twitter/list/tweets"):
-                    return _make_response(200, {"tweets": [tweet], "has_next_page": False})
-                if url.endswith("/twitter/article"):
-                    article_calls.append(dict(params or {}))
+                self.assertEqual((headers or {}).get("Authorization"), "Bearer test_api_key")
+                if url.endswith("/twitter/list/2122626655709729074/tweets"):
+                    return _make_response(200, {"tweets": [tweet], "next_cursor": ""})
+                if url.endswith("/v2/twitter/article/1001"):
+                    article_calls.append(url)
                     return _make_response(
                         200,
                         {
-                            "article": {
-                                "title": "Deep Speculative Decoding Analysis",
-                                "contents": [{"text": full_body}],
-                            }
+                            "title": "Deep Speculative Decoding Analysis",
+                            "plain_text": full_body,
                         },
                     )
-                if url.endswith("/twitter/tweet/replies/v2"):
+                if url.endswith("/twitter/tweets/1001/comments"):
                     return _make_response(200, {"tweets": []})
                 raise AssertionError(f"Unexpected URL: {url}")
 
@@ -305,7 +307,7 @@ class XPipelineTests(unittest.TestCase):
                     article_max_chars=article_max_chars,
                     now=now_dt,
                 )
-            self.assertEqual(article_calls, [{"tweet_id": "1001"}])
+            self.assertEqual(len(article_calls), 1)
             self.assertEqual(len(rows), 1)
             return rows, stats
 
@@ -418,14 +420,14 @@ class XPipelineTests(unittest.TestCase):
         batch_calls: list[str] = []
 
         def _fake_get(url: str, *, params=None, headers=None, timeout=None, **_kwargs):
-            if url.endswith("/twitter/list/tweets"):
+            if url.endswith("/twitter/list/2122626655709729074/tweets"):
                 return _make_response(
                     200,
                     # Intentionally put part2 before root to verify order-independent chronological stitching
-                    {"tweets": [t_thread_part2, t_note, t_thread_root, t_bob_second], "has_next_page": False},
+                    {"tweets": [t_thread_part2, t_note, t_thread_root, t_bob_second], "next_cursor": ""},
                 )
-            if url.endswith("/twitter/tweets"):
-                batch_calls.append(str((params or {}).get("tweet_ids") or ""))
+            if url.endswith("/twitter/tweets/2001"):
+                batch_calls.append("2001")
                 hydrated_note = _make_tweet(
                     "2001",
                     "alice",
@@ -437,12 +439,10 @@ class XPipelineTests(unittest.TestCase):
                     note_tweet={"text": hydrated_body},
                     entities_urls=[{"url": "https://t.co/doc1", "expanded_url": "https://docs.example.org/spec"}],
                 )
-                return _make_response(200, {"tweets": [hydrated_note]})
-            if url.endswith("/twitter/tweet/thread_context"):
-                self.assertEqual((params or {}).get("tweetId"), "3001")
+                return _make_response(200, hydrated_note)
+            if url.endswith("/twitter/thread/3001"):
                 return _make_response(200, {"tweets": [t_thread_root, t_thread_part3, t_thread_part2]})
-            if url.endswith("/twitter/tweet/replies/v2"):
-                self.assertEqual((params or {}).get("tweetId"), "3001")
+            if url.endswith("/twitter/tweets/3001/comments"):
                 return _make_response(
                     200,
                     {
@@ -629,7 +629,7 @@ class XPipelineTests(unittest.TestCase):
 
         def _make_fake_get():
             def _fake_get(url: str, *, params=None, **_kwargs):
-                if url.endswith("/twitter/list/tweets"):
+                if url.endswith("/twitter/list/2122626655709729074/tweets"):
                     cursor = str((params or {}).get("cursor") or "0")
                     page = int(cursor)
                     chunk = all_tweets[page * 20 : (page + 1) * 20]
@@ -669,7 +669,11 @@ class XPipelineTests(unittest.TestCase):
         self.assertEqual(stats_168["scanned"], 1500)
 
     def test_record_x_digest_extracts_published_urls_and_headlines_only_post_draft(self) -> None:
+        from builder_brief import x_fetcher, x_state
         from builder_brief.x_fetcher import fetch_x_list, load_x_state, record_x_digest
+        self.assertIs(x_fetcher.format_x_context, x_state.format_x_context)
+        self.assertIs(x_fetcher.load_x_state, x_state.load_x_state)
+        self.assertIs(x_fetcher.record_x_digest, x_state.record_x_digest)
 
         now_dt = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
         today_str = "2026-12-16"
@@ -706,7 +710,7 @@ class XPipelineTests(unittest.TestCase):
             before_heads = recent_headlines_path.read_text(encoding="utf-8")
 
             # load_x_state returns pruned views in memory without mutating disk
-            with patch("builder_brief.x_fetcher.tz_now", return_value=now_dt):
+            with patch("builder_brief.x_state.tz_now", return_value=now_dt):
                 sent_set, recent_list = load_x_state(state_dir, tz_name="UTC")
             self.assertEqual(sent_set, {"https://x.com/recent/status/2"})
             self.assertEqual(recent_list, [{"date": "2026-12-14", "headlines": ["Recent Headline 2 Days Ago"]}])
@@ -769,7 +773,7 @@ Community benchmarks showed mixed gains at batch size 64.
 
 - [Alice Post](https://x.com/alice/status/5001)
 """
-            with patch("builder_brief.x_fetcher.tz_now", return_value=now_dt):
+            with patch("builder_brief.x_state.tz_now", return_value=now_dt):
                 rec = record_x_digest(draft_md, state_dir, tz_name="UTC", archive_dir=archive_dir)
 
             self.assertEqual(rec["date"], today_str)
@@ -1200,8 +1204,7 @@ Community benchmarks showed mixed gains at batch size 64.
         self.assertIn("X List / x_api_v2", ctx)
         self.assertIn("Inference Routing at Scale", ctx)
 
-    def test_resolve_x_credentials_priority_and_http_410_guidance(self) -> None:
-        from builder_brief.x_fetcher import fetch_x_list
+    def test_resolve_x_credentials_supports_socialdata_and_x_api_v2_only(self) -> None:
         from builder_brief.x_providers import resolve_x_credentials
 
         self.assertEqual(resolve_x_credentials({}), ("", ""))
@@ -1226,7 +1229,7 @@ Community benchmarks showed mixed gains at batch size 64.
         )
         self.assertEqual(
             resolve_x_credentials({"TWITTERAPI_IO_KEY": "tw_key"}),
-            ("twitterapi_io", "tw_key"),
+            ("", ""),
         )
         self.assertEqual(
             resolve_x_credentials(
@@ -1247,24 +1250,15 @@ Community benchmarks showed mixed gains at batch size 64.
             ),
             ("socialdata", "sd_key"),
         )
-        # Explicit api_key without provider stays backwards compatible on twitterapi_io
+        # Explicit api_key without provider defaults to socialdata
         self.assertEqual(
-            resolve_x_credentials({"SOCIALDATA_API_KEY": "sd_key"}, api_key="legacy_key"),
-            ("twitterapi_io", "legacy_key"),
+            resolve_x_credentials({"X_BEARER_TOKEN": "xb_tok"}, api_key="explicit_sd_key"),
+            ("socialdata", "explicit_sd_key"),
         )
-
-        gone_resp = MagicMock()
-        gone_resp.status_code = 410
-        gone_resp.text = "Gone: API endpoint retired"
-        sess = MagicMock()
-        sess.get.return_value = gone_resp
-        with patch("builder_brief.x_fetcher.get_thread_session", return_value=sess):
-            with self.assertRaises(RuntimeError) as ctx:
-                fetch_x_list("2122626655709729074", "legacy_key", enrich_details=False)
-        msg = str(ctx.exception)
-        self.assertIn("410", msg)
-        self.assertIn("SOCIALDATA_API_KEY", msg)
-        self.assertIn("X_BEARER_TOKEN", msg)
+        with self.assertRaises(ValueError):
+            resolve_x_credentials({}, provider="twitterapi_io")
+        with self.assertRaises(ValueError):
+            resolve_x_credentials({"X_API_PROVIDER": "twitterapi_io", "TWITTERAPI_IO_KEY": "tw_key"})
 
     def test_socialdata_reply_failures_never_starve_articles_or_threads(self) -> None:
         from builder_brief.x_fetcher import fetch_x_list

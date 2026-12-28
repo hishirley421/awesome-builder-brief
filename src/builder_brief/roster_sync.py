@@ -4,21 +4,14 @@ from __future__ import annotations
 
 import json
 import re
-import sys
-import time
 from pathlib import Path
 from typing import Any
 
-import requests
-
 from builder_brief.config import DEFAULT_X_LIST_ID, load_starter_sources
 from builder_brief.io_utils import atomic_json_write, atomic_write_text, get_thread_session
-from builder_brief.x_fetcher import TWITTERAPI_IO_BASE
 from builder_brief.x_providers import (
     fetch_socialdata_list_members,
     fetch_x_v2_list_members,
-    format_http_error,
-    redact_secret_values,
     resolve_x_credentials,
 )
 
@@ -30,7 +23,6 @@ BLOG_ROSTER_START = "<!-- ROSTER:BLOG:START -->"
 BLOG_ROSTER_END = "<!-- ROSTER:BLOG:END -->"
 
 _LIST_ID_RE = re.compile(r"/lists/(\d+)")
-_RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 
 
 def _parse_list_id(raw_list_id: str | int) -> str:
@@ -47,17 +39,6 @@ def _escape_md_label(text: str) -> str:
     return re.sub(r"\s+", " ", str(text or "")).strip().replace("[", "\\[").replace("]", "\\]").replace("|", "\\|")
 
 
-def _extract_member_items(payload: Any) -> list[dict[str, Any]]:
-    if isinstance(payload, list):
-        return [m for m in payload if isinstance(m, dict)]
-    if isinstance(payload, dict):
-        for key in ("members", "users", "data"):
-            val = payload.get(key)
-            if isinstance(val, list):
-                return [m for m in val if isinstance(m, dict)]
-    return []
-
-
 def fetch_x_list_members(
     list_id: str,
     api_key: str,
@@ -70,7 +51,7 @@ def fetch_x_list_members(
     if not clean_key:
         raise ValueError(
             "X API key is required to fetch X List members "
-            "(set SOCIALDATA_API_KEY, X_BEARER_TOKEN, or TWITTERAPI_IO_KEY)"
+            "(set SOCIALDATA_API_KEY or X_BEARER_TOKEN)"
         )
     parsed_list_id = _parse_list_id(list_id)
 
@@ -110,101 +91,7 @@ def fetch_x_list_members(
             for m in raw_v2
         ]
 
-    url = f"{TWITTERAPI_IO_BASE}/twitter/list/members"
-    headers = {"X-API-Key": clean_key}
-    members: list[dict[str, Any]] = []
-    seen_handles: set[str] = set()
-    seen_cursors: set[str] = set()
-    cursor = ""
-
-    for _ in range(max(1, int(max_pages))):
-        params: dict[str, str] = {"list_id": parsed_list_id}
-        if cursor:
-            params["cursor"] = cursor
-
-        resp = None
-        last_exc: Exception | None = None
-        for attempt in range(1, 5):
-            try:
-                resp = get_thread_session().get(url, params=params, headers=headers, timeout=25)
-                if resp.status_code in _RETRY_STATUSES and attempt < 4:
-                    delay = 2 * (2 ** (attempt - 1))
-                    print(
-                        f"[WARN] twitterapi.io list/members HTTP {resp.status_code} "
-                        f"(attempt {attempt}/4); retrying in {delay}s",
-                        file=sys.stderr,
-                    )
-                    time.sleep(delay)
-                    continue
-                break
-            except requests.RequestException as exc:
-                last_exc = exc
-                if attempt < 4:
-                    time.sleep(2 * (2 ** (attempt - 1)))
-                    continue
-                raise RuntimeError(
-                    f"twitterapi.io list/members network error: {redact_secret_values(str(exc), clean_key)}"
-                ) from exc
-        if resp is None:
-            if last_exc is not None:
-                raise RuntimeError(
-                    f"twitterapi.io list/members network error: {redact_secret_values(str(last_exc), clean_key)}"
-                ) from last_exc
-            raise RuntimeError("twitterapi.io list/members request failed")
-
-        if resp.status_code >= 400:
-            raise RuntimeError(format_http_error("twitterapi_io", resp.status_code, resp.text, clean_key))
-
-        try:
-            data = resp.json()
-        except ValueError as exc:
-            raise RuntimeError(
-                f"twitterapi.io list/members returned invalid JSON: {redact_secret_values(str(exc), clean_key)}"
-            ) from exc
-        if isinstance(data, dict) and str(data.get("status", "")).lower() == "error":
-            err_detail = data.get("msg") or data.get("message") or data
-            raise RuntimeError(f"twitterapi.io error: {redact_secret_values(str(err_detail), clean_key)}")
-
-        raw_members = _extract_member_items(data)
-        if not raw_members:
-            break
-
-        for item in raw_members:
-            handle = str(
-                item.get("userName")
-                or item.get("username")
-                or item.get("screen_name")
-                or item.get("handle")
-                or ""
-            ).lstrip("@").strip()
-            if not handle:
-                continue
-            h_low = handle.lower()
-            if h_low in seen_handles:
-                continue
-            seen_handles.add(h_low)
-
-            name = str(item.get("name") or item.get("display_name") or handle).strip() or handle
-            members.append(
-                {
-                    "id": str(item.get("id") or item.get("rest_id") or "").strip(),
-                    "handle": handle,
-                    "name": name,
-                    "description": str(item.get("description") or item.get("bio") or "").strip(),
-                    "followers": int(item.get("followers") or item.get("followersCount") or item.get("followers_count") or 0),
-                }
-            )
-
-        if not isinstance(data, dict):
-            break
-        next_cursor = str(data.get("next_cursor") or data.get("nextCursor") or "").strip()
-        has_next = bool(data.get("has_next_page", data.get("hasNextPage", bool(next_cursor))))
-        if not has_next or not next_cursor or next_cursor in seen_cursors:
-            break
-        seen_cursors.add(next_cursor)
-        cursor = next_cursor
-
-    return members
+    raise ValueError(f"Unsupported X provider: {eff_provider!r}")
 
 
 def save_x_starter_roster(repo_root: Path, members: list[dict[str, Any]], list_id: str) -> Path:
@@ -235,7 +122,7 @@ def render_x_roster_markdown(members: list[dict[str, Any]], list_id: str) -> str
     if not unique:
         return (
             f"Starter X List: [AI Builders Starter List ({clean_id})]({list_url}) "
-            f"— run `brief sync-roster` with `SOCIALDATA_API_KEY`, `X_BEARER_TOKEN`, or `TWITTERAPI_IO_KEY` to expand full member links."
+            f"— run `brief sync-roster` with `SOCIALDATA_API_KEY` or `X_BEARER_TOKEN` to expand full member links."
         )
 
     links = [f"[{_escape_md_label(m['name'])}](https://x.com/{m['handle']})" for m in unique]

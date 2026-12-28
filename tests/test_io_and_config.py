@@ -122,6 +122,41 @@ class IoAndConfigTests(unittest.TestCase):
         self.assertIn("?part=snippet&key=***&api_key=***&token=***", masked)
         self.assertEqual(redact_secrets(""), "")
 
+    def test_redact_secret_values_strips_bearer_basic_and_raw_tokens(self) -> None:
+        from builder_brief import io_utils
+
+        self.assertIn("morning", io_utils._MANAGED_DIGEST_SUBDIRS)
+
+        sk_tok = "sk-" + "unified_secret_1234567890"
+        bearer_bare = "sd_bare_token_987654"
+        basic_bare = "yt_basic_token_456789"
+        raw_secret = "custom_raw_secret_112233"
+        raw_text = (
+            f"raw={raw_secret} | "
+            f"auth1=Bearer {bearer_bare} bare1={bearer_bare} | "
+            f"auth2=Basic {basic_bare} bare2={basic_bare} | "
+            f"partial1=Bearerless_keep_suffix partial2=BasicAuth_keep_suffix | "
+            f"short=abc xyz | "
+            f"delegated={sk_tok}"
+        )
+        masked = io_utils.redact_secret_values(
+            raw_text,
+            raw_secret,
+            f"Bearer {bearer_bare}",
+            f"Basic {basic_bare}",
+            "Bearerless_tok_999",
+            "BasicAuth_tok_888",
+            "abc",
+            "Bearer xyz",
+        )
+        for leak in (raw_secret, bearer_bare, basic_bare, sk_tok):
+            self.assertNotIn(leak, masked)
+        self.assertIn("partial1=Bearerless_keep_suffix", masked)
+        self.assertIn("partial2=BasicAuth_keep_suffix", masked)
+        self.assertIn("short=abc xyz", masked)
+        self.assertEqual(io_utils.redact_secret_values("", raw_secret), "")
+        self.assertEqual(io_utils.redact_secret_values(None, raw_secret), "")
+
     def test_fetch_public_article_blocks_ssrf_redirect_to_private_and_metadata_ip(self) -> None:
         from builder_brief import io_utils
 
@@ -290,18 +325,18 @@ class IoAndConfigTests(unittest.TestCase):
             # .env loads missing vars cleanly and never clobbers explicit os.environ
             (user_dir / ".env").write_text(
                 "# comment\n"
-                "export TWITTERAPI_IO_KEY='from_dotenv'\n"
+                "export SOCIALDATA_API_KEY='from_dotenv'\n"
                 'YOUTUBE_DATA_API_KEY="yt_from_dotenv"\n'
                 "EMPTY_VAR=\n",
                 encoding="utf-8",
             )
             parsed = config.load_env_file(user_dir / ".env")
-            self.assertEqual(parsed["TWITTERAPI_IO_KEY"], "from_dotenv")
+            self.assertEqual(parsed["SOCIALDATA_API_KEY"], "from_dotenv")
             self.assertEqual(parsed["YOUTUBE_DATA_API_KEY"], "yt_from_dotenv")
 
-            with patch.dict(os.environ, {"TWITTERAPI_IO_KEY": "explicit_env_value"}, clear=True):
+            with patch.dict(os.environ, {"SOCIALDATA_API_KEY": "explicit_env_value"}, clear=True):
                 config.apply_user_env(user_dir)
-                self.assertEqual(os.environ["TWITTERAPI_IO_KEY"], "explicit_env_value")
+                self.assertEqual(os.environ["SOCIALDATA_API_KEY"], "explicit_env_value")
                 self.assertEqual(os.environ["YOUTUBE_DATA_API_KEY"], "yt_from_dotenv")
                 self.assertNotIn("EMPTY_VAR", os.environ)
 

@@ -39,7 +39,7 @@ from builder_brief.io_utils import (
     atomic_write_text,
     get_thread_session,
     prune_local_digests,
-    redact_secrets,
+    redact_secret_values,
     tz_now,
 )
 from builder_brief.verify_digest import verify_deep_nav_markdown
@@ -62,7 +62,6 @@ _DEFAULT_MODELS = {
 _SECRET_ENV_KEYS = (
     "SOCIALDATA_API_KEY",
     "X_BEARER_TOKEN",
-    "TWITTERAPI_IO_KEY",
     "YOUTUBE_DATA_API_KEY",
     "YOUTUBE_TRANSCRIPT_API_KEY",
     "LLM_API_KEY",
@@ -81,19 +80,7 @@ def _collect_env_secrets(env_map: Mapping[str, str] | None = None) -> list[str]:
     return secrets
 
 
-def redact_with_secrets(text: Any, *extra_secrets: str) -> str:
-    """Mask known token formats plus any explicit secret values in text."""
-    msg = str(text or "")
-    for secret in extra_secrets:
-        clean = (secret or "").strip()
-        if len(clean) >= 4:
-            msg = msg.replace(clean, "***")
-            lower = clean.lower()
-            if lower.startswith(("bearer ", "basic ")):
-                bare = clean[6:].strip()
-                if len(bare) >= 4:
-                    msg = msg.replace(bare, "***")
-    return redact_secrets(msg)
+redact_with_secrets = redact_secret_values
 
 
 def _split_command(raw_cmd: str, *, posix: bool | None = None) -> list[str]:

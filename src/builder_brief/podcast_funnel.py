@@ -24,6 +24,7 @@ from builder_brief.io_utils import (
     get_thread_session,
     parallel_map,
     prune_transcript_cache,
+    redact_secret_values,
     redact_secrets,
     tz_now,
 )
@@ -1657,20 +1658,6 @@ def _slice_transcript_to_budget(
     return joined
 
 
-def _clean_error(exc: Exception, *secrets: str) -> str:
-    msg = redact_secrets(str(exc))
-    for secret in secrets:
-        clean = (secret or "").strip()
-        if not clean:
-            continue
-        msg = msg.replace(clean, "***")
-        if clean.lower().startswith("basic "):
-            bare = clean[6:].strip()
-            if bare:
-                msg = msg.replace(bare, "***")
-    return msg
-
-
 def attach_step1_transcripts(
     survivors: list[dict[str, Any]],
     *,
@@ -1719,7 +1706,7 @@ def attach_step1_transcripts(
             out_ep["transcript_total_chars"] = 0
             out_ep["transcript_budgeted"] = False
             out_ep["transcript_unavailable"] = True
-            out_ep["transcript_error"] = _clean_error(exc, paid_api_key)
+            out_ep["transcript_error"] = redact_secret_values(exc, paid_api_key)
             return idx, out_ep, None
 
         full_text = str(res.get("transcript") or "")

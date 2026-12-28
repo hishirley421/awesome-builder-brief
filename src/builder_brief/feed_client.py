@@ -545,7 +545,7 @@ def build_central_feeds(
         resolved_x_provider, resolved_x_key = resolve_x_credentials(api_key=x_api_key, provider=x_provider)
         if allow_partial_x and not resolved_x_key:
             x_status = "skipped"
-            x_error = "No X API key configured (set SOCIALDATA_API_KEY, X_BEARER_TOKEN, or TWITTERAPI_IO_KEY)"
+            x_error = "No X API key configured (set SOCIALDATA_API_KEY or X_BEARER_TOKEN)"
             print(f"[WARN] Skipping X feed build: {x_error}", file=sys.stderr)
             prev_x = _load_previous_feed_json(
                 "feed-x.json",
@@ -989,7 +989,7 @@ def prepare_x_payload(
         if not resolved_key:
             raise ValueError(
                 "X API key is required when X mode is 'byok' or --live is enabled "
-                "(set SOCIALDATA_API_KEY, X_BEARER_TOKEN, or TWITTERAPI_IO_KEY)"
+                "(set SOCIALDATA_API_KEY or X_BEARER_TOKEN)"
             )
         fetch_kwargs: dict[str, Any] = {
             "provider": resolved_provider,
