@@ -298,9 +298,10 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             "Codex",
             "Cursor",
             "Antigravity",
-            "OpenClaw",
             "DeepSeek",
             "Kimi",
+            "OpenClaw",
+            "Hermes%20Agent",
         )
         assets_v1_base = "https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1"
         blob_assets_base = "https://github.com/hishirley421/awesome-builder-brief/blob/assets"
@@ -391,8 +392,11 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             self.assertIn("<picture>", text, fname)
             self.assertIn("prefers-color-scheme: dark", text, fname)
             self.assertIn("prefers-color-scheme: light", text, fname)
-            self.assertIn("docs/assets/hero-banner-light.svg", text, fname)
-            self.assertIn("docs/assets/hero-banner-dark.svg", text, fname)
+            self.assertIn("docs/assets/hero-mark.svg", text, fname)
+            self.assertIn("<h1>Awesome Builder Brief</h1>", text, fname)
+            self.assertIn("Only for REAL builders.", text, fname)
+            self.assertNotIn("hero-banner-light.svg", text, fname)
+            self.assertNotIn("hero-banner-dark.svg", text, fname)
 
             # Hero badges & 5-language switcher
             self.assertIn("img.shields.io/github/v/release/hishirley421/awesome-builder-brief", text, fname)
@@ -403,6 +407,9 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             self.assertIn("Python-3.9", text, fname)
             for badge_tok in ecosystem_badges:
                 self.assertIn(badge_tok, text, f"{fname} missing ecosystem badge {badge_tok}")
+            # Verify exact requested ecosystem badge ordering (OpenClaw after Kimi, followed by Hermes Agent)
+            badge_positions = [text.index(tok) for tok in ecosystem_badges]
+            self.assertEqual(badge_positions, sorted(badge_positions), f"{fname} ecosystem badge order mismatch")
             for other_readme in readme_files:
                 if other_readme != fname:
                     self.assertIn(f"./{other_readme}", text, f"{fname} missing switcher link to {other_readme}")
@@ -501,7 +508,7 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
                 self.assertIn(sample_name, text, f"{fname} missing {sample_name}")
                 self.assertTrue((REPO_ROOT / sample_name).is_file(), f"Missing sample file {sample_name}")
 
-        # Ensure docs/assets/ contains ONLY the 12 valid XML SVGs (< 260 KB total) and zero .webp/.png files
+        # Ensure docs/assets/ contains ONLY the 11 valid XML SVGs (< 260 KB total) and zero .webp/.png files
         assets_dir = REPO_ROOT / "docs" / "assets"
         asset_files = sorted(p.name for p in assets_dir.iterdir() if p.is_file())
         self.assertEqual(
@@ -517,8 +524,7 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
                 "architecture-zh-light.svg",
                 "architecture-zh-tw-dark.svg",
                 "architecture-zh-tw-light.svg",
-                "hero-banner-dark.svg",
-                "hero-banner-light.svg",
+                "hero-mark.svg",
             ],
         )
         for svg_file in assets_dir.glob("*.svg"):
