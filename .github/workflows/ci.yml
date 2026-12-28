@@ -48,7 +48,7 @@ jobs:
         run: pip install --no-deps -e .
 
       - name: Verify Python 3.9+ bytecode compilation
-        run: python -m compileall -q src scripts tests
+        run: python -m compileall -q src scripts tests examples
 
       - name: Run Ruff lint checks
         run: ruff check .
@@ -59,23 +59,32 @@ jobs:
       - name: Run offline unit test suite
         run: python -m unittest discover -s tests -v
 
-      - name: Offline CLI smoke check (demo x)
-        run: brief demo x
+      - name: Offline CLI smoke check (landing screen)
+        run: brief
 
-      - name: Offline CLI smoke check (demo podcast-week)
-        run: brief demo podcast-week
+      - name: Offline CLI smoke check (morning --demo)
+        run: brief morning --demo
 
-      - name: Offline CLI smoke check (demo yt)
-        run: brief demo yt
+      - name: Offline CLI smoke check (morning x --demo)
+        run: brief morning x --demo
 
-      - name: Offline CLI smoke check (demo blog)
-        run: brief demo blog
+      - name: Offline CLI smoke check (morning blog --demo)
+        run: brief morning blog --demo
 
-      - name: Offline CLI smoke check (demo blog-deep)
-        run: brief demo blog-deep
+      - name: Offline CLI smoke check (morning gh-hn --demo)
+        run: brief morning gh-hn --demo
 
-      - name: Offline CLI smoke check (demo gh-hn)
-        run: brief demo gh-hn
+      - name: Offline CLI smoke check (morning podcast --demo)
+        run: brief morning podcast --demo
+
+      - name: Offline CLI smoke check (deep --demo)
+        run: brief deep --demo
+
+      - name: Offline CLI smoke check (deep --demo yt)
+        run: brief deep --demo yt
+
+      - name: Offline CLI smoke check (deep --demo blog)
+        run: brief deep --demo blog
 
       - name: Offline CLI smoke check (doctor)
         run: brief doctor

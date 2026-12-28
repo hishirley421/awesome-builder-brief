@@ -2,13 +2,13 @@
 
 > [← Back to README](../README.md) · [简体中文主页](../README.zh-CN.md)
 
-This reference documents the full `brief` CLI surface, signal-scoring and coverage limits, 3-layer podcast verification gates, BYOK backends, and headless cron automation.
+This reference documents the 5-command `brief` CLI, `builder_brief.maintainer` tooling, signal-scoring and coverage limits, 3-layer verification gates, Terminal UI, SSRF/locking invariants, BYOK backends, and headless automation.
 
 ---
 
 ## 1. X Signal Funnel & Coverage Limits
 
-`brief prepare-x` (and maintainer `brief feed-build`) runs a 4-stage HN-style discussion funnel before drafting:
+`brief morning x --prepare` (and maintainer `python -m builder_brief.maintainer feed-build`) runs a 4-stage HN-style discussion funnel before drafting:
 
 - **Heat Formula**: `likes + 12*replies + 3*retweets + 8*quotes + 180*has_article` (`0.25x` penalty on `ICYMI` / repeat external URLs).
 - **Anti-Noise & Diversity**: drops short cheerleading/reaction quote-tweets, collapses duplicate self-quotes, caps cross-author quotes of the same URL at `2`, caps per-builder slots at `2`, and selects breadth-first (`<= 40` context candidates) so every active builder gets a first slot before anyone takes a second.
@@ -26,108 +26,122 @@ This reference documents the full `brief` CLI surface, signal-scoring and covera
 
 ---
 
-## 2. Two-Step Podcast Workflow & 3-Layer Verification
+## 2. Unified Morning Brief (`brief morning`) & Morning Radar
 
-### Step 1 — Weekly Curated Shortlist (`brief prepare-podcast-week`)
+`brief morning` unifies daily and weekly intelligence into one coherent digest ([`prompts/morning-brief.md`](../prompts/morning-brief.md)):
 
-1. **Silent RSS Polling (`brief poll-podcasts`)**: zero-key daily RSS sampling into local SQLite (`podcast_radar.db`) or maintainer cloud pool (`feed-podcasts-pool.json`).
-2. **Pre-Transcript 3-Stage Funnel**:
-   - Duration floors (`>= 15 min` for podcasts; `>= 3 min` Shorts floor for talk channels like `AI Engineer`, `Welch Labs`, `Andrej Karpathy`).
-   - Topic / vendor gates for `mixed` and `vendor_filtered` channels.
-   - Multi-factor scoring (relative channel breakout + engagement density + `guest_watchlist` boost) with `PODCAST_PER_CHANNEL_CAP = 5` and **no global episode cap**.
-3. **Clean Reader Output**: fetches free transcripts locally only for Stage-2 survivors and strips every creator-analytics metric (`views`, `likes`, `comments`, `score`, `channel_baseline`, `true_velocity`) before drafting (`<= 5` grounded summary sentences; `3–5` bullets for `< 60 min`, `6–8+` bullets for `>= 60 min`).
-
-### Step 2 — On-Demand Verified Deep-Nav (`brief fetch-yt` + `brief verify-yt`)
-
-Pick any numbered episode from Step 1 (reusing the local transcript cache with zero extra network call) or paste **any** YouTube URL. Output (**Direct Linked Title → Guest & Context → Core Takeaways → Chapter-by-Chapter `[MM:SS](https://youtu.be/<VID>?t=<S>)` Breakdown**) is protected by three verification gates:
-
-- **Layer 1 (Deterministic Input Integrity)**: `>= 90%` transcript duration coverage and `>= 60%` Latin-character ratio check for English tracks (`youtube-transcript-api` first, optional paid `youtube-transcript.io` fallback).
-- **Layer 2 (Editorial Self-Audit)**: strict transcript grounding, ASR proper-noun check against title/description, host-vs-guest attribution, and AI-cliché blacklist in [`prompts/podcast-deep-nav.md`](../prompts/podcast-deep-nav.md).
-- **Layer 3 (`brief verify-yt`)**: zero-token Python validator verifying exact `video_id`, exact `[MM:SS]` ↔ `?t=<S>` match, `0 <= S < duration_seconds`, strictly monotonic chapter timestamps, `>= 3` valid jump links, and zero placeholder URLs.
+- **Weekday Mode (`included_weekly=false`, Mon–Fri)**: combines daily **X Deep Debates** + **GitHub Trending & Hacker News** with zero invented podcast/blog sections.
+- **Weekend / Weekly Mode (`included_weekly=true`, Sat–Sun or `--include-weekly`)**: appends a unified **`#1–#N` Weekly Radar** overview table across surviving Podcasts and Engineering Blogs, followed by metadata-only **Weekly Podcast Highlights** and **Weekly Engineering Blogs** sharing the same `#1–#N` deep-dive index.
+- **Partial Source Degradation**: if one upstream source fails during `prepare_morning_payload`, `morning-brief.md` discloses the unavailable source transparently instead of fabricating items, and ISO-week weekly tracking only marks the week complete when weekly data was actually included.
 
 ---
 
-## 3. Two-Step Builder Blog RSS & Paywall Honesty (`blog_fetcher.py`)
+## 3. Two-Step Podcast Workflow & 3-Layer Verification
 
-### Step 1 — Weekly / Custom-Window Shortlist (`brief prepare-blogs` + `brief record-blogs`)
+### Step 1 — Weekly Curated Shortlist (`brief morning podcast --prepare`)
 
-1. **Zero-Key Dual-Track Collection**: Daily GitHub Actions (`generate-feeds.yml`) polls the 14 curated starter blogs (`config/starter-sources.json`) using Python stdlib `xml.etree.ElementTree`, pre-enriches short RSS/Atom summaries via SSRF-safe HTML extraction into `feed-blogs.json`, and carries forward fresh (`<= 14d`) items for any transiently failing blog (`blogs_status = "partial"`). Users can also run `--live` or add custom RSS/Atom feeds via `brief add-blog` with zero API keys.
+1. **Silent RSS Polling (`brief source poll`)**: zero-key daily RSS sampling into local SQLite (`podcast_radar.db`) or maintainer cloud pool (`feed-podcasts-pool.json`).
+2. **Pre-Transcript 3-Stage Funnel**:
+   - Duration floors (`>= 15 min` for podcasts; `>= 3 min` Shorts floor for talk channels like `AI Engineer`, `Welch Labs`, `Andrej Karpathy`).
+   - Topic / vendor gates for `mixed` and `vendor_filtered` channels (including `@syntaxfm` among the 17 curated starter channels).
+   - Multi-factor scoring (relative channel breakout + engagement density + `guest_watchlist` boost) with `PODCAST_PER_CHANNEL_CAP = 5` and **no global episode cap**.
+3. **Clean Reader Output**: fetches free transcripts locally only for Stage-2 survivors and strips every creator-analytics metric (`views`, `likes`, `comments`, `score`, `channel_baseline`, `true_velocity`) before drafting (`<= 5` grounded summary sentences; `3–5` bullets for `< 60 min`, `6–8+` bullets for `>= 60 min`).
+
+### Step 2 — On-Demand Verified Deep-Nav (`brief deep <youtube_url> --prepare` + `brief deep --verify`)
+
+Pick any numbered episode from Step 1 / Morning Radar (reusing the local transcript cache with zero extra network call) or paste **any** YouTube URL or 11-character video ID. Output (**Direct Linked Title → Guest & Context → Core Takeaways → Chapter-by-Chapter `[MM:SS](https://youtu.be/<VID>?t=<S>)` Breakdown**) is protected by three verification gates:
+
+- **Layer 1 (Deterministic Input Integrity)**: `>= 90%` transcript duration coverage and `>= 60%` Latin-character ratio check for English tracks (`youtube-transcript-api` first, optional paid `youtube-transcript.io` fallback).
+- **Layer 2 (Editorial Self-Audit)**: strict transcript grounding, ASR proper-noun check against title/description, host-vs-guest attribution, and AI-cliché blacklist in [`prompts/podcast-deep-nav.md`](../prompts/podcast-deep-nav.md).
+- **Layer 3 (`brief deep --verify` / `verify_digest.py`)**: zero-token Python validator verifying exact `video_id`, exact `[MM:SS]` ↔ `?t=<S>` match, `0 <= S < duration_seconds`, strictly monotonic chapter timestamps, `>= 3` valid jump links, and zero placeholder URLs. Across all digest modes, `verify_digest_markdown` also blocks raw HTML tags/entities, HN points/comment count leaks, creator vanity metric leaks, AI-cliché phrases, embedded chat CTAs, standalone metadata lines below `###` headings, and unverified URLs absent from the prepared payload. `sanitize_draft_markdown` strips outer code fences/preambles and normalizes non-breaking spaces (`U+00A0`) and hyphens (`U+2011`) inside overview tables.
+
+---
+
+## 4. Two-Step Builder Blog RSS & Paywall Honesty (`blog_fetcher.py`)
+
+### Step 1 — Weekly / Custom-Window Shortlist (`brief morning blog --prepare` + `--record`)
+
+1. **Zero-Key Dual-Track Collection**: Daily GitHub Actions (`generate-feeds.yml`) polls the 14 curated starter blogs (`config/starter-sources.json`) using Python stdlib `xml.etree.ElementTree`, pre-enriches short RSS/Atom summaries via SSRF-safe HTML extraction into `feed-blogs.json`, and carries forward fresh (`<= 14d`) items for any transiently failing blog (`blogs_status = "partial"`). Users can also run `--live` or add custom RSS/Atom feeds via `brief source add` with zero API keys.
 2. **Deterministic Feed Hygiene**:
    - **CMS Migration Burst Guard**: drops bulk backfill bursts (`>= 5` posts sharing the exact same UTC second within one feed) when genuine newer posts exist, and derives clean titles from URL slugs when `<title>` is blank.
    - **Substack Same-Title Dedup**: deduplicates by `(blog_id, normalized_title)` and `url_key(url)`, retaining the longest body text.
    - **Per-Blog Cap & Official-Path Priority**: caps at `per_blog_cap = 3` (configurable); on multi-org hubs (`prefer_official_path: true`, e.g., Hugging Face Blog), ranks official `/blog/<slug>` research posts ahead of `/blog/<org>/<slug>` partner posts, and orders independent builders ahead of labs.
    - **Paywall / Excerpt-Only Honesty Gate**: flags any article with `< 1,200` chars or subscriber paywall markers as `[Paywalled / Excerpt Only: ...]`, instructing the drafter to inform readers honestly and never fabricate paywalled arguments.
-3. **Read-Only Prepare & Post-Delivery Commit**: `brief prepare-blogs` reads `blog_sent_urls.json` (30d) and `blog_recent_headlines.json` (14d) strictly read-only; run `brief record-blogs <draft.md>` only after delivery succeeds. Step 1 keeps 1-to-1 coverage on independent `builder` posts while applying dual-layer PR/product-update filtering on official `lab` feeds (`blog_fetcher.py` Layer-1 deterministic rules + `blog-weekly.md` Layer-2 editorial gate), outputting `Weekly Overview` + `Article Briefs` (`<= 3` summary sentences + `3–5` takeaways; generous soft ceiling ~2,500 EN words / ~3,500 ZH chars, zero forced truncation).
+3. **Read-Only Prepare & Post-Delivery Commit**: `brief morning blog --prepare` reads `blog_sent_urls.json` (30d) and `blog_recent_headlines.json` (14d) strictly read-only; run `brief morning blog --record --input <draft.md>` only after delivery succeeds. Step 1 keeps 1-to-1 coverage on independent `builder` posts while applying dual-layer PR/product-update filtering on official `lab` feeds (`blog_fetcher.py` Layer-1 deterministic rules + `blog-weekly.md` Layer-2 editorial gate).
 
-### Step 2 — On-Demand Technical Deep-Dive (`brief fetch-blog`) + Optional `/socratic-tutor`
+### Step 2 — On-Demand Technical Deep-Dive (`brief deep <blog_url> --prepare`) + Optional `/socratic-tutor`
 
-Reply `#N` from Step 1 or paste **any** engineering blog URL to run `brief fetch-blog <url>`. Resolution checks the local 7-day cache (`cache/blogs/*.json`), then live SSRF-validated HTML fetch (`<= 24,000` chars), with automatic fallback to pre-enriched central `feed-blogs.json` text (useful behind local TUN fake-IP proxies). Output follows [`prompts/blog-deep-dive.md`](../prompts/blog-deep-dive.md) and pairs optionally with Jane Street's open-source [`socratic-tutor`](https://github.com/janestreet/agent_skills/tree/main/socratic-tutor) skill for diagnostic placement, level 0–5 skill maps, and interactive Socratic mastery.
+Reply `#N` from Step 1 / Morning Radar or paste **any** engineering blog URL to run `brief deep <url> --prepare`. Resolution checks the local 7-day cache (`cache/blogs/*.json`), then live SSRF-validated HTML fetch (`<= 24,000` chars), with automatic fallback to pre-enriched central `feed-blogs.json` text (useful behind local TUN fake-IP proxies). Output follows [`prompts/blog-deep-dive.md`](../prompts/blog-deep-dive.md) and pairs optionally with Jane Street's open-source [`socratic-tutor`](https://github.com/janestreet/agent_skills/tree/main/socratic-tutor) skill for diagnostic placement, level 0–5 skill maps, and interactive Socratic mastery.
 
 ---
 
-## 4. Mode 4 — GitHub Trending & Hacker News (`gh_hn_fetcher.py`)
+## 5. Mode 4 — GitHub Trending & Hacker News (`gh_hn_fetcher.py`)
 
-`brief prepare-gh-hn` (and maintainer `brief feed-build` → `feed-gh-hn.json`) collects GitHub Trending (`daily` Mon–Sat / `weekly` Sunday under `since=auto`) and Hacker News Top 8 stories with zero API keys (`$0`):
+`brief morning gh-hn --prepare` (and maintainer `python -m builder_brief.maintainer feed-build` → `feed-gh-hn.json`) collects GitHub Trending (`daily` Mon–Sat / `weekly` Sunday under `since=auto`) and Hacker News Top 8 stories with zero API keys (`$0`):
 
 - **GitHub Trending Newcomer Split & README Enrichment**: parses GitHub Trending HTML via stdlib regex/unescape, cross-checks against the user's local 30-day `gh_hn_seen_history.json` (`apply_seen_history_to_snapshot` in `central_feed` mode or inline in `--live`), promotes unseen repos (`fresh_repos`, backfilling from Python and TypeScript trending sub-pages if needed) while compacting `recurring_repos` into `Still Trending`, and fetches cleaned raw README excerpts concurrently.
 - **Hacker News Best+Top Heat & Commenter Grounding**: queries Algolia HN search across a 36-hour window, ranks by `points + int(num_comments * 1.2)` plus Top/Best list bonuses, fetches top comment trees via Firebase HN API + SSRF-safe article excerpts via `fetch_public_article_text`, and isolates GitHub vs. HN failures so one outage never blocks the other.
-- **Read-Only Prepare & Post-Delivery Commit**: `brief prepare-gh-hn` never mutates `gh_hn_seen_history.json`; commit published URLs via `brief record-gh-hn <draft.md>` only after delivery succeeds.
+- **Read-Only Prepare & Post-Delivery Commit**: `brief morning gh-hn --prepare` never mutates `gh_hn_seen_history.json`; commit published URLs via `brief morning gh-hn --record --input <draft.md>` only after delivery succeeds.
 
 ---
 
-## 5. Zero-Key vs. BYOK & Headless Cron
+## 6. Architecture, Security & Terminal UI (`terminal_ui.py` & `io_utils.py`)
+
+- **Wall Breaker Terminal UI (`terminal_ui.py`)**: running bare `brief` prints a TrueColor/256-color gradient `BRIEF` wordmark alongside the **Wall Breaker (破墙者)** pixel mascot and 5-command menu (`NO_COLOR` / `TERM=dumb` / ASCII fallbacks included). `brief config show` and `brief doctor` render structured boxed panels (or `--json`), and headless `brief morning` / `brief deep` animate `WallBreakerProgress` strictly on `stderr` so piped `stdout` remains pure Markdown/JSON without ANSI leaks.
+- **SSRF-Safe External Fetching (`io_utils.py`)**: `fetch_public_article_text` and `fetch_public_xml` validate both initial hosts and every HTTP redirect hop against loopback, private, link-local, multicast, and reserved IP ranges with bounded response sizes (`<= 4 MB` XML) and `DOCTYPE`/`ENTITY` rejection.
+- **Atomic Locked State Writes (`io_utils.py`)**: all shared JSON state mutations use `atomic_json_write` / `atomic_json_update` (`fcntl.flock` on POSIX / `msvcrt.locking` on Windows + `os.replace`).
+- **Single-Commit Orphan `feeds` Branch (`generate-feeds.yml`)**: daily GitHub Actions builds rolling central snapshots (`feed-x.json`, `feed-x-weekly.json`, `feed-podcast-state.json`, `feed-podcasts-pool.json`, `feed-blogs.json`, `feed-gh-hn.json`) onto an orphan `feeds` branch (`git init -b feeds` + force-push), keeping `main` clean of daily feed commits while isolating X failures via `--allow-partial-x`.
+- **Zero LLM SDK Lock-In & Secret Redaction**: `scripts/check_repo_hygiene.py` enforces an AST guard barring `openai`, `anthropic`, `google.genai`, `google.generativeai`, and `litellm` across `src/`, `scripts/`, and `examples/`. All error paths scrub keys (`SOCIALDATA_API_KEY`, `X_BEARER_TOKEN`, `YOUTUBE_DATA_API_KEY`, `YOUTUBE_TRANSCRIPT_API_KEY`, `LLM_API_KEY`) via `redact_secret_values`.
+
+---
+
+## 7. Zero-Key vs. BYOK & Headless Automation
 
 | Mode | Required Keys | Data Source | Best For |
 | :--- | :--- | :--- | :--- |
-| **Zero-Key Day-1 (`central_feed`)** | None (`$0`) | Maintainer-hosted rolling orphan `feeds` branch (`feed-x.json`, `feed-x-weekly.json`, `feed-podcasts-pool.json`, `feed-blogs.json`, `feed-gh-hn.json`) + local free YouTube transcripts | Instant onboarding across all 4 modes: starter X List, 16 YouTube channels, 14 curated blogs, and GitHub & HN |
-| **Private BYOK (`byok` / `--live`)** | `SOCIALDATA_API_KEY` (~`$3–4/mo`) or `X_BEARER_TOKEN` (Official X API v2) for custom X List / live X (optional `X_API_PROVIDER`; legacy `TWITTERAPI_IO_KEY` discontinued Dec 2026, kept only for custom compatible mirrors); **zero keys** for custom Blog RSS feeds and live GitHub & HN; optional `YOUTUBE_DATA_API_KEY` (1-unit batch metadata; falls back to polite watch HTML); optional `YOUTUBE_TRANSCRIPT_API_KEY` | Direct SocialData / Official X API v2, local YouTube RSS + SQLite (`podcast_radar.db`), direct local RSS/Atom blog polling, direct GitHub Trending + HN APIs | Custom X Lists, custom YouTube channels, custom RSS/Atom blogs, live GitHub & HN, full private control |
+| **Zero-Key Day-1 (`central_feed`)** | None (`$0`) | Maintainer-hosted rolling orphan `feeds` branch (`feed-x.json`, `feed-x-weekly.json`, `feed-podcasts-pool.json`, `feed-blogs.json`, `feed-gh-hn.json`) + local free YouTube transcripts | Instant onboarding across all 4 modes: starter X List, 17 YouTube channels, 14 curated blogs, and GitHub & HN |
+| **Private BYOK (`byok` / `--live`)** | `SOCIALDATA_API_KEY` (~`$3–4/mo`) or `X_BEARER_TOKEN` (Official X API v2) for custom X List / live X (optional `X_API_PROVIDER`); **zero keys** for custom Blog RSS feeds and live GitHub & HN; optional `YOUTUBE_DATA_API_KEY` (1-unit batch metadata; falls back to polite watch HTML); optional `YOUTUBE_TRANSCRIPT_API_KEY` | Direct SocialData / Official X API v2, local YouTube RSS + SQLite (`podcast_radar.db`), direct local RSS/Atom blog polling, direct GitHub Trending + HN APIs | Custom X Lists, custom YouTube channels, custom RSS/Atom blogs, live GitHub & HN, full private control |
 
-### Headless Automation (`brief draft` & `brief auto`)
+### Headless Automation (`brief morning` / `brief deep` / `--input`)
 
-When running on `crontab`, `launchd`, or CI without an interactive agent session, `brief auto` drafts pure standard Markdown with zero LLM SDK imports (`subprocess` or pure `requests` only):
+When running on `crontab`, `launchd`, or CI without an interactive agent session, `brief morning` and `brief deep` draft pure standard Markdown with zero LLM SDK imports (`subprocess` or pure `requests` only):
 
 - **Backend A (`AGENT_CMD`)**: pipe the prompt to any local CLI agent (e.g. `AGENT_CMD="claude -p"` or `AGENT_CMD="my-agent --prompt {prompt}"`).
 - **Backend B (Pure-`requests` REST)**: set `LLM_API_KEY` plus optional `LLM_PROVIDER` (`openai` | `gemini` | `anthropic`), `LLM_BASE_URL`, and `LLM_MODEL` (Anthropic REST defaults `LLM_MAX_TOKENS` to `8192`).
-- **Delivery Hook (`delivery.command`) & Retention (`delivery.retention_days`)**: in `~/.awesome-builder-brief/config.json`, set `delivery.mode = "local_file"` and/or `delivery.command` (receives drafted Markdown on `stdin`, plus `BRIEF_KIND`, `BRIEF_TARGET_ID`, and optional `BRIEF_FILE`). Managed local digest archives (`x/`, `podcast-weekly/`, `podcast-deep-nav/`, `blog-weekly/`, `blog-deep-dive/`, `gh-hn/`) and cached copies (`cache/transcripts/*.json`, `cache/blogs/*.json`) older than `delivery.retention_days` (default `7`; set `0` to disable) are automatically pruned on every run without touching unrelated files. For `x`, `blog`, and `gh-hn`, `brief auto` commits deduplication state (`record-x` / `record-blogs` / `record-gh-hn`) only after the delivery hook succeeds.
+- **Delivery Hooks (`delivery.command`) & Retention (`delivery.retention_days`)**: attach any external hook from [`examples/hooks/`](../examples/hooks/send_telegram.py) (see [`docs/DELIVERY_RECIPES.md`](./DELIVERY_RECIPES.md)) and/or `delivery.local_dir`. Managed archives (`morning/`, `x/`, `podcast-weekly/`, `podcast-deep-nav/`, `blog-weekly/`, `blog-deep-dive/`, `gh-hn/`) and caches (`cache/transcripts/*.json`, `cache/blogs/*.json`) older than `delivery.retention_days` (default `7`; `0` disables) are auto-pruned. Dedup state commits only after verification and `delivery.command` succeed (`exit 0`).
 
 ---
 
-## 6. Complete `brief` CLI Reference (23 Subcommands)
+## 8. Complete CLI Reference (5 User Commands + Maintainer CLI)
+
+### User CLI (`brief` / `python -m builder_brief`)
+
+| Command | Purpose | Key Flags |
+| :--- | :--- | :--- |
+| `brief` | Render Wall Breaker landing screen and 5-command menu (`exit 0`) | — |
+| `brief morning [x\|gh-hn\|blog\|podcast]` | Run end-to-end headless Morning Brief (or single scope), prepare read-only JSON, draft from `--input`, record state, or preview demo | `--include-weekly`, `--live`, `--window daily\|weekly`, `--days 1\|3\|7\|14`, `--since auto\|daily\|weekly`, `--demo`, `--prepare`, `--record`, `--archive`, `--input FILE`, `--out FILE`, `--user-dir DIR`, `--repo-root DIR` |
+| `brief deep [<url_or_id>]` | Auto-detect YouTube vs. engineering blog URL for end-to-end deep-dive, `--prepare` JSON, draft from `--input`, `--demo`, or deterministic `--verify` | `--prefer-free`, `--prefer-paid`, `--demo`, `--prepare`, `--verify`, `--meta FILE`, `--input FILE`, `--out FILE`, `--user-dir DIR`, `--repo-root DIR` |
+| `brief source <add\|mute\|resolve\|poll>` | Manage custom YouTube channels & RSS/Atom blogs (auto-detects YouTube vs. Blog), resolve `@handle` → `UC...`, or poll YouTube Atom RSS into `podcast_radar.db` | `add`: `--type yt\|blog`, `--name`, `--category`, `--weight`, `--light-ai-filter`, `--channel-id`, `--site-url`, `--id`, `--prefer-official-path`, `--probe`; `mute`: `--type yt\|blog`, `--unmute` |
+| `brief config <show\|set KEY VALUE>` | Print boxed configuration panel (or `--json`) or atomically update a schema-validated dot-path key | `show`: `--json`, `--user-dir`; `set`: `--user-dir` |
+| `brief doctor` | Inspect Python version, config validity, timezone, optional keys, retention window, and `--online` feed/YouTube caption diagnostics | `--online`, `--json`, `--user-dir` |
+
+### Maintainer CLI (`python -m builder_brief.maintainer`)
 
 | Command | Purpose |
 | :--- | :--- |
-| `brief prepare-x [--live] [--window daily\|weekly] [--out FILE]` | Fetch X context (central feed or BYOK, strictly read-only on sent state) + resolve prompts |
-| `brief record-x <draft.md> [--archive]` | Post-draft commit: record published X URLs (7d) & topic headings (5d), optionally archive Markdown |
-| `brief poll-podcasts` | Lightweight local RSS sampler (`0` API key, `0` LLM tokens) updating `podcast_radar.db` |
-| `brief prepare-podcast-week [--live] [--days 7\|14] [--out FILE]` | Score Stage-2 candidates, cache Stage-3 transcripts, strip creator analytics, and emit JSON payload |
-| `brief fetch-yt <youtube_url> [--prefer-free\|--prefer-paid] [--out FILE]` | Fetch verified single-video transcript, official chapters, and timestamped buckets |
-| `brief verify-yt <draft.md> --meta <fetch.json>` | Deterministic Layer-3 validator for Deep-Nav jump links, bounds, and monotonic order |
-| `brief prepare-blogs [--live] [--days 1\|3\|7\|14] [--out FILE]` | Fetch Blog RSS shortlist payload (central `feed-blogs.json` or live RSS, strictly read-only on sent state) |
-| `brief record-blogs <draft.md> [--archive]` | Post-draft commit: record published blog URLs (30d) & headlines (14d), optionally archive Markdown |
-| `brief fetch-blog <url> [--out FILE]` | Fetch single blog article full text (cache → live SSRF HTML → central feed fallback) for Step-2 Deep-Dive |
-| `brief add-blog <feed_url> [--name ...] [--site-url ...] [--category ...] [--id ...] [--probe]` | Add a custom RSS/Atom blog feed to `config.json` (offline-first; `--probe` fetches feed title/site) |
-| `brief mute-blog <blog_id> [--unmute]` | Mute or unmute a blog ID cleanly in `~/.awesome-builder-brief/config.json` |
-| `brief prepare-gh-hn [--live] [--since auto\|daily\|weekly] [--out FILE]` | Fetch GitHub Trending & Hacker News payload (central `feed-gh-hn.json` or zero-key live, strictly read-only on seen history) |
-| `brief record-gh-hn <draft.md> [--archive]` | Post-draft commit: record published GitHub/HN URLs (30d), optionally archive Markdown |
-| `brief draft --kind <x\|podcast-week\|yt\|blog\|blog-deep\|gh-hn> --input <json> [--out FILE]` | Headless zero-SDK drafter via `AGENT_CMD` or pure-`requests` REST |
-| `brief auto <x\|podcast-week\|yt\|blog\|blog-deep\|gh-hn> [--url URL] [--live]` | End-to-end headless cron runner (`prepare` → `draft` → `verify-yt`/`record-*` → `delivery.command`) |
-| `brief resolve-channel <@handle ...>` | Resolve YouTube `@handle`s or channel URLs to `UC...` channel IDs |
-| `brief sync-roster [--list-id ID] [--members-json FILE]` | Sync clickable X List, YouTube, and Blog RSS starter rosters inside README marker blocks |
-| `brief feed-build --out-dir DIR [--prev-feeds-dir DIR] [--state-in FILE] [--allow-partial-x] [--summary-out FILE]` | Maintainer GitHub Actions builder for rolling central feed snapshots (`feed-x`, `feed-podcasts-pool`, `feed-blogs`, `feed-gh-hn`) |
-| `brief demo [x\|podcast-week\|yt\|blog\|blog-deep\|gh-hn]` | Print bundled offline sample Markdown briefs (`0` network, `0` keys) |
-| `brief doctor [--online]` | Inspect Python version, config validity, timezone, optional keys, retention window, and feed reachability |
-| `brief config <show\|set KEY VALUE>` | Print or atomically update a schema-validated dot-path setting in `~/.awesome-builder-brief/config.json` |
-| `brief add-channel <@handle> [--category ...] [--name ...]` | Resolve a YouTube `@handle`/URL to `UC...` and upsert it into `podcast.custom_channels` |
-| `brief mute-channel <@handle> [--unmute]` | Mute or unmute a YouTube handle cleanly in `~/.awesome-builder-brief/config.json` |
+| `python -m builder_brief.maintainer feed-build --out-dir DIR [--prev-feeds-dir DIR] [--prev-feeds-base-url URL] [--state-in FILE] [--list-id ID] [--allow-partial-x] [--summary-out FILE]` | Build rolling central orphan-branch JSON snapshots (`feed-x`, `feed-x-weekly`, `feed-podcast-state`, `feed-podcasts-pool`, `feed-blogs`, `feed-gh-hn`) |
+| `python -m builder_brief.maintainer sync-roster [--list-id ID] [--repo-root DIR] [--members-json FILE]` | Sync clickable X List, YouTube, and Blog RSS starter rosters inside `README.md` / `README.zh-CN.md` marker blocks |
 
 ---
 
-## 7. Prompts, Samples & Configuration Files
+## 9. Prompts, Samples, Hooks & Configuration Files
 
 - **Editorial Prompts (user-overridable in `~/.awesome-builder-brief/prompts/`)**:
-  [`x-digest.md`](../prompts/x-digest.md) · [`podcast-weekly.md`](../prompts/podcast-weekly.md) · [`podcast-deep-nav.md`](../prompts/podcast-deep-nav.md) · [`blog-weekly.md`](../prompts/blog-weekly.md) · [`blog-deep-dive.md`](../prompts/blog-deep-dive.md) · [`gh-hn.md`](../prompts/gh-hn.md) · [`translate.md`](../prompts/translate.md)
+  [`morning-brief.md`](../prompts/morning-brief.md) · [`x-digest.md`](../prompts/x-digest.md) · [`podcast-weekly.md`](../prompts/podcast-weekly.md) · [`podcast-deep-nav.md`](../prompts/podcast-deep-nav.md) · [`blog-weekly.md`](../prompts/blog-weekly.md) · [`blog-deep-dive.md`](../prompts/blog-deep-dive.md) · [`gh-hn.md`](../prompts/gh-hn.md) · [`translate.md`](../prompts/translate.md)
 - **Offline Samples**:
-  - English: [`sample-x-digest.md`](../samples/sample-x-digest.md) · [`sample-podcast-weekly.md`](../samples/sample-podcast-weekly.md) · [`sample-podcast-deep-nav.md`](../samples/sample-podcast-deep-nav.md) · [`sample-blog-weekly.md`](../samples/sample-blog-weekly.md) · [`sample-blog-deep-dive.md`](../samples/sample-blog-deep-dive.md) · [`sample-gh-hn.md`](../samples/sample-gh-hn.md)
-  - 简体中文: [`sample-x-digest.zh-CN.md`](../samples/sample-x-digest.zh-CN.md) · [`sample-podcast-weekly.zh-CN.md`](../samples/sample-podcast-weekly.zh-CN.md) · [`sample-podcast-deep-nav.zh-CN.md`](../samples/sample-podcast-deep-nav.zh-CN.md) · [`sample-blog-weekly.zh-CN.md`](../samples/sample-blog-weekly.zh-CN.md) · [`sample-blog-deep-dive.zh-CN.md`](../samples/sample-blog-deep-dive.zh-CN.md) · [`sample-gh-hn.zh-CN.md`](../samples/sample-gh-hn.zh-CN.md)
-- **Config & Agent Specs**:
-  [`SKILL.md`](../SKILL.md) · [`starter-sources.json`](../config/starter-sources.json) · [`config-schema.json`](../config/config-schema.json) · [`.env.example`](../.env.example) · [`CLAUDE.md`](../CLAUDE.md) · [`AGENTS.md`](../AGENTS.md)
+  - English: [`sample-morning-brief.md`](../samples/sample-morning-brief.md) · [`sample-x-digest.md`](../samples/sample-x-digest.md) · [`sample-podcast-weekly.md`](../samples/sample-podcast-weekly.md) · [`sample-podcast-deep-nav.md`](../samples/sample-podcast-deep-nav.md) · [`sample-blog-weekly.md`](../samples/sample-blog-weekly.md) · [`sample-blog-deep-dive.md`](../samples/sample-blog-deep-dive.md) · [`sample-gh-hn.md`](../samples/sample-gh-hn.md)
+  - 简体中文: [`sample-morning-brief.zh-CN.md`](../samples/sample-morning-brief.zh-CN.md) · [`sample-x-digest.zh-CN.md`](../samples/sample-x-digest.zh-CN.md) · [`sample-podcast-weekly.zh-CN.md`](../samples/sample-podcast-weekly.zh-CN.md) · [`sample-podcast-deep-nav.zh-CN.md`](../samples/sample-podcast-deep-nav.zh-CN.md) · [`sample-blog-weekly.zh-CN.md`](../samples/sample-blog-weekly.zh-CN.md) · [`sample-blog-deep-dive.zh-CN.md`](../samples/sample-blog-deep-dive.zh-CN.md) · [`sample-gh-hn.zh-CN.md`](../samples/sample-gh-hn.zh-CN.md)
+- **External Delivery Hooks (`examples/hooks/`)**:
+  [`send_telegram.py`](../examples/hooks/send_telegram.py) · [`send_email.py`](../examples/hooks/send_email.py) · [`send_feishu.py`](../examples/hooks/send_feishu.py) · [`send_webhook.py`](../examples/hooks/send_webhook.py)
+- **Config, Specs & Community Docs**:
+  [`SKILL.md`](../SKILL.md) · [`starter-sources.json`](../config/starter-sources.json) · [`config-schema.json`](../config/config-schema.json) · [`.env.example`](../.env.example) · [`CLAUDE.md`](../CLAUDE.md) · [`AGENTS.md`](../AGENTS.md) · [`CONTRIBUTING.md`](../CONTRIBUTING.md)

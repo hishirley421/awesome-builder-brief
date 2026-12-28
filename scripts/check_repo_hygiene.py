@@ -216,7 +216,9 @@ def check_repo(root: Path, files: list[str] | None = None) -> list[str]:
         except UnicodeDecodeError:
             continue
 
-        if path.suffix == ".py" and (rel.startswith("src/") or rel.startswith("scripts/")):
+        if path.suffix == ".py" and (
+            rel.startswith("src/") or rel.startswith("scripts/") or rel.startswith("examples/")
+        ):
             errors.extend(_check_python_imports(rel, text))
 
         errors.extend(_check_secrets_and_paths(rel, text))

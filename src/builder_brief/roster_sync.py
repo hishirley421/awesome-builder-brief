@@ -151,7 +151,7 @@ def render_x_roster_markdown(members: list[dict[str, Any]], list_id: str) -> str
     if not unique:
         return (
             f"Starter X List: [AI Builders Starter List ({clean_id})]({list_url}) "
-            f"— run `brief sync-roster` with `SOCIALDATA_API_KEY` or `X_BEARER_TOKEN` to expand full member links."
+            f"— run `python -m builder_brief.maintainer sync-roster` with `SOCIALDATA_API_KEY` or `X_BEARER_TOKEN` to expand full member links."
         )
 
     links = [f"[{_escape_md_label(m['name'])}](https://x.com/{m['handle']})" for m in unique]

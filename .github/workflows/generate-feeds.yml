@@ -62,7 +62,7 @@ jobs:
           YOUTUBE_DATA_API_KEY: ${{ secrets.YOUTUBE_DATA_API_KEY }}
         run: |
           mkdir -p _feeds_out
-          brief feed-build --out-dir _feeds_out --prev-feeds-dir _prev_feeds --allow-partial-x --summary-out _feed_build_summary.json
+          python -m builder_brief.maintainer feed-build --out-dir _feeds_out --prev-feeds-dir _prev_feeds --allow-partial-x --summary-out _feed_build_summary.json
 
       - name: Publish single-commit orphan feeds branch
         run: |
@@ -82,27 +82,58 @@ jobs:
           git commit -m "chore(feeds): update central feeds"
           git push --force origin HEAD:refs/heads/feeds
 
-      - name: Check feed build status
+      - name: Check feed build status and write step summary
         run: |
           python - <<'PY'
-          import json, sys
+          import json, os, sys
           with open("_feed_build_summary.json", encoding="utf-8") as fh:
               summary = json.load(fh)
-          failed = False
-          x_status = summary.get("x_status")
+
+          generated_at = str(summary.get("generated_at") or "unknown")
+          x_status = str(summary.get("x_status") or "unknown")
+          x_error = str(summary.get("x_error") or "").replace("\n", " ").strip()
+          yt_status = str(summary.get("youtube_status") or "unknown")
+          blogs_status = str(summary.get("blogs_status") or "unknown")
+          blogs_error = str(summary.get("blogs_error") or "").replace("\n", " ").strip()
+          gh_hn_status = str(summary.get("gh_hn_status") or "unknown")
+          gh_hn_error = str(summary.get("gh_hn_error") or "").replace("\n", " ").strip()
+
+          lines = [
+              "## Central Feed Build Summary",
+              "",
+              f"- **Freshness (`generated_at` UTC):** `{generated_at}`",
+              f"- **X Provider:** `{summary.get('x_provider') or 'auto'}`",
+              "",
+              "| Source | Status | Counts | Notes |",
+              "| :--- | :--- | :--- | :--- |",
+              f"| **X (`feed-x.json` / `feed-x-weekly.json`)** | `{x_status}` | daily `{summary.get('x_daily_count', 0)}` · weekly `{summary.get('x_weekly_count', 0)}` | {x_error or 'ok'} |",
+              f"| **YouTube (`feed-podcasts-pool.json`)** | `{yt_status}` | state `{summary.get('podcast_state_count', 0)}` · pool `{summary.get('podcast_pool_count', 0)}` · enriched `{summary.get('podcast_enriched_14d_count', 0)}` | skipped `{summary.get('channels_skipped_no_id', 0)}` |",
+              f"| **Blogs (`feed-blogs.json`)** | `{blogs_status}` | posts `{summary.get('blog_posts_count', 0)}` · failed feeds `{summary.get('blogs_failed', 0)}` | {blogs_error or 'ok'} |",
+              f"| **GitHub & HN (`feed-gh-hn.json`)** | `{gh_hn_status}` | gh daily `{summary.get('gh_daily_count', 0)}` · gh weekly `{summary.get('gh_weekly_count', 0)}` · hn `{summary.get('hn_count', 0)}` | {gh_hn_error or 'ok'} |",
+              "",
+          ]
+
           if x_status != "ok":
-              x_error = str(summary.get("x_error") or "unknown error").replace("\n", " ")
-              print(f"::error::X feed build failed ({x_status}: {x_error}); YouTube podcast pool and blogs were still published.")
+              lines.extend([
+                  "> [!WARNING]",
+                  f"> **SocialData / X Feed Alert (`x_status={x_status}`):** Check `SOCIALDATA_API_KEY` quota, credits, or `X_BEARER_TOKEN` authentication ({x_error or 'unknown error'}). YouTube podcast pool, blogs, and GitHub & HN feeds were still published.",
+                  "",
+              ])
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as sfh:
+                  sfh.write("\n".join(lines) + "\n")
+
+          failed = False
+          if x_status != "ok":
+              print(f"::error::X feed build failed ({x_status}: {x_error or 'unknown error'}); check SocialData quota/auth. YouTube podcast pool, blogs, and GH/HN were still published.")
               failed = True
-          blogs_status = summary.get("blogs_status")
-          blogs_error = str(summary.get("blogs_error") or "").replace("\n", " ")
           if blogs_status == "partial":
               print(f"::warning::Blog RSS feed build had partial failures ({blogs_error}); stale items were carried forward.")
           elif blogs_status == "error":
               print(f"::error::Blog RSS feed build failed completely ({blogs_error}); previous feed-blogs.json preserved.")
               failed = True
-          gh_hn_status = summary.get("gh_hn_status")
-          gh_hn_error = str(summary.get("gh_hn_error") or "").replace("\n", " ")
           if gh_hn_status == "partial":
               print(f"::warning::GitHub & HN feed build had partial failures ({gh_hn_error}); available source published.")
           elif gh_hn_status == "error":

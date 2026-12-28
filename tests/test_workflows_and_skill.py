@@ -260,7 +260,8 @@ class WorkflowsAndSkillTests(unittest.TestCase):
             self.assertNotIn(workflow_leak, desc.lower(), f"description must stay trigger-only: {desc!r}")
 
         valid_map = _subparser_choices_and_flags()
-        self.assertEqual(len(valid_map), 23)
+        self.assertEqual(len(valid_map), 5)
+        self.assertEqual(set(valid_map.keys()), {"morning", "deep", "source", "config", "doctor"})
 
         # Every `brief <subcmd>` reference anywhere in SKILL.md must be a real CLI subcommand
         cmd_matches = re.findall(r"(?<![A-Za-z0-9_/-])brief\s+([a-z][a-z0-9-]*)", body)
@@ -283,28 +284,59 @@ class WorkflowsAndSkillTests(unittest.TestCase):
                                 f"Unknown flag {flag!r} for `brief {subcmd}` in snippet {snippet!r}",
                             )
 
-        # Mandatory workflow commands & gates
-        for required_cmd in (
-            "brief prepare-x",
-            "brief record-x",
-            "brief prepare-podcast-week",
-            "brief fetch-yt",
-            "brief verify-yt",
-            "brief poll-podcasts",
-            "brief resolve-channel",
-            "brief doctor",
-            "brief demo",
+        # Ensure zero legacy command names or twitterapi_io remain in SKILL.md or core docs
+        legacy_tokens = (
+            "prepare-x",
+            "record-x",
+            "prepare-podcast-week",
+            "fetch-yt",
+            "verify-yt",
+            "prepare-blogs",
+            "record-blogs",
+            "fetch-blog",
+            "add-blog",
+            "mute-blog",
+            "prepare-gh-hn",
+            "record-gh-hn",
+            "resolve-channel",
+            "add-channel",
+            "mute-channel",
+            "poll-podcasts",
             "brief auto",
-            "brief config",
-            "brief add-channel",
-            "brief mute-channel",
-            "brief prepare-blogs",
-            "brief record-blogs",
-            "brief fetch-blog",
-            "brief add-blog",
-            "brief mute-blog",
-            "brief prepare-gh-hn",
-            "brief record-gh-hn",
+            "brief demo",
+            "brief draft",
+            "brief feed-build",
+            "brief sync-roster",
+            "twitterapi_io",
+            "TWITTERAPI_IO_KEY",
+        )
+        for doc_rel in ("SKILL.md", "AGENTS.md", "CLAUDE.md", "docs/REFERENCE.md", "docs/DELIVERY_RECIPES.md", "CONTRIBUTING.md"):
+            doc_text = (REPO_ROOT / doc_rel).read_text(encoding="utf-8")
+            for legacy in legacy_tokens:
+                self.assertNotIn(legacy, doc_text, f"{doc_rel} must not contain legacy token {legacy!r}")
+
+        # Mandatory 5-command workflow commands & gates
+        for required_cmd in (
+            "brief morning --prepare",
+            "brief morning --record",
+            "brief morning x --prepare",
+            "brief morning x --record",
+            "brief morning podcast --prepare",
+            "brief morning blog --prepare",
+            "brief morning blog --record",
+            "brief morning gh-hn --prepare",
+            "brief morning gh-hn --record",
+            "brief morning --demo",
+            "brief deep",
+            "brief deep --verify",
+            "brief source add",
+            "brief source mute",
+            "brief source resolve",
+            "brief source poll",
+            "brief config show",
+            "brief config set",
+            "brief doctor",
+            "python -m builder_brief.maintainer",
         ):
             self.assertIn(required_cmd, body, f"SKILL.md missing mandatory command {required_cmd!r}")
 
@@ -382,6 +414,7 @@ class WorkflowsAndSkillTests(unittest.TestCase):
         macos_job = next(iter((macos_ci.get("jobs") or {}).values()))
         self.assertEqual(macos_job.get("runs-on"), "macos-latest")
         macos_runs = "\n".join(str(s.get("run") or "") for s in (macos_job.get("steps") or []))
+        self.assertIn("compileall -q src scripts tests examples", macos_runs)
         self.assertIn("unittest discover -s tests", macos_runs)
         self.assertIn("scripts/check_repo_hygiene.py", macos_runs)
 
@@ -389,12 +422,26 @@ class WorkflowsAndSkillTests(unittest.TestCase):
         all_runs = "\n".join(str(s.get("run") or "") for s in steps)
         self.assertIn("requirements.txt", all_runs)
         self.assertIn("ruff check .", all_runs)
-        self.assertIn("compileall", all_runs)
+        self.assertIn("compileall -q src scripts tests examples", all_runs)
         self.assertIn("scripts/check_repo_hygiene.py", all_runs)
         self.assertIn("unittest discover -s tests", all_runs)
         self.assertIn("pip install --no-deps -e .", all_runs)
-        self.assertIn("brief demo", all_runs)
-        self.assertIn("brief doctor", all_runs)
+
+        expected_smokes = (
+            "brief",
+            "brief morning --demo",
+            "brief morning x --demo",
+            "brief morning blog --demo",
+            "brief morning gh-hn --demo",
+            "brief morning podcast --demo",
+            "brief deep --demo yt",
+            "brief deep --demo blog",
+            "brief doctor",
+        )
+        for workflow_name, run_text in (("ci.yml", all_runs), ("ci-macos.yml", macos_runs)):
+            run_lines = [ln.strip() for ln in run_text.splitlines()]
+            for smoke in expected_smokes:
+                self.assertIn(smoke, run_lines, f"{workflow_name} missing smoke check {smoke!r}")
 
         # Ensure PYTHONUTF8=1 is set for cross-OS unittest/Windows safety
         job_env = test_job.get("env") or {}
@@ -438,7 +485,8 @@ class WorkflowsAndSkillTests(unittest.TestCase):
         self.assertEqual(merged_env.get("YOUTUBE_DATA_API_KEY"), "${{ secrets.YOUTUBE_DATA_API_KEY }}")
 
         self.assertIn("pip install .", feed_runs)
-        self.assertIn("brief feed-build", feed_runs)
+        self.assertIn("python -m builder_brief.maintainer feed-build", feed_runs)
+        self.assertNotIn("brief feed-build", feed_runs)
         self.assertIn("--out-dir _feeds_out", feed_runs)
         self.assertIn("--prev-feeds-dir _prev_feeds", feed_runs)
         self.assertIn("--allow-partial-x", feed_runs)
@@ -452,7 +500,9 @@ class WorkflowsAndSkillTests(unittest.TestCase):
         self.assertIn('exit "$rc"', feed_runs)
         self.assertIn("git init -b feeds", feed_runs)
         self.assertIn("git push --force origin HEAD:refs/heads/feeds", feed_runs)
-        self.assertIn("Check feed build status", "\n".join(str(s.get("name") or "") for s in feed_steps))
+        self.assertIn("GITHUB_STEP_SUMMARY", feed_runs)
+        self.assertIn("generated_at", feed_runs)
+        self.assertIn("SocialData", feed_runs)
         self.assertIn("x_status", feed_runs)
         self.assertIn("feed-blogs.json", feed_runs)
         self.assertIn("blogs_status", feed_runs)
@@ -468,6 +518,16 @@ class WorkflowsAndSkillTests(unittest.TestCase):
                 ".github/workflows/generate-feeds.yml",
                 ".github/workflows/release.yml",
                 ".github/ISSUE_TEMPLATE/recommend-source.yml",
+                ".github/ISSUE_TEMPLATE/bug-report.yml",
+                "CONTRIBUTING.md",
+                "AGENTS.md",
+                "CLAUDE.md",
+                "docs/REFERENCE.md",
+                "docs/DELIVERY_RECIPES.md",
+                "examples/hooks/send_telegram.py",
+                "examples/hooks/send_email.py",
+                "examples/hooks/send_feishu.py",
+                "examples/hooks/send_webhook.py",
             ],
         )
         self.assertEqual(hygiene_errors, [], msg="\n".join(hygiene_errors))
@@ -482,12 +542,16 @@ class WorkflowsAndSkillTests(unittest.TestCase):
         self.assertIn("gh release view", rel_runs)
         self.assertIn("--verify-tag", rel_runs)
 
-        issue_form_path = REPO_ROOT / ".github" / "ISSUE_TEMPLATE" / "recommend-source.yml"
-        self.assertTrue(issue_form_path.is_file(), f"Missing issue form: {issue_form_path}")
-        issue_form = _parse_yaml_lite(issue_form_path.read_text(encoding="utf-8"))
-        self.assertIsInstance(issue_form, dict)
-        self.assertIn("body", issue_form)
-        self.assertGreaterEqual(len(issue_form["body"]), 3)
+        for template_name, min_body in (
+            ("recommend-source.yml", 3),
+            ("bug-report.yml", 4),
+        ):
+            issue_form_path = REPO_ROOT / ".github" / "ISSUE_TEMPLATE" / template_name
+            self.assertTrue(issue_form_path.is_file(), f"Missing issue form: {issue_form_path}")
+            issue_form = _parse_yaml_lite(issue_form_path.read_text(encoding="utf-8"))
+            self.assertIsInstance(issue_form, dict)
+            self.assertIn("body", issue_form)
+            self.assertGreaterEqual(len(issue_form["body"]), min_body)
 
 
 if __name__ == "__main__":

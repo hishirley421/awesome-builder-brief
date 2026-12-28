@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import importlib.util
 import json
+import os
 import re
 import sys
 import tempfile
@@ -423,15 +425,34 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
         self.assertEqual(hygiene_errors, [], msg="\n".join(hygiene_errors))
 
     def test_delivery_recipes_telegram_and_feishu_hooks_render_cleanly_offline(self) -> None:
-        recipes_text = (REPO_ROOT / "docs" / "DELIVERY_RECIPES.md").read_text(encoding="utf-8")
-        py_blocks = re.findall(r"```python\n(.*?)```", recipes_text, flags=re.DOTALL)
-        self.assertEqual(len(py_blocks), 4)
+        def _load_hook(name: str):
+            hook_path = REPO_ROOT / "examples" / "hooks" / name
+            self.assertTrue(hook_path.is_file(), f"Missing external hook script: {hook_path}")
+            self.assertTrue(os.access(hook_path, os.X_OK), f"Hook script must be executable (0755): {hook_path}")
+            spec = importlib.util.spec_from_file_location(f"abb_hook_{hook_path.stem}", hook_path)
+            self.assertIsNotNone(spec)
+            self.assertIsNotNone(spec.loader)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            return mod
 
-        tg_ns: dict = {}
-        exec(compile(py_blocks[0], "send_telegram.py", "exec"), tg_ns)
+        tg_mod = _load_hook("send_telegram.py")
+        _load_hook("send_email.py")
+        fs_mod = _load_hook("send_feishu.py")
+        _load_hook("send_webhook.py")
+
+        recipes_text = (REPO_ROOT / "docs" / "DELIVERY_RECIPES.md").read_text(encoding="utf-8")
+        for hook_name in ("send_telegram.py", "send_email.py", "send_feishu.py", "send_webhook.py"):
+            self.assertIn(f"examples/hooks/{hook_name}", recipes_text)
+        self.assertIn("brief morning --demo", recipes_text)
+        self.assertIn("config set delivery.mode", recipes_text)
+        self.assertIn("config set delivery.command", recipes_text)
+        self.assertNotIn("brief demo", recipes_text)
+        self.assertNotIn("brief auto", recipes_text)
+
         x_en = (REPO_ROOT / "samples" / "sample-x-digest.md").read_text(encoding="utf-8")
-        tg_units = tg_ns["md_to_telegram_units"](x_en)
-        tg_chunks = tg_ns["chunk_html_units"](tg_units)
+        tg_units = tg_mod.md_to_telegram_units(x_en)
+        tg_chunks = tg_mod.chunk_html_units(tg_units)
         tg_full = "\n\n".join(tg_chunks)
 
         # Regression: nested `code` inside clickable links must NEVER leak T0 / ABBTOK / NUL bytes
@@ -486,18 +507,16 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             )
         # Mode 2 Weekly Overview table renders cleanly as numbered lines
         pod_en = (REPO_ROOT / "samples" / "sample-podcast-weekly.md").read_text(encoding="utf-8")
-        pod_tg = tg_ns["md_to_telegram_html"](pod_en)
+        pod_tg = tg_mod.md_to_telegram_html(pod_en)
         self.assertIn("<b>1.</b> Dwarkesh Patel —", pod_tg)
         self.assertNotIn("| :--- |", pod_tg)
 
         # Feishu hook: GFM table conversion + native hr section dividers
-        fs_ns: dict = {}
-        exec(compile(py_blocks[2], "send_feishu.py", "exec"), fs_ns)
         x_zh = (REPO_ROOT / "samples" / "sample-x-digest.zh-CN.md").read_text(encoding="utf-8")
-        fs_elements = fs_ns["build_feishu_elements"](x_zh.split("\n", 1)[1].strip())
+        fs_elements = fs_mod.build_feishu_elements(x_zh.split("\n", 1)[1].strip())
         self.assertTrue(any(el.get("tag") == "hr" for el in fs_elements))
         pod_zh = (REPO_ROOT / "samples" / "sample-podcast-weekly.zh-CN.md").read_text(encoding="utf-8")
-        pod_fs = fs_ns["normalize_feishu_markdown"](pod_zh)
+        pod_fs = fs_mod.normalize_feishu_markdown(pod_zh)
         self.assertNotIn("| :--- |", pod_fs)
         self.assertIn("1. **Dwarkesh Patel** ·", pod_fs)
 
@@ -512,8 +531,8 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             "sample-gh-hn.zh-CN.md",
         ):
             sample_md = (REPO_ROOT / "samples" / sample_name).read_text(encoding="utf-8")
-            tg_rendered = "\n\n".join(tg_ns["chunk_html_units"](tg_ns["md_to_telegram_units"](sample_md)))
-            fs_rendered = fs_ns["normalize_feishu_markdown"](sample_md)
+            tg_rendered = "\n\n".join(tg_mod.chunk_html_units(tg_mod.md_to_telegram_units(sample_md)))
+            fs_rendered = fs_mod.normalize_feishu_markdown(sample_md)
             for conv_name, rendered in (("telegram", tg_rendered), ("feishu", fs_rendered)):
                 self.assertNotIn("\u00a0", rendered, f"{conv_name} leaked NBSP for {sample_name}")
                 self.assertNotIn("\u2011", rendered, f"{conv_name} leaked NBHY for {sample_name}")

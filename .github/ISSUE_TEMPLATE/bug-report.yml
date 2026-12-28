@@ -1,0 +1,39 @@
+name: Bug Report
+description: Report a bug, CLI regression, feed failure, or verification issue in Awesome Builder Brief.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please describe the issue and paste redacted output from `brief doctor` (never include API keys or webhook URLs).
+  - type: input
+    id: command
+    attributes:
+      label: Command or Workflow
+      placeholder: "e.g., brief morning --prepare, brief deep https://youtu.be/..., or examples/hooks/send_telegram.py"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: OS & Python Version
+      placeholder: "e.g., macOS 15 / Python 3.12, Ubuntu 24.04 / Python 3.9, Windows 11 / Python 3.12"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Run `...`
+        2. Observe `...`
+    validations:
+      required: true
+  - type: textarea
+    id: expected_vs_actual
+    attributes:
+      label: Expected vs. Actual Behavior
+      description: Include relevant redacted stderr logs or `brief doctor` output if applicable.
+    validations:
+      required: true
