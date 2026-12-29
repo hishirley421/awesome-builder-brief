@@ -1,0 +1,257 @@
+"""Tests for zero-dependency interactive keyboard `brief config` wizard."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from builder_brief import ai_discovery, config, config_wizard
+
+
+class TestConfigWizard(unittest.TestCase):
+    def test_update_env_file_clears_conflicting_keys_preserves_unrelated_and_chmod_600(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            u_dir = Path(tmp) / "user"
+            u_dir.mkdir(parents=True)
+            env_path = u_dir / ".env"
+            env_path.write_text(
+                "# User proxy & custom keys\n"
+                "HTTPS_PROXY=http://127.0.0.1:7890\n"
+                "SOCIALDATA_API_KEY=sd_keep\n"
+                'AGENT_CMD="agy --input-format stream-json --output-format stream-json --disable-slash-commands"\n',
+                encoding="utf-8",
+            )
+
+            ds_key = "sk-" + "ds-123"
+            saved = config_wizard.update_env_file(
+                u_dir,
+                {
+                    "AGENT_CMD": None,
+                    "LLM_PROVIDER": "openai",
+                    "LLM_BASE_URL": "https://api.deepseek.com/v1",
+                    "LLM_API_KEY": ds_key,
+                    "LLM_MODEL": "deepseek-chat",
+                    "LLM_REASONING_EFFORT": "high",
+                },
+            )
+            self.assertEqual(saved, env_path)
+            loaded = config.load_env_file(env_path)
+            self.assertNotIn("AGENT_CMD", loaded)
+            self.assertEqual(loaded["HTTPS_PROXY"], "http://127.0.0.1:7890")
+            self.assertEqual(loaded["SOCIALDATA_API_KEY"], "sd_keep")
+            self.assertEqual(loaded["LLM_PROVIDER"], "openai")
+            self.assertEqual(loaded["LLM_BASE_URL"], "https://api.deepseek.com/v1")
+            self.assertEqual(loaded["LLM_API_KEY"], ds_key)
+            self.assertEqual(loaded["LLM_MODEL"], "deepseek-chat")
+            self.assertEqual(loaded["LLM_REASONING_EFFORT"], "high")
+            if os.name != "nt":
+                self.assertEqual(env_path.stat().st_mode & 0o777, 0o600)
+
+    def test_wizard_detected_agy_fast_path_enter_defaults_and_explicit_effort(self) -> None:
+        agy_base = "agy --input-format stream-json --output-format stream-json --disable-slash-commands"
+        fake_engines = [
+            ai_discovery.DetectedEngine(
+                kind="cli",
+                id="agy",
+                vendor="Google",
+                label="Google Antigravity (agy)",
+                status="ready",
+                detail="Signed in as builder@example.com",
+                command=agy_base,
+                env_var="",
+                rest_provider="",
+                base_url="",
+                supports_effort=True,
+                effort_levels=("low", "medium", "high", "xhigh"),
+            ),
+            ai_discovery.DetectedEngine(
+                kind="cli",
+                id="claude",
+                vendor="Anthropic",
+                label="Claude Code (claude)",
+                status="expired",
+                detail="OAuth expired",
+                command="claude -p",
+                env_var="",
+                rest_provider="",
+                base_url="",
+                supports_effort=True,
+                effort_levels=("low", "medium", "high", "max"),
+            ),
+        ]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            u_dir = Path(tmp) / "user"
+            # Run 1: select zh (1), accept detected TZ (""), pick agy (""), pick follow CLI default (""), pick default effort ("")
+            in_default = io.StringIO("1\n\n\n\n\n")
+            out_default = io.StringIO()
+            with mock.patch("builder_brief.config_wizard.detect_local_timezone", return_value="Asia/Shanghai"), mock.patch(
+                "builder_brief.config_wizard.discover_local_engines", return_value=fake_engines
+            ), mock.patch(
+                "builder_brief.config_wizard.fetch_cli_models",
+                return_value=[("gemini-4-neon-high", "Gemini Neon (High)")],
+            ):
+                rc1 = config_wizard.run_config_wizard(
+                    u_dir,
+                    input_stream=in_default,
+                    output_stream=out_default,
+                    env={"PATH": "/usr/local/bin"},
+                )
+
+            self.assertEqual(rc1, 0)
+            cfg1 = config.load_config(u_dir)
+            self.assertEqual(cfg1["language"], "zh")
+            self.assertEqual(cfg1["timezone"], "Asia/Shanghai")
+            self.assertTrue(cfg1["onboarding_complete"])
+            env1 = config.load_env_file(u_dir / ".env")
+            self.assertEqual(env1.get("AGENT_CMD"), agy_base)
+            self.assertNotIn("LLM_API_KEY", env1)
+            self.assertIn("brief doctor", out_default.getvalue())
+
+            # Run 2: keep zh (""), keep TZ (""), pick agy ("1"), pick gemini-4-neon-high ("2"), pick xhigh ("5")
+            in_explicit = io.StringIO("\n\n1\n2\n5\n")
+            out_explicit = io.StringIO()
+            with mock.patch("builder_brief.config_wizard.discover_local_engines", return_value=fake_engines), mock.patch(
+                "builder_brief.config_wizard.fetch_cli_models",
+                return_value=[("gemini-4-neon-high", "Gemini Neon (High)")],
+            ):
+                rc2 = config_wizard.run_config_wizard(
+                    u_dir,
+                    input_stream=in_explicit,
+                    output_stream=out_explicit,
+                    env={"PATH": "/usr/local/bin"},
+                )
+
+            self.assertEqual(rc2, 0)
+            env2 = config.load_env_file(u_dir / ".env")
+            self.assertEqual(
+                env2.get("AGENT_CMD"),
+                f"{agy_base} --model gemini-4-neon-high --effort xhigh",
+            )
+
+    def test_wizard_no_cli_uses_8_provider_preset_live_models_and_effort(self) -> None:
+        ds_secret = "sk-" + "deepseek-test-12345"
+        with tempfile.TemporaryDirectory() as tmp:
+            u_dir = Path(tmp) / "user"
+            # Language: 2 (en), TZ: "" (UTC), Provider: 7 (DeepSeek), Key, Model: 2 (deepseek-reasoner), Effort: 4 (high)
+            inp = io.StringIO(f"2\n\n7\n{ds_secret}\n2\n4\n")
+            out = io.StringIO()
+            with mock.patch("builder_brief.config_wizard.detect_local_timezone", return_value="UTC"), mock.patch(
+                "builder_brief.config_wizard.discover_local_engines", return_value=[]
+            ), mock.patch(
+                "builder_brief.config_wizard.fetch_rest_models",
+                return_value=["deepseek-chat", "deepseek-reasoner"],
+            ):
+                rc = config_wizard.run_config_wizard(
+                    u_dir,
+                    input_stream=inp,
+                    output_stream=out,
+                    env={"PATH": ""},
+                )
+
+            self.assertEqual(rc, 0)
+            env_map = config.load_env_file(u_dir / ".env")
+            self.assertEqual(env_map["LLM_PROVIDER"], "openai")
+            self.assertEqual(env_map["LLM_BASE_URL"], "https://api.deepseek.com/v1")
+            self.assertEqual(env_map["LLM_API_KEY"], ds_secret)
+            self.assertEqual(env_map["LLM_MODEL"], "deepseek-reasoner")
+            self.assertEqual(env_map["LLM_REASONING_EFFORT"], "high")
+            self.assertNotIn("AGENT_CMD", env_map)
+
+            cfg_raw = (u_dir / "config.json").read_text(encoding="utf-8")
+            self.assertNotIn(ds_secret, cfg_raw)
+            self.assertNotIn(ds_secret, out.getvalue())
+
+    def test_wizard_custom_provider_and_zero_key_radar_path(self) -> None:
+        custom_key = "custom-" + "api-key-987654"
+        with tempfile.TemporaryDirectory() as tmp:
+            u_dir = Path(tmp) / "user"
+            # Step 1: lang=2 (en), tz="America/Los_Angeles"
+            # Step 2: 9 (Custom API Key / Base URL), protocol=1 (openai), base_url, api_key
+            # Step 3: fetch_rest_models returns [] -> manual model "my-custom-model"
+            # Step 4: effort=1 (Follow default)
+            inp_custom = io.StringIO(
+                f"2\nAmerica/Los_Angeles\n9\n1\nhttps://llm.internal.example/v1\n{custom_key}\nmy-custom-model\n1\n"
+            )
+            out_custom = io.StringIO()
+            with mock.patch("builder_brief.config_wizard.discover_local_engines", return_value=[]), mock.patch(
+                "builder_brief.config_wizard.fetch_rest_models", return_value=[]
+            ):
+                rc1 = config_wizard.run_config_wizard(
+                    u_dir,
+                    input_stream=inp_custom,
+                    output_stream=out_custom,
+                    env={"PATH": ""},
+                )
+            self.assertEqual(rc1, 0)
+            env1 = config.load_env_file(u_dir / ".env")
+            self.assertEqual(env1["LLM_PROVIDER"], "openai")
+            self.assertEqual(env1["LLM_BASE_URL"], "https://llm.internal.example/v1")
+            self.assertEqual(env1["LLM_API_KEY"], custom_key)
+            self.assertEqual(env1["LLM_MODEL"], "my-custom-model")
+            self.assertNotIn("LLM_REASONING_EFFORT", env1)
+
+            # Now switch to 0-key Live Cloud Signal Radar (option 10) -> clears AGENT_CMD & LLM_* keys
+            inp_radar = io.StringIO("1\n\n10\n")
+            out_radar = io.StringIO()
+            with mock.patch("builder_brief.config_wizard.discover_local_engines", return_value=[]):
+                rc2 = config_wizard.run_config_wizard(
+                    u_dir,
+                    input_stream=inp_radar,
+                    output_stream=out_radar,
+                    env={"PATH": ""},
+                )
+            self.assertEqual(rc2, 0)
+            cfg2 = config.load_config(u_dir)
+            self.assertEqual(cfg2["language"], "zh")
+            self.assertEqual(cfg2["timezone"], "America/Los_Angeles")
+            env2 = config.load_env_file(u_dir / ".env")
+            self.assertNotIn("AGENT_CMD", env2)
+            self.assertNotIn("LLM_API_KEY", env2)
+            self.assertNotIn("LLM_MODEL", env2)
+            self.assertEqual(env2.get("BUILDER_BRIEF_NO_AUTO_AGENT"), "1")
+
+    def test_wizard_non_tty_and_abort_leaves_files_untouched(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            u_dir = Path(tmp) / "user"
+            u_dir.mkdir(parents=True)
+            cfg_path = u_dir / "config.json"
+            env_path = u_dir / ".env"
+            initial_cfg = json.dumps({"version": 1, "language": "en", "timezone": "UTC"}, indent=2)
+            initial_env = 'AGENT_CMD="claude -p"\n'
+            cfg_path.write_text(initial_cfg, encoding="utf-8")
+            env_path.write_text(initial_env, encoding="utf-8")
+
+            # User picks zh at step 1, accepts tz, then presses q at step 2 -> cancelled cleanly with exit 0
+            inp = io.StringIO("1\n\nq\n")
+            out = io.StringIO()
+            with mock.patch("builder_brief.config_wizard.discover_local_engines", return_value=[]):
+                rc = config_wizard.run_config_wizard(u_dir, input_stream=inp, output_stream=out, env={"PATH": ""})
+
+            self.assertEqual(rc, 0)
+            self.assertIn("Configuration cancelled", out.getvalue())
+            self.assertEqual(cfg_path.read_text(encoding="utf-8"), initial_cfg)
+            self.assertEqual(env_path.read_text(encoding="utf-8"), initial_env)
+
+            # KeyboardInterrupt exits 130 and leaves files untouched
+            out_ki = io.StringIO()
+            with mock.patch("builder_brief.config_wizard.select_option", side_effect=KeyboardInterrupt):
+                rc_ki = config_wizard.run_config_wizard(
+                    u_dir,
+                    input_stream=io.StringIO(""),
+                    output_stream=out_ki,
+                    env={"PATH": ""},
+                )
+            self.assertEqual(rc_ki, 130)
+            self.assertIn("Configuration cancelled", out_ki.getvalue())
+            self.assertEqual(cfg_path.read_text(encoding="utf-8"), initial_cfg)
+            self.assertEqual(env_path.read_text(encoding="utf-8"), initial_env)
+
+
+if __name__ == "__main__":
+    unittest.main()
