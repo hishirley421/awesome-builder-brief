@@ -210,9 +210,59 @@ def _resolve_archive_dir(
     return (base / subdir) if subdir else base
 
 
+_BRACKETED_PASTE_RE = re.compile(r"\x1b\[20[01]~")
+
+
+def _sanitize_pasted_url(raw: str) -> str:
+    """Clean pasted or CLI-passed URLs (strip whitespace, paste escapes, accidental quotes or <...>)."""
+    cleaned = _BRACKETED_PASTE_RE.sub("", str(raw or "")).strip()
+    while len(cleaned) >= 2 and (
+        (cleaned[0] == "<" and cleaned[-1] == ">")
+        or (cleaned[0] == '"' and cleaned[-1] == '"')
+        or (cleaned[0] == "'" and cleaned[-1] == "'")
+    ):
+        cleaned = cleaned[1:-1].strip()
+    return cleaned
+
+
+def _stdin_is_tty() -> bool:
+    isatty_fn = getattr(sys.stdin, "isatty", None)
+    if not callable(isatty_fn):
+        return False
+    try:
+        return bool(isatty_fn())
+    except Exception:
+        return False
+
+
+def _resolve_or_prompt_url(
+    raw_url: str | None,
+    *,
+    prompt_label: str,
+    missing_error: str,
+) -> tuple[str | None, int]:
+    """Return ``(cleaned_url, 0)``, ``(None, 0)`` on user cancel, or ``(None, 2)`` on non-TTY missing URL."""
+    provided = _sanitize_pasted_url(raw_url or "")
+    if provided:
+        return provided, 0
+    if not _stdin_is_tty():
+        print(f"[ERROR] {missing_error}", file=sys.stderr)
+        return None, 2
+    sys.stderr.write(f"{prompt_label} (no quotes needed, Enter to cancel): ")
+    flush_err = getattr(sys.stderr, "flush", None)
+    if callable(flush_err):
+        flush_err()
+    line = sys.stdin.readline()
+    cleaned = _sanitize_pasted_url(line)
+    if not cleaned:
+        print("[INFO] Cancelled (no URL entered).", file=sys.stderr)
+        return None, 0
+    return cleaned, 0
+
+
 def _detect_deep_target(raw: str) -> tuple[str, str]:
     """Detect whether a `brief deep` target is a YouTube video (`yt`) or blog post (`blog-deep`)."""
-    cleaned = (raw or "").strip()
+    cleaned = _sanitize_pasted_url(raw)
     if not cleaned:
         raise ValueError("Target URL or YouTube video ID must not be empty")
     if extract_video_id(cleaned):
@@ -222,7 +272,7 @@ def _detect_deep_target(raw: str) -> tuple[str, str]:
 
 def _detect_source_target(raw: str) -> str:
     """Detect whether a `brief source` target is YouTube (`yt`) or Blog RSS/ID (`blog`)."""
-    cleaned = (raw or "").strip()
+    cleaned = _sanitize_pasted_url(raw)
     if not cleaned:
         raise ValueError("Source target must not be empty")
     if cleaned.startswith("@"):
@@ -793,11 +843,19 @@ def _cmd_deep(args: argparse.Namespace) -> int:
         _write_text_output(draft_md, args.out, raw=raw_flag)
         return 0
 
-    if not args.url:
-        print("[ERROR] A YouTube URL/ID or blog URL is required for `brief deep`", file=sys.stderr)
-        return 2
+    raw_target, rc = _resolve_or_prompt_url(
+        args.url,
+        prompt_label="Paste a YouTube or blog URL",
+        missing_error=(
+            'A YouTube URL/ID or blog URL is required for `brief deep` '
+            '(tip: quote URLs containing "?" in zsh, e.g. brief deep "https://...", '
+            "or run bare `brief deep` interactively to paste)"
+        ),
+    )
+    if raw_target is None:
+        return rc
 
-    kind, target_url = _detect_deep_target(args.url)
+    kind, target_url = _detect_deep_target(raw_target)
     return _run_auto_with_progress(
         kind,
         title=f"Deep Dive ({kind})",
@@ -812,10 +870,21 @@ def _cmd_deep(args: argparse.Namespace) -> int:
 
 
 def _cmd_source_add(args: argparse.Namespace) -> int:
+    source_url, rc = _resolve_or_prompt_url(
+        args.url,
+        prompt_label="Paste a YouTube channel or blog RSS URL to add",
+        missing_error=(
+            'A YouTube channel URL or blog URL is required for `brief source add` '
+            '(tip: quote URLs containing "?" in zsh, or run bare `brief source add` interactively)'
+        ),
+    )
+    if source_url is None:
+        return rc
+
     u_dir = _resolve_user_dir(args.user_dir)
     repo_root = _resolve_repo_root(getattr(args, "repo_root", None))
     apply_user_env(u_dir)
-    kind = args.source_type or _detect_source_target(args.url)
+    kind = args.source_type or _detect_source_target(source_url)
 
     if kind == "yt":
         cat_arg: str | None = None
@@ -827,20 +896,20 @@ def _cmd_source_add(args: argparse.Namespace) -> int:
                     f"(expected one of: {', '.join(_VALID_CHANNEL_CATEGORIES)})"
                 )
         starter_yt = find_starter_youtube_channel(
-            args.url,
+            source_url,
             channel_id=args.channel_id or "",
             repo_root=repo_root,
         )
-        cid = (args.channel_id or "").strip() or _extract_youtube_channel_id(args.url)
+        cid = (args.channel_id or "").strip() or _extract_youtube_channel_id(source_url)
         if not cid and starter_yt is not None:
             cid = str(starter_yt.get("channel_id") or "").strip()
         if not cid:
-            resolved = resolve_channel_handle(args.url)
+            resolved = resolve_channel_handle(source_url)
             if not resolved:
-                raise RuntimeError(f"Could not resolve YouTube channel ID for {args.url!r}")
+                raise RuntimeError(f"Could not resolve YouTube channel ID for {source_url!r}")
             cid = resolved
         _cfg, entry, saved_path = add_custom_youtube_channel(
-            args.url,
+            source_url,
             channel_id=cid,
             name=args.name or "",
             category=cat_arg,
@@ -863,14 +932,14 @@ def _cmd_source_add(args: argparse.Namespace) -> int:
     site_url = (args.site_url or "").strip()
     if args.probe:
         meta, _entries = fetch_blog_feed(
-            {"id": args.id or "probe", "feed_url": args.url, "category": cat_blog_arg or "builder"}
+            {"id": args.id or "probe", "feed_url": source_url, "category": cat_blog_arg or "builder"}
         )
         if not name and meta.get("title"):
             name = meta["title"]
         if not site_url and meta.get("site_url"):
             site_url = meta["site_url"]
     _cfg, entry, saved_path = add_custom_blog(
-        args.url,
+        source_url,
         name=name,
         site_url=site_url,
         category=cat_blog_arg,
@@ -884,9 +953,20 @@ def _cmd_source_add(args: argparse.Namespace) -> int:
 
 
 def _cmd_source_delete(args: argparse.Namespace) -> int:
+    source_url, rc = _resolve_or_prompt_url(
+        args.url,
+        prompt_label="Paste a YouTube channel or blog URL to delete",
+        missing_error=(
+            'A YouTube channel URL or blog URL is required for `brief source delete` '
+            '(tip: quote URLs containing "?" in zsh, or run bare `brief source delete` interactively)'
+        ),
+    )
+    if source_url is None:
+        return rc
+
     u_dir = _resolve_user_dir(args.user_dir)
     repo_root = _resolve_repo_root(getattr(args, "repo_root", None))
-    _cfg, result, saved_path = delete_source_by_url(args.url, user_dir=u_dir, repo_root=repo_root)
+    _cfg, result, saved_path = delete_source_by_url(source_url, user_dir=u_dir, repo_root=repo_root)
     _write_json_output({"deleted": result, "path": str(saved_path)}, None)
     return 0
 
@@ -1273,7 +1353,7 @@ def build_parser() -> argparse.ArgumentParser:
     src_sub = p_src.add_subparsers(dest="source_action", required=True)
 
     p_sa = src_sub.add_parser("add", help="Add a YouTube channel URL or RSS/Atom blog URL")
-    p_sa.add_argument("url", help="YouTube channel URL (or @handle) or RSS/Atom blog URL")
+    p_sa.add_argument("url", nargs="?", default=None, help="YouTube channel URL (or @handle) or RSS/Atom blog URL (omit to paste)")
     p_sa.add_argument("--type", dest="source_type", choices=("yt", "blog"), default=None, help=argparse.SUPPRESS)
     p_sa.add_argument("--name", default="", help="Optional display name")
     p_sa.add_argument("--category", default=None, help="Optional category (yt: podcast|talk|mixed|vendor_filtered; blog: builder|lab)")
@@ -1289,7 +1369,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_sa.set_defaults(handler=_cmd_source_add)
 
     p_sd = src_sub.add_parser("delete", help="Delete a custom source or disable a starter source by URL")
-    p_sd.add_argument("url", help="YouTube channel URL (or @handle) or blog homepage/feed URL")
+    p_sd.add_argument("url", nargs="?", default=None, help="YouTube channel URL (or @handle) or blog homepage/feed URL (omit to paste)")
     p_sd.add_argument("--user-dir", default=None, help=argparse.SUPPRESS)
     p_sd.add_argument("--repo-root", default=None, help=argparse.SUPPRESS)
     p_sd.set_defaults(handler=_cmd_source_delete)

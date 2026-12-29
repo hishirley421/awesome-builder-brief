@@ -154,7 +154,7 @@ _QUICK_START: tuple[tuple[str, str], ...] = (
     ("brief config", "Set language, timezone, AI subscription/API key & model"),
     ("brief doctor", "Run full live health & connectivity check"),
     ("brief morning --demo", "Preview a formatted Morning Brief sample"),
-    ("brief deep <youtube-url>", "Generate a timestamped YouTube Deep-Nav"),
+    ("brief deep", 'Paste any YouTube/blog URL (or brief deep "https://...")'),
 )
 
 

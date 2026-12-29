@@ -2571,6 +2571,84 @@ class DrafterAndCliTests(unittest.TestCase):
             ["central_feed", "central_blogs", "central_gh_hn", "youtube", "youtube_captions", "llm_endpoint"],
         )
 
+    def test_interactive_url_prompt_for_deep_and_source_strips_wrappers_and_guards_non_tty(self) -> None:
+        from builder_brief import cli
+
+        class _TTYIn(io.StringIO):
+            def isatty(self) -> bool:
+                return True
+
+        with tempfile.TemporaryDirectory() as tmp:
+            u_dir = _seed_user_dir(Path(tmp))
+
+            # 1. Bare `brief deep` on TTY reads raw URL with ?si=..., accidental <...>, and bracketed paste escapes
+            fake_in = _TTYIn("\x1b[200~<https://youtu.be/ZEheHVY89Iw?si=NkyP8yVxLgl1oBr1>\x1b[201~\n")
+            out_buf = io.StringIO()
+            err_buf = io.StringIO()
+            with patch.object(sys, "stdin", fake_in), patch(
+                "builder_brief.cli._run_auto_with_progress", return_value=0
+            ) as mock_auto, contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+                rc = cli.main(["deep", "--user-dir", str(u_dir)])
+            self.assertEqual(rc, 0)
+            self.assertEqual(out_buf.getvalue(), "")
+            self.assertIn("Paste", err_buf.getvalue())
+            mock_auto.assert_called_once()
+            self.assertEqual(mock_auto.call_args.args[0], "yt")
+            self.assertEqual(
+                mock_auto.call_args.kwargs["url"],
+                "https://youtu.be/ZEheHVY89Iw?si=NkyP8yVxLgl1oBr1",
+            )
+
+            # 2. Bare `brief deep` on TTY with empty Enter cancels cleanly (exit 0)
+            out_cancel = io.StringIO()
+            err_cancel = io.StringIO()
+            with patch.object(sys, "stdin", _TTYIn("\n")), patch(
+                "builder_brief.cli._run_auto_with_progress"
+            ) as mock_cancel, contextlib.redirect_stdout(out_cancel), contextlib.redirect_stderr(err_cancel):
+                rc_cancel = cli.main(["deep", "--user-dir", str(u_dir)])
+            self.assertEqual(rc_cancel, 0)
+            mock_cancel.assert_not_called()
+            self.assertIn("Cancelled", err_cancel.getvalue())
+
+            # 3. Bare `brief deep` on non-TTY stdin returns exit 2 with zsh quoting tip
+            err_non_tty = io.StringIO()
+            with patch.object(sys, "stdin", io.StringIO("")), contextlib.redirect_stderr(err_non_tty):
+                rc_non_tty = cli.main(["deep", "--user-dir", str(u_dir)])
+            self.assertEqual(rc_non_tty, 2)
+            self.assertIn('brief deep "https://..."', err_non_tty.getvalue())
+
+            # 4. Bare `brief source add` and `brief source delete` on TTY accept pasted blog URL without quotes
+            blog_url = "https://example.org/rss.xml?lang=en&ref=home"
+            out_add = io.StringIO()
+            err_add = io.StringIO()
+            with patch.object(sys, "stdin", _TTYIn(f'"{blog_url}"\n')), contextlib.redirect_stdout(
+                out_add
+            ), contextlib.redirect_stderr(err_add):
+                rc_add = cli.main(["source", "add", "--user-dir", str(u_dir)])
+            self.assertEqual(rc_add, 0)
+            added = json.loads(out_add.getvalue())
+            self.assertEqual(added["kind"], "blog")
+            self.assertEqual(added["added"]["feed_url"], blog_url)
+            self.assertIn("Paste", err_add.getvalue())
+
+            out_del = io.StringIO()
+            err_del = io.StringIO()
+            with patch.object(sys, "stdin", _TTYIn(f"{blog_url}\n")), contextlib.redirect_stdout(
+                out_del
+            ), contextlib.redirect_stderr(err_del):
+                rc_del = cli.main(["source", "delete", "--user-dir", str(u_dir)])
+            self.assertEqual(rc_del, 0)
+            deleted = json.loads(out_del.getvalue())
+            self.assertEqual(deleted["deleted"]["kind"], "blog")
+
+            # 5. Bare `brief source add` / `delete` on non-TTY stdin exit cleanly with code 2
+            for action in ("add", "delete"):
+                err_s = io.StringIO()
+                with patch.object(sys, "stdin", io.StringIO("")), contextlib.redirect_stderr(err_s):
+                    rc_s = cli.main(["source", action, "--user-dir", str(u_dir)])
+                self.assertEqual(rc_s, 2)
+                self.assertIn(f"brief source {action}", err_s.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

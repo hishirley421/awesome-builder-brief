@@ -52,7 +52,8 @@ class TestTerminalUI(unittest.TestCase):
             for cmd in ("brief morning", "brief deep", "brief source", "brief config", "brief doctor"):
                 self.assertIn(cmd, plain)
             self.assertIn("brief morning --demo", plain)
-            self.assertIn("brief deep <youtube-url>", plain)
+            self.assertIn('brief deep "https://..."', plain)
+            self.assertNotIn("<youtube-url>", plain)
             self.assertNotIn("brief doctor --online", plain)
             for removed in ("mute", "resolve", "poll"):
                 self.assertNotIn(removed, plain.lower())
