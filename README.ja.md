@@ -181,7 +181,7 @@ brief morning --demo              # --raw またはリダイレクト時は純�
 | `brief config <show\|set>` | 設定パネル表示（または `--json`）、およびスキーマ検証付きのアトミックな設定更新 |
 | `brief doctor [--online]` | Python バージョン、設定、タイムゾーン、任意キー、オンラインフィード／YouTube 字幕接続を診断 |
 
-> **ゼロキー中央フィード vs. 単体 CLI 執筆＆BYOK**：スターターソース（X、YouTube、ブログ RSS、GitHub & HN）は中央 `feeds` ブランチ経由で完全無料（`$0`）で動作し、`--demo`・`brief doctor --online`・Agent Skill の `--prepare` は API キー不要です（ブログ RSS と GitHub & HN はローカル直接取得もゼロキー対応）。単体 CLI から直接当日ダイジェストを執筆する（`brief morning` / `brief deep`）には、`~/.awesome-builder-brief/.env` に `AGENT_CMD`（例: `claude -p` や `codex exec -`）または `LLM_API_KEY` を設定してください。独自の X リストを取得するには `SOCIALDATA_API_KEY`（月額約 `$3–4`）または `X_BEARER_TOKEN` を追加します（カスタム YouTube チャンネルには任意の `YOUTUBE_DATA_API_KEY`）。
+> **ゼロキー中央フィード vs. 単体 CLI 執筆＆BYOK**：スターターソース（X、YouTube、ブログ RSS、GitHub & HN）は中央 `feeds` ブランチ経由で完全無料（`$0`）で動作します。単体 CLI の `brief morning` はローカルに導入済みの Agent CLI（`claude` / `codex`）を自動検出し、モデルやキーが未設定の場合は自動で当日の**クラウド最新シグナルレーダー**（読み取り専用・設定ガイドと `--demo` 案内付き）をゼロキー表示します。好みのモデル／言語で AI 要約版を生成するには、`~/.awesome-builder-brief/.env` に `AGENT_CMD`（例: `claude -p` / `codex exec -`）または `LLM_API_KEY` を設定してください。独自の X リストを取得するには `SOCIALDATA_API_KEY`（月額約 `$3–4`）または `X_BEARER_TOKEN` を追加します。
 
 ---
 

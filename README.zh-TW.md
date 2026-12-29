@@ -181,7 +181,7 @@ brief morning --demo              # 加上 --raw 或導向檔案可輸出純標�
 | `brief config <show\|set>` | 顯示終端機框線設定面板（或 `--json`），或依 Schema 安全更新指定設定鍵 |
 | `brief doctor [--online]` | 檢查 Python 版本、設定檔、時區、選用金鑰，以及線上公共源／YouTube 字幕連線狀態 |
 
-> **零金鑰雲端公共源 vs. 獨立 CLI 撰稿與 BYOK**：預設起始資訊源（X、YouTube、部落格 RSS 與 GitHub & HN）完全免費（`$0`，直讀中央 `feeds` 分支），`--demo`、`brief doctor --online` 與 Agent Skill 呼叫的 `--prepare` 皆無需任何金鑰（部落格 RSS 與 GitHub & HN 本機抓取同樣免金鑰）。若要在獨立終端機直接執行 `brief morning` / `brief deep` 產出當日文稿，請於 `~/.awesome-builder-brief/.env` 設定 `AGENT_CMD`（如 `claude -p` 或 `codex exec -`）或 `LLM_API_KEY`。若要追蹤自己的 X List，可加入 `SOCIALDATA_API_KEY`（約 `$3–4/月`）或 `X_BEARER_TOKEN`（自訂 YouTube 頻道可選配 `YOUTUBE_DATA_API_KEY`）。
+> **零金鑰雲端公共源 vs. 獨立 CLI 撰稿與 BYOK**：預設起始資訊源（X、YouTube、部落格 RSS 與 GitHub & HN）完全免費（`$0`，直讀中央 `feeds` 分支）。在獨立終端機執行 `brief morning` 會自動偵測本機已安裝的 Agent CLI（`claude` / `codex`）；若未設定任何模型或金鑰，則自動 0 金鑰直讀當日雲端即時訊號雷達（頂部附升級指引與 `--demo` 入口，唯讀不寫入去重帳本）。若要產出指定語言的 AI 深度編譯版，請於 `~/.awesome-builder-brief/.env` 設定 `AGENT_CMD`（如 `claude -p` 或 `codex exec -`）或 `LLM_API_KEY`；若要追蹤自己的 X List，可加入 `SOCIALDATA_API_KEY`（約 `$3–4/月`）或 `X_BEARER_TOKEN`。
 
 ---
 

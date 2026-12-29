@@ -1619,18 +1619,126 @@ class DrafterAndCliTests(unittest.TestCase):
             self.assertIn("30-Second Scan", out_ja.getvalue())
             self.assertIn("configured language (ja)", err_ja.getvalue())
 
-            # 4. Standalone `brief morning` with no AGENT_CMD/LLM_API_KEY fails fast without touching network
-            err_nodraft = io.StringIO()
+            # 4. Standalone `brief morning` with no AGENT_CMD/LLM_API_KEY/local agent auto-renders
+            #    the read-only Live Cloud Signal Radar (with upfront notice + X Quick Radar + exit 0)
+            #    without mutating dedup state.
+            fake_payload = {
+                "kind": "morning",
+                "date": "2026-12-29",
+                "included_weekly": True,
+                "language": "zh",
+                "source_errors": {},
+                "x": {
+                    "items": [
+                        {
+                            "author_handle": f"builder{i}",
+                            "url": f"https://x.com/builder{i}/status/{3000 + i}",
+                            "text": f"Builder signal #{i} on model evals and harnesses.",
+                        }
+                        for i in range(1, 11)
+                    ],
+                    "stats": {"fetched_at": "2026-12-29T04:53:00+00:00"},
+                },
+                "gh_hn": {
+                    "github": {
+                        "fresh_repos": [
+                            {
+                                "repo": "owner/demo-repo",
+                                "url": "https://github.com/owner/demo-repo",
+                                "language": "Python",
+                                "total_stars": "1,234",
+                                "period_stars": "120 stars today",
+                                "description": "Fast evaluation harness.",
+                            }
+                        ],
+                        "recurring_repos": [],
+                    },
+                    "hacker_news": {
+                        "items": [
+                            {
+                                "title": "Rust Compiler Speedups",
+                                "url": "https://example.org/rust",
+                                "hn_url": "https://news.ycombinator.com/item?id=99999",
+                                "points": 412,
+                                "num_comments": 88,
+                                "article_excerpt": "Compiler benchmark details.",
+                            }
+                        ]
+                    },
+                },
+                "podcast": {"episodes": []},
+                "blog": {"items": []},
+            }
+            out_radar = _TTYBuf()
+            err_radar = io.StringIO()
             with patch.dict(os.environ, {"TERM": "xterm-256color"}, clear=True), patch(
-                "builder_brief.drafter.prepare_morning_payload"
+                "builder_brief.cli.prepare_morning_payload",
+                return_value=fake_payload,
             ) as mock_prep:
-                with contextlib.redirect_stderr(err_nodraft):
-                    rc_nd = cli.main(["morning", "--user-dir", str(en_dir)])
-            self.assertEqual(rc_nd, 1)
-            mock_prep.assert_not_called()
-            self.assertIn("AGENT_CMD", err_nodraft.getvalue())
-            self.assertIn("LLM_API_KEY", err_nodraft.getvalue())
-            self.assertIn("brief morning --prepare", err_nodraft.getvalue())
+                with contextlib.redirect_stdout(out_radar), contextlib.redirect_stderr(err_radar):
+                    rc_nd = cli.main(["morning", "--user-dir", str(zh_dir)])
+            self.assertEqual(rc_nd, 0)
+            mock_prep.assert_called_once()
+            radar_plain = out_radar.getvalue()
+            self.assertIn("云端实时信号雷达", radar_plain)
+            self.assertIn("AGENT_CMD", radar_plain)
+            self.assertIn("brief morning --demo", radar_plain)
+            self.assertIn("短讯雷达", radar_plain)
+            self.assertIn("@builder8", radar_plain)
+            self.assertNotIn("412 points", radar_plain)
+            self.assertFalse((zh_dir / "state" / "morning_state.json").exists())
+
+            # 5. Standalone `brief deep` with no drafter still fails fast without touching network
+            err_deep = io.StringIO()
+            with patch.dict(os.environ, {"TERM": "xterm-256color"}, clear=True), patch(
+                "builder_brief.drafter.prepare_yt_payload"
+            ) as mock_yt_prep:
+                with contextlib.redirect_stderr(err_deep):
+                    rc_deep = cli.main(["deep", "https://youtu.be/dQw4w9WgXcQ", "--user-dir", str(en_dir)])
+            self.assertEqual(rc_deep, 1)
+            mock_yt_prep.assert_not_called()
+            self.assertIn("AGENT_CMD", err_deep.getvalue())
+            self.assertIn("LLM_API_KEY", err_deep.getvalue())
+            self.assertIn("brief deep <url> --prepare", err_deep.getvalue())
+            self.assertIn("brief deep --demo", err_deep.getvalue())
+
+    def test_auto_detects_local_agent_cli_and_respects_precedence_and_opt_out(self) -> None:
+        from builder_brief.drafter import detect_local_agent_cmd, resolve_effective_drafter
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            bin_dir = tmp_path / "bin"
+            bin_dir.mkdir()
+            u_dir = _seed_user_dir(tmp_path / "u")
+            fake_claude = bin_dir / ("claude.cmd" if os.name == "nt" else "claude")
+            fake_claude.write_text("#!/bin/sh\necho ok\n", encoding="utf-8")
+            if os.name != "nt":
+                fake_claude.chmod(0o755)
+
+            # Empty PATH => no auto-detection
+            self.assertIsNone(detect_local_agent_cmd({"PATH": ""}))
+
+            # Installed local CLI on PATH => auto-detected
+            env_with_bin = {"PATH": str(bin_dir)}
+            if os.name == "nt":
+                env_with_bin["PATHEXT"] = ".CMD;.EXE;.BAT"
+            self.assertEqual(detect_local_agent_cmd(env_with_bin), ("claude", "claude -p"))
+            self.assertEqual(resolve_effective_drafter(u_dir, env=env_with_bin), ("auto_agent_cmd", "claude -p"))
+
+            # Opt-out flag disables auto-detection
+            self.assertIsNone(
+                resolve_effective_drafter(u_dir, env={**env_with_bin, "BUILDER_BRIEF_NO_AUTO_AGENT": "1"})
+            )
+
+            # Explicit AGENT_CMD and LLM_API_KEY take precedence over auto-detected CLI
+            self.assertEqual(
+                resolve_effective_drafter(u_dir, env={**env_with_bin, "AGENT_CMD": "my-agent --run"}),
+                ("agent_cmd", "my-agent --run"),
+            )
+            self.assertEqual(
+                resolve_effective_drafter(u_dir, env={**env_with_bin, "LLM_API_KEY": "sk-test-123"}),
+                ("llm_api_key", "auto"),
+            )
 
 
 if __name__ == "__main__":

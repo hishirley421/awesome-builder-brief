@@ -181,7 +181,7 @@ brief morning --demo              # add --raw or pipe to file for pure standard 
 | `brief config <show\|set>` | Print boxed config panel (or `--json`), or atomically update a schema-validated setting |
 | `brief doctor [--online]` | Check Python version, config, timezone, optional keys, and live feed/YouTube caption connectivity |
 
-> **Zero-Key Cloud Feeds vs. Standalone CLI Drafting & BYOK**: Starter sources (X, YouTube, Blog RSS, and GitHub & HN) run free (`$0`) via the rolling central `feeds` branch (`--demo`, `brief doctor --online`, and Agent Skill `--prepare` need 0 keys; Blog RSS and GitHub & HN also fetch live locally with 0 keys). To draft live briefs directly from a standalone terminal (`brief morning` / `brief deep`), set `AGENT_CMD` (e.g., `claude -p` or `codex exec -`) or `LLM_API_KEY` in `~/.awesome-builder-brief/.env`. To track your own X List live, add `SOCIALDATA_API_KEY` (~`$3–4/mo`) or `X_BEARER_TOKEN` (optional `YOUTUBE_DATA_API_KEY` for custom YouTube channels).
+> **Zero-Key Cloud Feeds vs. Standalone CLI Drafting & BYOK**: Starter sources (X, YouTube, Blog RSS, and GitHub & HN) run free (`$0`) via the rolling central `feeds` branch. Standalone `brief morning` auto-detects installed local Agent CLIs (`claude` / `codex`) and, when no model or key is configured, automatically renders today's read-only **Live Cloud Signal Radar** with an upfront setup guide and `--demo` preview hint. To draft full AI-compiled editions in your preferred language/model, set `AGENT_CMD` (e.g., `claude -p` or `codex exec -`) or `LLM_API_KEY` in `~/.awesome-builder-brief/.env`. To track your own X List live, add `SOCIALDATA_API_KEY` (~`$3–4/mo`) or `X_BEARER_TOKEN` (optional `YOUTUBE_DATA_API_KEY` for custom YouTube channels).
 
 ---
 

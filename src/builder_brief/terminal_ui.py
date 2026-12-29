@@ -1656,13 +1656,644 @@ def render_markdown_for_terminal(
     return "\n".join(out)
 
 
+_RADAR_HTML_TAG_RE = re.compile(r"</?[A-Za-z][A-Za-z0-9_-]*(?:\s+[^<>]*)?/?>")
+_RADAR_HTML_ENTITY_RE = re.compile(r"&(?:#\d+|#x[0-9a-fA-F]+|[A-Za-z]{2,12});")
+_RADAR_I18N: dict[str, dict[str, str]] = {
+    "en": {
+        "box_title": "Live Cloud Signal Radar (0-Key · No Local LLM Detected)",
+        "k_status": "Status",
+        "v_status": "No local Agent CLI (claude / codex) or LLM_API_KEY detected; rendering today's live cloud feed directly (read-only).",
+        "k_lang": "Language",
+        "v_lang": "Entries stay in source language without an LLM. Configure a model to compile full digests in '{lang}'.",
+        "sec_upgrade": "Upgrade to AI-Compiled Brief",
+        "k_agent": "Local Agent",
+        "v_agent": "export AGENT_CMD=\"claude -p\"  (or \"codex exec -\", or install as a Skill in Antigravity / Claude Code / Cursor)",
+        "k_api": "API Key",
+        "v_api": "Set LLM_API_KEY (+ optional LLM_PROVIDER / LLM_MODEL) in ~/.awesome-builder-brief/.env",
+        "k_demo": "AI Demo",
+        "v_demo": "{demo_cmd}  (preview a full AI-compiled sample edition)",
+        "h1": "Live Cloud Signal Radar · {date} ({scope_label})",
+        "scope_morning": "Source-Language Feed",
+        "scope_x": "X Live Radar",
+        "scope_gh_hn": "GitHub & HN Live Radar",
+        "scope_podcast": "Weekly Podcasts",
+        "scope_blog": "Weekly Blogs",
+        "sec_x": "X Deep Debates (Live Top {n})",
+        "sec_x_radar": "Quick Radar",
+        "sec_gh": "GitHub Trending Newcomers",
+        "sec_gh_still": "Still Trending",
+        "sec_hn": "Hacker News Top 8",
+        "sec_pod": "Weekly Podcast Shortlist",
+        "sec_blog": "Weekly Blog Shortlist",
+        "sec_sources": "Sources",
+        "col_channel": "Channel",
+        "col_blog": "Blog",
+        "col_title": "Title",
+        "col_duration": "Duration",
+        "col_published": "Published",
+        "hn_link": "HN discussion",
+        "first_featured": "first featured {date}",
+        "degraded": "Source temporarily unavailable today ({err}).",
+        "quote_notice": (
+            "> **Live Cloud Signal Radar (0-Key · No LLM):** No local Agent CLI (`claude` / `codex`) or `LLM_API_KEY` was detected, "
+            "so entries are shown directly in their original source language (read-only). "
+            "Set `AGENT_CMD=\"claude -p\"` (or `LLM_API_KEY` in `~/.awesome-builder-brief/.env`) for full AI-compiled digests in `{lang}`, "
+            "or run `{demo_cmd}` to preview an AI-compiled sample."
+        ),
+        "src_prefix": "Date",
+        "src_x": "X items",
+        "src_gh": "GitHub new",
+        "src_hn": "HN stories",
+        "src_weekly": "Weekly items",
+        "src_pod": "podcasts",
+        "src_blog": "blogs",
+        "src_paywall": "Excerpt-only / paywalled",
+        "src_feed": "Feed updated",
+    },
+    "zh": {
+        "box_title": "云端实时信号雷达（0 密钥直读 · 未检测到本机模型）",
+        "k_status": "状态",
+        "v_status": "未检测到本机 Agent CLI（claude / codex）或 LLM_API_KEY，已自动为您直读 GitHub Actions 云端最新实时数据（只读，不写入去重账本）。",
+        "k_lang": "语言说明",
+        "v_lang": "未接入大模型编译与翻译，条目正文保持信源原语言（英文为主）；接入模型后将自动按配置语言（{lang}）深度精编。",
+        "sec_upgrade": "升级 AI 深度编译版",
+        "k_agent": "复用本机订阅",
+        "v_agent": "export AGENT_CMD=\"claude -p\"  （或 \"codex exec -\"；亦可在 Antigravity / Claude Code / Cursor 中装为 Skill 直接用订阅）",
+        "k_api": "配置 API Key",
+        "v_api": "在 ~/.awesome-builder-brief/.env 设置 LLM_API_KEY（支持自定义 Gemini / Claude / OpenAI 等前沿模型）",
+        "k_demo": "查看深度示例",
+        "v_demo": "{demo_cmd}  （预览 AI 深度编译后的完整早报排版效果）",
+        "h1": "云端实时信号雷达 · {date}（{scope_label}）",
+        "scope_morning": "原文直出",
+        "scope_x": "X 实时雷达",
+        "scope_gh_hn": "GitHub 与 HN 实时雷达",
+        "scope_podcast": "本周播客清单",
+        "scope_blog": "本周博客清单",
+        "sec_x": "X 热门原推（Top {n}）",
+        "sec_x_radar": "短讯雷达",
+        "sec_gh": "GitHub 今日飙升新星",
+        "sec_gh_still": "仍在榜",
+        "sec_hn": "Hacker News 热榜 Top 8",
+        "sec_pod": "本周播客清单",
+        "sec_blog": "本周博客清单",
+        "sec_sources": "数据来源",
+        "col_channel": "频道",
+        "col_blog": "博客",
+        "col_title": "标题",
+        "col_duration": "时长",
+        "col_published": "发布日期",
+        "hn_link": "HN 讨论",
+        "first_featured": "首次上榜 {date}",
+        "degraded": "该信源今日暂时不可用（{err}）。",
+        "quote_notice": (
+            "> **云端实时信号雷达（0 密钥 · 未接入本地模型）：** 未检测到本机 Agent CLI（`claude` / `codex`）或 `LLM_API_KEY`，"
+            "已自动直读今日云端原文数据（只读）。设置 `AGENT_CMD=\"claude -p\"` 或在 `~/.awesome-builder-brief/.env` 配置 `LLM_API_KEY` "
+            "即可按 `{lang}` 生成 AI 深度编译版，或运行 `{demo_cmd}` 查看 AI 深度编译示例。"
+        ),
+        "src_prefix": "日期",
+        "src_x": "X 条目",
+        "src_gh": "GitHub 新星",
+        "src_hn": "HN 热帖",
+        "src_weekly": "本周清单",
+        "src_pod": "播客",
+        "src_blog": "博客",
+        "src_paywall": "付费墙/仅摘录",
+        "src_feed": "云端快照",
+    },
+    "zh-tw": {
+        "box_title": "雲端即時訊號雷達（0 金鑰直讀 · 未偵測到本機模型）",
+        "k_status": "狀態",
+        "v_status": "未偵測到本機 Agent CLI（claude / codex）或 LLM_API_KEY，已自動直讀 GitHub Actions 雲端最新資料（唯讀，不寫入去重帳本）。",
+        "k_lang": "語言說明",
+        "v_lang": "未接入大模型編譯與翻譯，條目內文維持信源原語言；接入模型後將依設定語言（{lang}）自動產出深度精編版。",
+        "sec_upgrade": "升級 AI 深度編譯版",
+        "k_agent": "重用本機訂閱",
+        "v_agent": "export AGENT_CMD=\"claude -p\"  （或 \"codex exec -\"；亦可在 Antigravity / Claude Code / Cursor 裝為 Skill）",
+        "k_api": "設定 API Key",
+        "v_api": "於 ~/.awesome-builder-brief/.env 設定 LLM_API_KEY（可自訂 Gemini / Claude / OpenAI 模型）",
+        "k_demo": "查看深度範例",
+        "v_demo": "{demo_cmd}  （預覽 AI 深度編譯後的完整早報範例）",
+        "h1": "雲端即時訊號雷達 · {date}（{scope_label}）",
+        "scope_morning": "原文直出",
+        "scope_x": "X 即時雷達",
+        "scope_gh_hn": "GitHub 與 HN 即時雷達",
+        "scope_podcast": "本週 Podcast 清單",
+        "scope_blog": "本週部落格清單",
+        "sec_x": "X 熱門原貼（Top {n}）",
+        "sec_x_radar": "短訊雷達",
+        "sec_gh": "GitHub 今日飆升新星",
+        "sec_gh_still": "仍在榜",
+        "sec_hn": "Hacker News 熱榜 Top 8",
+        "sec_pod": "本週 Podcast 清單",
+        "sec_blog": "本週部落格清單",
+        "sec_sources": "資料來源",
+        "col_channel": "頻道",
+        "col_blog": "部落格",
+        "col_title": "標題",
+        "col_duration": "時長",
+        "col_published": "發布日期",
+        "hn_link": "HN 討論",
+        "first_featured": "首次上榜 {date}",
+        "degraded": "該來源今日暫時無法存取（{err}）。",
+        "quote_notice": (
+            "> **雲端即時訊號雷達（0 金鑰 · 未接入本機模型）：** 未偵測到本機 Agent CLI（`claude` / `codex`）或 `LLM_API_KEY`，"
+            "已自動直讀今日雲端原文資料（唯讀）。設定 `AGENT_CMD=\"claude -p\"` 或於 `~/.awesome-builder-brief/.env` 設定 `LLM_API_KEY` "
+            "即可依 `{lang}` 產出 AI 深度編譯版，或執行 `{demo_cmd}` 預覽範例。"
+        ),
+        "src_prefix": "日期",
+        "src_x": "X 條目",
+        "src_gh": "GitHub 新星",
+        "src_hn": "HN 熱帖",
+        "src_weekly": "本週清單",
+        "src_pod": "Podcast",
+        "src_blog": "部落格",
+        "src_paywall": "付費牆/僅摘錄",
+        "src_feed": "雲端快照",
+    },
+    "ja": {
+        "box_title": "クラウド最新シグナルレーダー（0 キー直読 · ローカルモデル未検出）",
+        "k_status": "状態",
+        "v_status": "ローカル Agent CLI（claude / codex）および LLM_API_KEY が未設定のため、GitHub Actions の最新フィードを直接表示しています（読み取り専用）。",
+        "k_lang": "言語について",
+        "v_lang": "LLM 未接続のため本文は元ソース言語（主に英語）のまま表示されます。モデル設定後は '{lang}' で要約・翻訳されます。",
+        "sec_upgrade": "AI 要約版へアップグレード",
+        "k_agent": "ローカル CLI",
+        "v_agent": "export AGENT_CMD=\"claude -p\"  （または \"codex exec -\" / Antigravity・Claude Code・Cursor の Skill として利用）",
+        "k_api": "API キー設定",
+        "v_api": "~/.awesome-builder-brief/.env に LLM_API_KEY を設定（Gemini / Claude / OpenAI など任意モデル対応）",
+        "k_demo": "AI 完成デモ",
+        "v_demo": "{demo_cmd}  （AI 要約済みのサンプル出力を確認）",
+        "h1": "クラウド最新シグナルレーダー · {date}（{scope_label}）",
+        "scope_morning": "原文直読",
+        "scope_x": "X レーダー",
+        "scope_gh_hn": "GitHub & HN レーダー",
+        "scope_podcast": "今週のポッドキャスト",
+        "scope_blog": "今週のブログ",
+        "sec_x": "X 注目ポスト（Top {n}）",
+        "sec_x_radar": "クイックレーダー",
+        "sec_gh": "GitHub Trending 新着",
+        "sec_gh_still": "継続トレンド",
+        "sec_hn": "Hacker News Top 8",
+        "sec_pod": "今週のポッドキャスト一覧",
+        "sec_blog": "今週のブログ一覧",
+        "sec_sources": "ソース",
+        "col_channel": "チャンネル",
+        "col_blog": "ブログ",
+        "col_title": "タイトル",
+        "col_duration": "時間",
+        "col_published": "公開日",
+        "hn_link": "HN 議論",
+        "first_featured": "初掲載 {date}",
+        "degraded": "このソースは一時的に取得できませんでした（{err}）。",
+        "quote_notice": (
+            "> **クラウド最新シグナルレーダー（0 キー · LLM なし）：** ローカル Agent CLI（`claude` / `codex`）または `LLM_API_KEY` が未設定のため、"
+            "最新クラウドフィードを原文のまま表示しています（読み取り専用）。`AGENT_CMD=\"claude -p\"` または `~/.awesome-builder-brief/.env` の `LLM_API_KEY` を設定すると "
+            "`{lang}` で AI 要約版を生成できます。完成サンプルは `{demo_cmd}` で確認できます。"
+        ),
+        "src_prefix": "日付",
+        "src_x": "X 件数",
+        "src_gh": "GitHub 新着",
+        "src_hn": "HN 記事",
+        "src_weekly": "週次一覧",
+        "src_pod": "ポッドキャスト",
+        "src_blog": "ブログ",
+        "src_paywall": "有料壁/抜粋のみ",
+        "src_feed": "フィード更新",
+    },
+    "fr": {
+        "box_title": "Radar Cloud en direct (0 clé · Aucun modèle local détecté)",
+        "k_status": "Statut",
+        "v_status": "Aucun Agent CLI local (claude / codex) ni LLM_API_KEY détecté : affichage direct du flux cloud GitHub Actions du jour (lecture seule).",
+        "k_lang": "Langue",
+        "v_lang": "Sans LLM pour traduire, les entrées restent en langue source. Configurez un modèle pour rédiger en '{lang}'.",
+        "sec_upgrade": "Passer à l'édition rédigée par IA",
+        "k_agent": "Agent local",
+        "v_agent": "export AGENT_CMD=\"claude -p\"  (ou \"codex exec -\", ou via Skill Antigravity / Claude Code / Cursor)",
+        "k_api": "Clé API",
+        "v_api": "Définissez LLM_API_KEY (+ LLM_PROVIDER / LLM_MODEL) dans ~/.awesome-builder-brief/.env",
+        "k_demo": "Démo IA",
+        "v_demo": "{demo_cmd}  (prévisualiser un exemple complet rédigé par IA)",
+        "h1": "Radar Cloud en direct · {date} ({scope_label})",
+        "scope_morning": "Flux source direct",
+        "scope_x": "Radar X",
+        "scope_gh_hn": "Radar GitHub & HN",
+        "scope_podcast": "Podcasts de la semaine",
+        "scope_blog": "Blogs de la semaine",
+        "sec_x": "X Discussions majeures (Top {n})",
+        "sec_x_radar": "Radar rapide",
+        "sec_gh": "GitHub Trending — Nouveaux dépôts",
+        "sec_gh_still": "Toujours en tendance",
+        "sec_hn": "Hacker News Top 8",
+        "sec_pod": "Sélection Podcasts de la semaine",
+        "sec_blog": "Sélection Blogs de la semaine",
+        "sec_sources": "Sources",
+        "col_channel": "Chaîne",
+        "col_blog": "Blog",
+        "col_title": "Titre",
+        "col_duration": "Durée",
+        "col_published": "Date",
+        "hn_link": "Discussion HN",
+        "first_featured": "première apparition {date}",
+        "degraded": "Source temporairement indisponible aujourd'hui ({err}).",
+        "quote_notice": (
+            "> **Radar Cloud en direct (0 clé · sans LLM) :** Aucun Agent CLI local (`claude` / `codex`) ni `LLM_API_KEY` détecté ; "
+            "les entrées sont affichées en langue d'origine (lecture seule). Définissez `AGENT_CMD=\"claude -p\"` ou `LLM_API_KEY` dans "
+            "`~/.awesome-builder-brief/.env` pour générer un brief complet en `{lang}`, ou lancez `{demo_cmd}`."
+        ),
+        "src_prefix": "Date",
+        "src_x": "Posts X",
+        "src_gh": "Nouveaux GitHub",
+        "src_hn": "Articles HN",
+        "src_weekly": "Sélection hebdo",
+        "src_pod": "podcasts",
+        "src_blog": "blogs",
+        "src_paywall": "Extrait / paywall",
+        "src_feed": "Flux mis à jour",
+    },
+}
+
+
+def _resolve_radar_locale(language: str) -> str:
+    raw = (language or "en").strip().lower().replace("_", "-")
+    if raw.startswith("bilingual:"):
+        raw = raw.split(":", 1)[1].strip()
+    elif raw == "bilingual":
+        return "zh"
+    if raw in ("zh-tw", "zh-hk", "zh-hant") or "traditional" in raw:
+        return "zh-tw"
+    if raw.startswith("zh") or "chinese" in raw or "中文" in raw:
+        return "zh"
+    if raw.startswith("ja") or "japanese" in raw or "日本" in raw:
+        return "ja"
+    if raw.startswith("fr") or "french" in raw or "français" in raw:
+        return "fr"
+    return "en"
+
+
+def _clean_radar_prose(text: str, *, max_chars: int = 240) -> str:
+    cleaned = _RADAR_HTML_TAG_RE.sub("", str(text or ""))
+    cleaned = _RADAR_HTML_ENTITY_RE.sub(" ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    # Prevent accidental raw HN score leak strings in excerpts
+    cleaned = re.sub(r"\b(\d+)\s+points?\b", r"\1 pts", cleaned, flags=re.IGNORECASE)
+    if len(cleaned) > max_chars:
+        cut = cleaned[: max_chars - 1]
+        # Avoid chopping inside a word or bare URL; back off to last space when reasonable.
+        last_sp = cut.rfind(" ")
+        if last_sp >= max(24, int(max_chars * 0.55)):
+            cut = cut[:last_sp]
+        # Strip any dangling bare URL prefix left at the truncation boundary.
+        cut = re.sub(r"\s*https?://\S*$", "", cut)
+        cleaned = cut.rstrip(" ,;:-(") + "…"
+    return cleaned
+
+
+def _short_channel_label(name: str) -> str:
+    raw = str(name or "").strip()
+    if ":" in raw:
+        raw = raw.split(":", 1)[0].strip()
+    if '"' in raw:
+        raw = raw.split('"', 1)[0].strip()
+    if len(raw) > 22:
+        raw = raw[:21].rstrip() + "…"
+    return raw.replace(" ", "\u00a0") or "Podcast"
+
+
+def _short_blog_label(name: str) -> str:
+    raw = str(name or "").strip()
+    if "(" in raw:
+        raw = raw.split("(", 1)[0].strip()
+    if len(raw) > 22:
+        raw = raw[:21].rstrip() + "…"
+    return raw.replace(" ", "\u00a0") or "Blog"
+
+
+def _format_duration_nbsp(duration_seconds: Any) -> str:
+    try:
+        secs = max(0, int(duration_seconds or 0))
+    except (TypeError, ValueError):
+        return "—"
+    mins = secs // 60
+    h, m = divmod(mins, 60)
+    if h:
+        return f"{h}h\u00a0{m:02d}m"
+    return f"{max(1, m)}m"
+
+
+def _demo_cmd_for_scope(target: str) -> str:
+    t = (target or "morning").strip().lower()
+    if t in ("x", "gh-hn", "blog"):
+        return f"brief morning {t} --demo"
+    if t in ("podcast", "podcast-week"):
+        return "brief morning podcast --demo"
+    return "brief morning --demo"
+
+
+def render_live_radar_notice(
+    *,
+    language: str = "en",
+    target: str = "morning",
+    width: int = 92,
+    color: bool = True,
+) -> str:
+    """Render the upfront boxed notice when running in 0-key live cloud radar mode."""
+    loc = _RADAR_I18N[_resolve_radar_locale(language)]
+    demo_cmd = _demo_cmd_for_scope(target)
+    lang_label = (language or "en").strip() or "en"
+    sections: list[tuple[str, list[tuple[str, str]]]] = [
+        (
+            "",
+            [
+                (loc["k_status"], loc["v_status"]),
+                (loc["k_lang"], loc["v_lang"].format(lang=lang_label)),
+            ],
+        ),
+        (
+            loc["sec_upgrade"],
+            [
+                (loc["k_agent"], loc["v_agent"]),
+                (loc["k_api"], loc["v_api"]),
+                (loc["k_demo"], loc["v_demo"].format(demo_cmd=demo_cmd)),
+            ],
+        ),
+    ]
+    wrap_keys = frozenset({loc["k_status"], loc["k_lang"], loc["k_agent"], loc["k_api"], loc["k_demo"]})
+    return _build_sectioned_box(
+        loc["box_title"],
+        sections,
+        width=max(68, int(width)),
+        color=color,
+        border_rgb=(71, 85, 105),
+        title_rgb=(245, 158, 11),
+        wrap_keys=wrap_keys,
+    )
+
+
+def build_live_signal_radar_markdown(
+    target: str,
+    payload: Mapping[str, Any],
+    *,
+    language: str = "en",
+    include_notice_quote: bool = False,
+) -> str:
+    """Format a read-only prepared payload into pure standard Markdown live signal radar.
+
+    Aligns item counts with ``SKILL.md`` / ``prompts/*.md`` (X Top 7 + Quick Radar,
+    GitHub all newcomers + still trending, HN Top 8 without raw scores, full weekly
+    podcast and blog tables), while preserving pure standard Markdown invariants.
+    """
+    t = (target or str(payload.get("kind") or "morning")).strip().lower()
+    loc = _RADAR_I18N[_resolve_radar_locale(language)]
+    lang_label = (language or "en").strip() or "en"
+    date_str = str(payload.get("date") or "").strip() or "today"
+    demo_cmd = _demo_cmd_for_scope(t)
+
+    scope_map = {
+        "morning": loc["scope_morning"],
+        "x": loc["scope_x"],
+        "gh-hn": loc["scope_gh_hn"],
+        "podcast-week": loc["scope_podcast"],
+        "podcast": loc["scope_podcast"],
+        "blog": loc["scope_blog"],
+    }
+    scope_label = scope_map.get(t, loc["scope_morning"])
+
+    lines: list[str] = [f"# {loc['h1'].format(date=date_str, scope_label=scope_label)}", ""]
+    if include_notice_quote:
+        lines.append(loc["quote_notice"].format(lang=lang_label, demo_cmd=demo_cmd))
+        lines.append("")
+
+    source_errors = payload.get("source_errors") if isinstance(payload.get("source_errors"), Mapping) else {}
+
+    # Resolve sub-payloads uniformly for both unified morning and standalone scopes
+    x_sec = payload.get("x") if t == "morning" else (payload if t == "x" else None)
+    gh_hn_sec = payload.get("gh_hn") if t == "morning" else (payload if t == "gh-hn" else None)
+    pod_sec = payload.get("podcast") if t == "morning" else (payload if t in ("podcast-week", "podcast") else None)
+    blog_sec = payload.get("blog") if t == "morning" else (payload if t == "blog" else None)
+
+    x_total = 0
+    gh_new_total = 0
+    hn_total = 0
+    pod_total = 0
+    blog_total = 0
+    paywalled_ids: list[str] = []
+    fetched_at_candidates: list[str] = []
+
+    def _note_fetched_at(sec: Any) -> None:
+        if isinstance(sec, Mapping):
+            st = sec.get("stats") if isinstance(sec.get("stats"), Mapping) else {}
+            ts = str(st.get("fetched_at") or st.get("pool_generated_at") or "").strip()
+            if ts:
+                fetched_at_candidates.append(ts[:19].replace("T", " ") + " UTC")
+
+    # 1. X Deep Debates + Quick Radar
+    if isinstance(x_sec, Mapping):
+        _note_fetched_at(x_sec)
+        x_items = [it for it in (x_sec.get("items") or []) if isinstance(it, Mapping)]
+        x_total = len(x_items)
+        main_cap = 10 if t == "x" else 7
+        main_items = x_items[:main_cap]
+        radar_items = x_items[main_cap : main_cap + 5]
+        if main_items:
+            lines.append(f"## {loc['sec_x'].format(n=len(main_items))}")
+            lines.append("")
+            for idx, it in enumerate(main_items, 1):
+                handle = str(it.get("author_handle") or "builder").lstrip("@")
+                url = str(it.get("url") or "").strip()
+                art_title = _clean_radar_prose(str(it.get("article_title") or ""), max_chars=120)
+                body_raw = str(it.get("text") or "").strip() or str(it.get("article_text") or "").strip()
+                body = _clean_radar_prose(body_raw, max_chars=240)
+                heading_title = f"@{handle}: {art_title}" if art_title else f"@{handle}"
+                if url:
+                    lines.append(f"### {idx}. [{heading_title}]({url})")
+                else:
+                    lines.append(f"### {idx}. {heading_title}")
+                lines.append("")
+                if body:
+                    lines.append(body)
+                    lines.append("")
+        if radar_items:
+            lines.append(f"## {loc['sec_x_radar']}")
+            lines.append("")
+            for it in radar_items:
+                handle = str(it.get("author_handle") or "builder").lstrip("@")
+                url = str(it.get("url") or "").strip()
+                art_title = _clean_radar_prose(str(it.get("article_title") or ""), max_chars=90)
+                snippet_src = art_title or str(it.get("text") or "")
+                snippet = _clean_radar_prose(snippet_src, max_chars=150)
+                if url:
+                    lines.append(f"- [@{handle}]({url}): {snippet or 'See post.'}")
+                else:
+                    lines.append(f"- @{handle}: {snippet or 'See post.'}")
+            lines.append("")
+    elif t == "morning" and source_errors.get("x"):
+        lines.append(f"## {loc['sec_x'].format(n=0)}")
+        lines.append("")
+        lines.append(loc["degraded"].format(err=_clean_radar_prose(str(source_errors["x"]), max_chars=120)))
+        lines.append("")
+
+    # 2. GitHub Trending + Hacker News Top 8
+    if isinstance(gh_hn_sec, Mapping):
+        _note_fetched_at(gh_hn_sec)
+        gh_block = gh_hn_sec.get("github") if isinstance(gh_hn_sec.get("github"), Mapping) else {}
+        hn_block = gh_hn_sec.get("hacker_news") if isinstance(gh_hn_sec.get("hacker_news"), Mapping) else {}
+        fresh_repos = [r for r in (gh_block.get("fresh_repos") or []) if isinstance(r, Mapping)]
+        recurring_repos = [r for r in (gh_block.get("recurring_repos") or []) if isinstance(r, Mapping)]
+        if not fresh_repos and not recurring_repos:
+            fresh_repos = [r for r in (gh_block.get("repos") or []) if isinstance(r, Mapping)]
+        gh_new_total = len(fresh_repos)
+
+        if fresh_repos:
+            lines.append(f"## {loc['sec_gh']}")
+            lines.append("")
+            for idx, repo in enumerate(fresh_repos[:10], 1):
+                rname = str(repo.get("repo") or "").strip()
+                rurl = str(repo.get("url") or "").strip()
+                rlang = str(repo.get("language") or "Other").strip() or "Other"
+                stars = str(repo.get("total_stars") or "0").strip()
+                delta = str(repo.get("period_stars") or "").strip()
+                meta_parts = [rlang, f"★ {stars}"]
+                if delta:
+                    meta_parts.append(delta)
+                meta_str = " · ".join(meta_parts)
+                if rurl:
+                    lines.append(f"### {idx}. [{rname}]({rurl}) ({meta_str})")
+                else:
+                    lines.append(f"### {idx}. {rname} ({meta_str})")
+                lines.append("")
+                desc = _clean_radar_prose(str(repo.get("description") or ""), max_chars=240)
+                if desc:
+                    lines.append(desc)
+                    lines.append("")
+
+        if recurring_repos:
+            lines.append(f"## {loc['sec_gh_still']}")
+            lines.append("")
+            for repo in recurring_repos:
+                rname = str(repo.get("repo") or "").strip()
+                rurl = str(repo.get("url") or "").strip()
+                rlang = str(repo.get("language") or "Other").strip() or "Other"
+                stars = str(repo.get("total_stars") or "0").strip()
+                delta = str(repo.get("period_stars") or "").strip()
+                prev_d = str(repo.get("prev_date") or "").strip()
+                desc = _clean_radar_prose(str(repo.get("description") or ""), max_chars=140)
+                meta = f"{rlang} · ★ {stars}" + (f" · {delta}" if delta else "")
+                suffix = f" ({loc['first_featured'].format(date=prev_d)})" if prev_d else ""
+                if rurl:
+                    lines.append(f"- [{rname}]({rurl}) ({meta}): {desc}{suffix}")
+                else:
+                    lines.append(f"- {rname} ({meta}): {desc}{suffix}")
+            lines.append("")
+
+        hn_items = [st for st in (hn_block.get("items") or []) if isinstance(st, Mapping)]
+        hn_total = len(hn_items[:8])
+        if hn_items:
+            lines.append(f"## {loc['sec_hn']}")
+            lines.append("")
+            for idx, st in enumerate(hn_items[:8], 1):
+                title = _clean_radar_prose(str(st.get("title") or "").strip(), max_chars=180)
+                surl = str(st.get("url") or st.get("hn_url") or "").strip()
+                hn_url = str(st.get("hn_url") or "").strip()
+                if surl:
+                    lines.append(f"### {idx}. [{title}]({surl})")
+                else:
+                    lines.append(f"### {idx}. {title}")
+                lines.append("")
+                excerpt = _clean_radar_prose(str(st.get("article_excerpt") or ""), max_chars=210)
+                if excerpt and "javascript is disabled" not in excerpt.lower():
+                    body_line = excerpt
+                else:
+                    top_comments = st.get("top_comments") if isinstance(st.get("top_comments"), list) else []
+                    first_c = next((c for c in top_comments if isinstance(c, Mapping) and str(c.get("text") or "").strip()), None)
+                    if first_c is not None:
+                        c_author = str(first_c.get("author") or "").lstrip("@")
+                        c_text = _clean_radar_prose(str(first_c.get("text") or ""), max_chars=180)
+                        body_line = f"`@{c_author}`: {c_text}" if c_author else c_text
+                    else:
+                        body_line = ""
+                if hn_url and hn_url != surl:
+                    hn_ref = f"[{loc['hn_link']}]({hn_url})"
+                    lines.append(f"{body_line} ({hn_ref})" if body_line else hn_ref)
+                    lines.append("")
+                elif body_line:
+                    lines.append(body_line)
+                    lines.append("")
+
+    # 3. Weekly Podcast Shortlist (full #1..#P, zero creator analytics)
+    if isinstance(pod_sec, Mapping):
+        _note_fetched_at(pod_sec)
+        episodes = [ep for ep in (pod_sec.get("episodes") or []) if isinstance(ep, Mapping)]
+        pod_total = len(episodes)
+        if episodes:
+            lines.append(f"## {loc['sec_pod']}")
+            lines.append("")
+            lines.append(f"| # | {loc['col_channel']} | {loc['col_title']} | {loc['col_duration']} |")
+            lines.append("| :--- | :--- | :--- | ---: |")
+            for idx, ep in enumerate(episodes, 1):
+                num = ep.get("radar_index") or idx
+                ch = _short_channel_label(str(ep.get("channel_name") or ep.get("channel_handle") or "Podcast"))
+                title = _clean_radar_prose(str(ep.get("title") or "Untitled"), max_chars=140).replace("|", "\\|")
+                eurl = str(ep.get("url") or "").strip()
+                dur = _format_duration_nbsp(ep.get("duration_seconds"))
+                title_cell = f"[{title}]({eurl})" if eurl else title
+                lines.append(f"| {num} | {ch} | {title_cell} | {dur} |")
+            lines.append("")
+
+    # 4. Weekly Blog Shortlist (full #(P+1)..#N)
+    if isinstance(blog_sec, Mapping):
+        _note_fetched_at(blog_sec)
+        b_items = [b for b in (blog_sec.get("items") or []) if isinstance(b, Mapping)]
+        blog_total = len(b_items)
+        if b_items:
+            lines.append(f"## {loc['sec_blog']}")
+            lines.append("")
+            lines.append(f"| # | {loc['col_blog']} | {loc['col_title']} | {loc['col_published']} |")
+            lines.append("| :--- | :--- | :--- | ---: |")
+            for idx, b in enumerate(b_items, 1):
+                num = b.get("radar_index") or (pod_total + idx)
+                if b.get("excerpt_only"):
+                    paywalled_ids.append(f"#{num}")
+                bname = _short_blog_label(str(b.get("blog_name") or b.get("blog_id") or "Blog"))
+                title = _clean_radar_prose(str(b.get("title") or "Untitled"), max_chars=140).replace("|", "\\|")
+                burl = str(b.get("url") or "").strip()
+                pub_raw = str(b.get("published_at") or "")[:10]
+                pub = pub_raw.replace("-", "\u2011") if pub_raw else "—"
+                title_cell = f"[{title}]({burl})" if burl else title
+                lines.append(f"| {num} | {bname} | {title_cell} | {pub} |")
+            lines.append("")
+
+    # 5. Sources footer
+    src_parts = [f"{loc['src_prefix']}: `{date_str}`"]
+    if x_total:
+        src_parts.append(f"{loc['src_x']}: `{x_total}`")
+    if gh_new_total:
+        src_parts.append(f"{loc['src_gh']}: `{gh_new_total}`")
+    if hn_total:
+        src_parts.append(f"{loc['src_hn']}: `{hn_total}`")
+    if pod_total or blog_total:
+        src_parts.append(
+            f"{loc['src_weekly']}: `{pod_total + blog_total}` (`{pod_total}` {loc['src_pod']}, `{blog_total}` {loc['src_blog']})"
+        )
+    if paywalled_ids:
+        src_parts.append(f"{loc['src_paywall']}: `{len(paywalled_ids)}` (`{', '.join(paywalled_ids)}`)")
+    if fetched_at_candidates:
+        src_parts.append(f"{loc['src_feed']}: `{fetched_at_candidates[0]}`")
+
+    lines.append(f"## {loc['sec_sources']}")
+    lines.append("")
+    lines.append(" · ".join(src_parts))
+    return "\n".join(lines).rstrip() + "\n"
+
+
 __all__ = [
     "TAGLINE",
     "WallBreakerProgress",
+    "build_live_signal_radar_markdown",
     "compute_frame_interval",
     "render_config_panel",
     "render_doctor_panel",
     "render_home_screen",
+    "render_live_radar_notice",
     "render_logo",
     "render_markdown_for_terminal",
     "render_wall_breaker_frame",

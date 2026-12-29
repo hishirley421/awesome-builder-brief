@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 from datetime import datetime
@@ -659,6 +660,60 @@ def _draft_via_rest(
     return text
 
 
+_AUTO_AGENT_CANDIDATES: tuple[tuple[str, str], ...] = (
+    ("claude", "claude -p"),
+    ("codex", "codex exec -"),
+)
+
+
+def detect_local_agent_cmd(env: Mapping[str, str] | None = None) -> tuple[str, str] | None:
+    """Detect an installed local agent CLI on PATH (claude / codex) for zero-key reuse.
+
+    Returns ``(binary_name, command_string)`` or ``None``. Disabled when
+    ``BUILDER_BRIEF_NO_AUTO_AGENT`` is set to a truthy value or when ``PATH`` is empty.
+    """
+    env_map = os.environ if env is None else env
+    if (env_map.get("BUILDER_BRIEF_NO_AUTO_AGENT") or "").strip().lower() in ("1", "true", "yes", "on"):
+        return None
+    search_path = (env_map.get("PATH") or "").strip()
+    if not search_path:
+        return None
+    for binary, cmd_str in _AUTO_AGENT_CANDIDATES:
+        if shutil.which(binary, path=search_path):
+            return (binary, cmd_str)
+    return None
+
+
+def resolve_effective_drafter(
+    user_dir: Path | None = None,
+    *,
+    env: Mapping[str, str] | None = None,
+) -> tuple[str, str] | None:
+    """Resolve the active drafter mode: ``('agent_cmd'|'llm_api_key'|'auto_agent_cmd', detail)``."""
+    base_env: dict[str, str] = {}
+    if user_dir is not None:
+        from builder_brief.config import load_env_file
+
+        for k, v in load_env_file(Path(user_dir) / ".env").items():
+            if v.strip():
+                base_env[k] = v
+    source_env = os.environ if env is None else env
+    for k, v in source_env.items():
+        if str(v or "").strip():
+            base_env[str(k)] = str(v)
+
+    agent_cmd = (base_env.get("AGENT_CMD") or "").strip()
+    if agent_cmd:
+        return ("agent_cmd", agent_cmd)
+    if (base_env.get("LLM_API_KEY") or "").strip():
+        provider = (base_env.get("LLM_PROVIDER") or "auto").strip() or "auto"
+        return ("llm_api_key", provider)
+    detected = detect_local_agent_cmd(base_env)
+    if detected is not None:
+        return ("auto_agent_cmd", detected[1])
+    return None
+
+
 def draft_from_payload(
     kind: str,
     payload: dict[str, Any],
@@ -667,7 +722,7 @@ def draft_from_payload(
     timeout: int = 300,
     repair_feedback: str | None = None,
 ) -> str:
-    """Draft a Markdown brief via AGENT_CMD or pure-requests REST without LLM SDKs."""
+    """Draft a Markdown brief via AGENT_CMD, pure-requests REST, or auto-detected local agent CLI."""
     cfg_env: Mapping[str, str] = env if env is not None else os.environ
     system_prompt, user_prompt = _build_prompts(kind, payload, repair_feedback=repair_feedback)
 
@@ -678,6 +733,11 @@ def draft_from_payload(
 
     if (cfg_env.get("LLM_API_KEY") or "").strip():
         return _draft_via_rest(cfg_env, system_prompt, user_prompt, timeout=timeout)
+
+    detected = detect_local_agent_cmd(cfg_env)
+    if detected is not None:
+        full_prompt = f"{system_prompt}\n\n---\n\n{user_prompt}" if system_prompt else user_prompt
+        return _draft_via_agent_cmd(detected[1], full_prompt, env=env, timeout=timeout)
 
     raise RuntimeError(
         "No headless drafter configured: set AGENT_CMD or LLM_API_KEY.\n"

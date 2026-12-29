@@ -424,13 +424,123 @@ class TestTerminalUI(unittest.TestCase):
             "notes": ["Free YouTube captions work directly on residential IPs; on cloud/VPS IPs set HTTPS_PROXY or YOUTUBE_TRANSCRIPT_API_KEY if fetches throttle."],
             "overall_ok": True,
         }
-        rendered = strip_ansi(render_doctor_panel(report, version="1.3.0", color=True, width=96))
+        rendered = strip_ansi(render_doctor_panel(report, version="1.3.1", color=True, width=96))
         self.assertIn("~/.awesome-builder-brief", rendered)
         self.assertNotIn(home_str, rendered)
         self.assertIn("YOUTUBE_DATA_API_KEY", rendered)
         self.assertIn("YOUTUBE_TRANSCRIPT_API_KEY", rendered)
         self.assertIn("delivery=in_chat", rendered)
         self.assertIn("fetches throttle.", rendered)
+
+    def test_live_signal_radar_notice_and_markdown_multilingual_and_verified(self) -> None:
+        from builder_brief.terminal_ui import (
+            _display_width,
+            build_live_signal_radar_markdown,
+            render_live_radar_notice,
+            strip_ansi,
+        )
+        from builder_brief.verify_digest import verify_digest_markdown
+
+        payload = {
+            "kind": "morning",
+            "date": "2026-12-29",
+            "included_weekly": True,
+            "source_errors": {},
+            "x": {
+                "items": [
+                    {
+                        "author_handle": f"dev{i}",
+                        "url": f"https://x.com/dev{i}/status/{5000 + i}",
+                        "text": f"<b>Signal {i}</b> improved by {i} points across benchmarks https://example.org/very-long-url-{i}",
+                    }
+                    for i in range(1, 13)
+                ],
+                "stats": {"fetched_at": "2026-12-29T04:53:03+00:00"},
+            },
+            "gh_hn": {
+                "github": {
+                    "fresh_repos": [
+                        {
+                            "repo": "acme/evals",
+                            "url": "https://github.com/acme/evals",
+                            "language": "Python",
+                            "total_stars": "4,200",
+                            "period_stars": "310 stars today",
+                            "description": "Deterministic eval runner.",
+                        }
+                    ],
+                    "recurring_repos": [
+                        {
+                            "repo": "acme/old-hot",
+                            "url": "https://github.com/acme/old-hot",
+                            "language": "Rust",
+                            "total_stars": "9,100",
+                            "period_stars": "90 stars today",
+                            "prev_date": "2026-12-26",
+                            "description": "Still trending engine.",
+                        }
+                    ],
+                },
+                "hacker_news": {
+                    "items": [
+                        {
+                            "title": "Zero-Copy IPC in Linux",
+                            "url": "https://example.org/ipc",
+                            "hn_url": "https://news.ycombinator.com/item?id=88001",
+                            "points": 512,
+                            "num_comments": 203,
+                            "article_excerpt": "Measured 12 points speedup with shared ring buffers.",
+                        }
+                    ]
+                },
+            },
+            "podcast": {
+                "episodes": [
+                    {
+                        "radar_index": 1,
+                        "channel_name": "No Priors: AI & Startups",
+                        "title": "Building Agents",
+                        "url": "https://www.youtube.com/watch?v=RW2ExRs1U3o",
+                        "duration_seconds": 3900,
+                    }
+                ]
+            },
+            "blog": {
+                "items": [
+                    {
+                        "radar_index": 2,
+                        "blog_name": "Armin Ronacher (Lucumr)",
+                        "title": "Endings and Beginnings",
+                        "url": "https://lucumr.pocoo.org/2026/12/27/endings-and-beginnings/",
+                        "published_at": "2026-12-27T00:00:00Z",
+                        "excerpt_only": True,
+                    }
+                ]
+            },
+        }
+
+        for lang, expected_radar_hdr in (
+            ("en", "## Quick Radar"),
+            ("zh", "## 短讯雷达"),
+            ("zh-TW", "## 短訊雷達"),
+            ("ja", "## クイックレーダー"),
+            ("fr", "## Radar rapide"),
+        ):
+            notice = render_live_radar_notice(language=lang, target="morning", width=92, color=True)
+            box_rows = [strip_ansi(r) for r in notice.splitlines() if strip_ansi(r).startswith(("┌", "│", "├", "└"))]
+            self.assertEqual({_display_width(r) for r in box_rows}, {92}, lang)
+            self.assertIn("brief morning --demo", strip_ansi(notice))
+
+            md = build_live_signal_radar_markdown("morning", payload, language=lang, include_notice_quote=True)
+            self.assertIn(expected_radar_hdr, md)
+            self.assertIn("@dev8", md)  # Quick Radar item #8
+            self.assertIn("No\u00a0Priors", md)
+            self.assertIn("2026\u201112\u201127", md)
+            self.assertIn("#2", md)  # paywall disclosure in Sources
+            self.assertNotIn("512 points", md)
+            self.assertNotIn("203 comments", md)
+            ok, errs = verify_digest_markdown("morning", md, payload, check_urls=True)
+            self.assertTrue(ok, f"Live radar markdown failed verifier for {lang}: {errs}")
 
 
 if __name__ == "__main__":

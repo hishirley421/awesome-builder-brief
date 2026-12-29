@@ -141,18 +141,18 @@ npx skills add hishirley421/awesome-builder-brief
     <br><sub><code>brief</code> — 终端欢迎页与破墙者实时进度条</sub>
   </td>
   <td align="center" width="50%" valign="top">
-    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-doctor-config-preview.webp" alt="brief doctor --online 与 brief config show 面板" width="400">
-    <br><sub><code>brief doctor --online</code> 与 <code>brief config show</code></sub>
+    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-doctor-config-preview-zh.webp" alt="brief doctor --online 与 brief config show 中文配置面板" width="400">
+    <br><sub><code>brief doctor --online</code> 与 <code>brief config show</code>（zh）</sub>
   </td>
 </tr>
 <tr>
   <td align="center" width="50%" valign="top">
-    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-morning-preview.webp" alt="brief morning 终端排版预览" width="400">
-    <br><sub><code>brief morning --demo</code> — 统一每日与每周早报雷达</sub>
+    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-morning-preview-zh.webp" alt="brief morning 中文终端排版预览" width="400">
+    <br><sub><code>brief morning --demo</code> — 2026-12-29 中文晨报合辑</sub>
   </td>
   <td align="center" width="50%" valign="top">
-    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-deep-preview.webp" alt="brief deep 终端排版预览" width="400">
-    <br><sub><code>brief deep --demo</code> — 经验证的播客与长文深度拆解</sub>
+    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-deep-preview-zh.webp" alt="brief deep 中文终端排版预览" width="400">
+    <br><sub><code>brief deep --demo</code> — 经验证的中文播客深度导读</sub>
   </td>
 </tr>
 </table>
@@ -181,7 +181,7 @@ brief morning --demo              # 加 --raw 或重定向至文件可输出纯�
 | `brief config <show\|set>` | 查看终端面板配置（或 `--json`），或按 Schema 安全更新配置项 |
 | `brief doctor [--online]` | 检查 Python 环境、配置文件、时区、可选密钥与在线公共源 / YouTube 字幕连通性 |
 
-> **零密钥云端公共源 vs. 独立 CLI 写稿与 BYOK**：默认起始信源（X、YouTube、博客 RSS 与 GitHub & HN）完全免费（`$0`，直读托管 `feeds` 公共源），`--demo`、`brief doctor --online` 以及 Agent Skill 调用的 `--prepare` 全程 0 密钥（博客 RSS 与 GitHub & HN 也支持本地 0 密钥实时抓取）。若要在独立终端直接调用 `brief morning` / `brief deep` 生成当日成稿，需在 `~/.awesome-builder-brief/.env` 配置 `AGENT_CMD`（如 `claude -p` 或 `codex exec -`）或 `LLM_API_KEY`。如需换自己的 X List 实时抓 X，填入 `SOCIALDATA_API_KEY`（约 `$3–4/月`）或 `X_BEARER_TOKEN`（自定义 YouTube 频道可选配 `YOUTUBE_DATA_API_KEY`）。
+> **零密钥云端公共源 vs. 独立 CLI 写稿与 BYOK**：默认起始信源（X、YouTube、博客 RSS 与 GitHub & HN）完全免费（`$0`，直读托管 `feeds` 公共源）。在独立终端运行 `brief morning` 时会自动探测本机已装的 Agent CLI（`claude` / `codex`）复用订阅写稿；若本机尚未配置任何模型或 `LLM_API_KEY`，则自动 0 密钥直读当日云端实时信号雷达（顶部附升级指引与 `--demo` 入口，只读不污染账本）。若要按指定语种生成 AI 深度编译版，可在 `~/.awesome-builder-brief/.env` 设置 `AGENT_CMD`（如 `claude -p` / `codex exec -`）或 `LLM_API_KEY`（支持自定义任意前沿模型）；如需换自己的 X List 实时抓 X，再填入 `SOCIALDATA_API_KEY`（约 `$3–4/月`）或 `X_BEARER_TOKEN`。
 
 > **中国大陆网络与代理说明**：`brief morning` 直连 GitHub 托管公共源，无需代理即可开箱；仅在使用 `brief deep` 拉取 YouTube 字幕时，国内网络需配置本地代理（`HTTPS_PROXY` / `HTTP_PROXY` 或开启系统 TUN 模式）。如遇拉取异常，运行 `brief doctor --online` 即可一键区分本地代理超时与云主机 IP 限流。
 

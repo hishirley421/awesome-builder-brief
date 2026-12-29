@@ -35,10 +35,12 @@ from builder_brief.config import (
 )
 from builder_brief.drafter import (
     _collect_env_secrets,
+    detect_local_agent_cmd,
     draft_from_payload,
     prepare_blog_deep_payload,
     prepare_yt_payload,
     redact_with_secrets,
+    resolve_effective_drafter,
     run_auto,
 )
 from builder_brief.feed_client import (
@@ -65,9 +67,11 @@ from builder_brief.podcast_funnel import (
 )
 from builder_brief.terminal_ui import (
     WallBreakerProgress,
+    build_live_signal_radar_markdown,
     render_config_panel,
     render_doctor_panel,
     render_home_screen,
+    render_live_radar_notice,
     render_markdown_for_terminal,
     resolve_terminal_width,
     supports_color,
@@ -284,10 +288,110 @@ def _probe_youtube_free(video_id: str = "dQw4w9WgXcQ") -> str:
 
 
 def _has_configured_drafter(u_dir: Path) -> bool:
-    if (os.environ.get("AGENT_CMD") or "").strip() or (os.environ.get("LLM_API_KEY") or "").strip():
-        return True
-    parsed_env = load_env_file(u_dir / ".env")
-    return bool((parsed_env.get("AGENT_CMD") or "").strip() or (parsed_env.get("LLM_API_KEY") or "").strip())
+    return resolve_effective_drafter(u_dir) is not None
+
+
+def _run_live_signal_radar_with_progress(
+    target: str,
+    *,
+    title: str,
+    user_dir: Path,
+    live: bool = False,
+    include_weekly: bool = False,
+    window_override: str | None = None,
+    since_override: str | None = None,
+    days_override: int | None = None,
+    repo_root: Path | None = None,
+    out_path: str | None = None,
+    raw: bool = False,
+) -> int:
+    """Fetch read-only live cloud JSON and render a localized zero-LLM signal radar."""
+    real_stdout = sys.stdout
+    real_stderr = sys.stderr
+
+    apply_user_env(user_dir)
+    cfg = load_config(user_dir)
+    language = str(cfg.get("language") or "en").strip() or "en"
+
+    payload: dict[str, Any]
+    with WallBreakerProgress(total_steps=2, title=title, stream=real_stderr) as progress:
+        progress.advance("Fetching live cloud feed (0-key, read-only)", completed=1)
+        if target == "morning":
+            payload = prepare_morning_payload(
+                cfg,
+                include_weekly=include_weekly,
+                live=live,
+                user_dir=user_dir,
+                repo_root=repo_root,
+            )
+        elif target == "x":
+            payload = prepare_x_payload(
+                cfg,
+                user_dir=user_dir,
+                live=live,
+                window_override=window_override,
+                repo_root=repo_root,
+            )
+        elif target == "gh-hn":
+            payload = prepare_gh_hn_payload(
+                cfg,
+                user_dir=user_dir,
+                live=live,
+                since_override=since_override,
+                repo_root=repo_root,
+            )
+        elif target == "blog":
+            payload = prepare_blogs_payload(
+                cfg,
+                user_dir=user_dir,
+                live=live,
+                days_override=days_override,
+                repo_root=repo_root,
+            )
+        elif target == "podcast-week":
+            if days_override is not None and days_override not in (7, 14):
+                raise ValueError("--days for morning podcast must be 7 or 14")
+            payload = prepare_podcast_week_payload(
+                cfg,
+                user_dir=user_dir,
+                live=live,
+                days_override=days_override,
+                repo_root=repo_root,
+            )
+        else:
+            raise ValueError(f"Unsupported live radar target: {target!r}")
+        progress.finish("Live cloud radar ready")
+
+    if out_path or raw or not supports_color(real_stdout):
+        radar_md = build_live_signal_radar_markdown(
+            target,
+            payload,
+            language=language,
+            include_notice_quote=True,
+        )
+        if out_path:
+            atomic_write_text(Path(out_path).expanduser(), radar_md)
+        else:
+            real_stdout.write(radar_md)
+            flush_out = getattr(real_stdout, "flush", None)
+            if callable(flush_out):
+                flush_out()
+        return 0
+
+    w = resolve_terminal_width(real_stdout, default=92, min_width=68, max_width=104)
+    notice_box = render_live_radar_notice(language=language, target=target, width=w, color=True)
+    radar_md = build_live_signal_radar_markdown(
+        target,
+        payload,
+        language=language,
+        include_notice_quote=False,
+    )
+    rendered_md = render_markdown_for_terminal(radar_md, width=w, color=True)
+    real_stdout.write(f"{notice_box}\n\n{rendered_md}\n")
+    flush_out = getattr(real_stdout, "flush", None)
+    if callable(flush_out):
+        flush_out()
+    return 0
 
 
 def _run_auto_with_progress(
@@ -300,6 +404,9 @@ def _run_auto_with_progress(
     live: bool = False,
     url: str | None = None,
     include_weekly: bool = False,
+    window_override: str | None = None,
+    since_override: str | None = None,
+    days_override: int | None = None,
     repo_root: Path | None = None,
     out_path: str | None = None,
     raw: bool = False,
@@ -307,17 +414,42 @@ def _run_auto_with_progress(
     real_stdout = sys.stdout
     real_stderr = sys.stderr
 
-    # Fail fast before network fetches when running unmocked headless CLI with no drafter configured
-    if run_auto is _REAL_RUN_AUTO and not _has_configured_drafter(user_dir):
-        prepare_hint = "brief deep <url> --prepare" if target in ("yt", "blog-deep") else "brief morning --prepare"
-        print(
-            "[ERROR] No headless drafter configured: set AGENT_CMD or LLM_API_KEY.\n"
-            "  • Reuse a local CLI agent (0 extra API key): export AGENT_CMD=\"claude -p\"  (or \"codex exec -\")\n"
-            "  • Or set LLM_API_KEY (+ optional LLM_PROVIDER / LLM_MODEL) in ~/.awesome-builder-brief/.env\n"
-            f"  • Or fetch live zero-key data as JSON now: {prepare_hint}",
-            file=real_stderr,
-        )
-        return 1
+    # When running unmocked headless CLI with no drafter configured:
+    # - `brief morning [scope]` seamlessly renders today's read-only Live Cloud Signal Radar
+    #   with an upfront localized setup notice + `--demo` preview hint (exit 0).
+    # - `brief deep <url>` fails fast before heavy transcript/article fetches (exit 1).
+    if run_auto is _REAL_RUN_AUTO:
+        drafter_info = resolve_effective_drafter(user_dir)
+        if drafter_info is None:
+            if target in ("morning", "x", "gh-hn", "blog", "podcast-week"):
+                return _run_live_signal_radar_with_progress(
+                    target,
+                    title=title,
+                    user_dir=user_dir,
+                    live=live,
+                    include_weekly=include_weekly,
+                    window_override=window_override,
+                    since_override=since_override,
+                    days_override=days_override,
+                    repo_root=repo_root,
+                    out_path=out_path,
+                    raw=raw,
+                )
+            print(
+                "[ERROR] No headless drafter configured: set AGENT_CMD or LLM_API_KEY.\n"
+                "  • Reuse a local CLI agent (0 extra API key): export AGENT_CMD=\"claude -p\"  (or \"codex exec -\")\n"
+                "  • Or set LLM_API_KEY (+ optional LLM_PROVIDER / LLM_MODEL) in ~/.awesome-builder-brief/.env\n"
+                "  • Or fetch live zero-key data as JSON now: brief deep <url> --prepare\n"
+                "  • Or preview an AI-compiled demo now: brief deep --demo",
+                file=real_stderr,
+            )
+            return 1
+        if drafter_info[0] == "auto_agent_cmd" and supports_color(real_stderr):
+            print(
+                f"[INFO] Auto-detected local agent CLI: {drafter_info[1]} "
+                "(override via AGENT_CMD or LLM_API_KEY; set BUILDER_BRIEF_NO_AUTO_AGENT=1 for raw cloud radar).",
+                file=real_stderr,
+            )
 
     out_buf = io.StringIO()
     err_buf = io.StringIO()
@@ -513,6 +645,9 @@ def _cmd_morning(args: argparse.Namespace) -> int:
         user_dir=u_dir,
         live=bool(args.live),
         include_weekly=bool(args.include_weekly),
+        window_override=args.window,
+        since_override=args.since,
+        days_override=args.days,
         repo_root=repo_root,
         out_path=args.out,
         raw=raw_flag,
@@ -847,11 +982,19 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
             "on cloud/VPS IPs set HTTPS_PROXY or YOUTUBE_TRANSCRIPT_API_KEY if fetches throttle."
         )
     if not has_drafter:
-        notes.append(
-            "Agent Skill / --prepare mode is ready (0 keys). For standalone CLI drafting "
-            "(`brief morning` / `brief deep`), set AGENT_CMD (e.g. 'claude -p' or 'codex exec -') "
-            "or LLM_API_KEY in ~/.awesome-builder-brief/.env."
-        )
+        auto_detected = detect_local_agent_cmd(eff_env)
+        if auto_detected is not None:
+            notes.append(
+                f"Auto-detected local CLI agent '{auto_detected[0]}' (`{auto_detected[1]}`); "
+                "standalone `brief morning` / `brief deep` reuse it automatically "
+                "(override via AGENT_CMD or LLM_API_KEY in ~/.awesome-builder-brief/.env)."
+            )
+        else:
+            notes.append(
+                "Agent Skill / --prepare mode is ready (0 keys), and `brief morning` auto-renders "
+                "a live cloud signal radar without an LLM. For AI-compiled digests (`brief morning` / `brief deep`), "
+                "set AGENT_CMD (e.g. 'claude -p' or 'codex exec -') or LLM_API_KEY in ~/.awesome-builder-brief/.env."
+            )
     if not cfg_path.is_file():
         notes.append(
             f"Output language is '{language}' ({tz_name}). Customize anytime: "

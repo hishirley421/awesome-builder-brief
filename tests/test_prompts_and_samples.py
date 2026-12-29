@@ -305,11 +305,17 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
         )
         assets_v1_base = "https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1"
         blob_assets_base = "https://github.com/hishirley421/awesome-builder-brief/blob/assets"
-        cli_previews = (
+        cli_previews_en = (
             "cli-terminal-preview.webp",
             "cli-doctor-config-preview.webp",
             "cli-morning-preview.webp",
             "cli-deep-preview.webp",
+        )
+        cli_previews_zh = (
+            "cli-terminal-preview.webp",
+            "cli-doctor-config-preview-zh.webp",
+            "cli-morning-preview-zh.webp",
+            "cli-deep-preview-zh.webp",
         )
         en_full_sheets = (
             "sample-x-digest.webp",
@@ -459,10 +465,11 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             ):
                 self.assertNotIn(forbidden_tok, text, f"{fname} must not contain {forbidden_tok!r}")
 
-            # 5-command CLI table + 3 CLI preview images
+            # 5-command CLI table + 4 CLI preview images (localized zh-CN cards on README.zh-CN.md)
             for cmd_tok in ("brief morning", "brief deep", "brief source", "brief config", "brief doctor"):
                 self.assertIn(cmd_tok, text, f"{fname} missing CLI command {cmd_tok}")
-            for cli_webp in cli_previews:
+            expected_cli_previews = cli_previews_zh if fname == "README.zh-CN.md" else cli_previews_en
+            for cli_webp in expected_cli_previews:
                 self.assertIn(f"{assets_v1_base}/{cli_webp}", text, f"{fname} missing {cli_webp}")
                 self.assertNotIn(f"./docs/assets/{cli_webp}", text, f"{fname} still links local {cli_webp}")
 
