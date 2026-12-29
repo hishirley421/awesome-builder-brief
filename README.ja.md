@@ -1,13 +1,11 @@
 <div align="center">
 
-<img src="./docs/assets/hero-mark.svg" alt="BRIEF" width="400">
-
 <h1>
-  Awesome Builder Brief<br>
+  <img src="./docs/assets/hero-mark.svg" alt="Awesome Builder Brief" width="400"><br>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/hero-slogan-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="./docs/assets/hero-slogan-light.svg">
-    <img src="./docs/assets/hero-slogan-light.svg" alt="Only for REAL builders." width="296">
+    <img src="./docs/assets/hero-slogan-light.svg" alt="Only for REAL builders." width="395">
   </picture>
 </h1>
 
