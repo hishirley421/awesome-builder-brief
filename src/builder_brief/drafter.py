@@ -5,14 +5,17 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import math
 import os
 import re
 import shlex
 import subprocess
 import sys
+import threading
+import time
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 from urllib.parse import urlsplit
 
 import requests
@@ -518,12 +521,30 @@ def _extract_stream_json_response(stdout_text: str, *, secrets: Sequence[str] = 
     raise RuntimeError("AGENT_CMD stream-json output contained no response content")
 
 
+def _compute_stream_pct(
+    phase: str,
+    thinking_chars: int,
+    content_chars: int,
+    *,
+    start_pct: int = 26,
+    end_pct: int = 84,
+) -> int:
+    span = max(4, end_pct - start_pct)
+    think_span = max(2, int(span * 0.32))
+    draft_start = start_pct + think_span
+    draft_span = max(2, end_pct - draft_start)
+    if content_chars <= 0 and phase == "thinking":
+        return start_pct + int(round(think_span * (1.0 - math.exp(-max(0, thinking_chars) / 1600.0))))
+    return draft_start + int(round(draft_span * (1.0 - math.exp(-max(0, content_chars) / 4200.0))))
+
+
 def _draft_via_agent_cmd(
     agent_cmd: str,
     prompt_text: str,
     *,
     env: Mapping[str, str] | None = None,
     timeout: int = 300,
+    on_progress: Callable[[int, str], None] | None = None,
 ) -> str:
     tokens = _split_command(agent_cmd)
     stream_json_in = _uses_stream_json_input(tokens)
@@ -547,32 +568,112 @@ def _draft_via_agent_cmd(
         child_env.update({str(k): str(v) for k, v in env.items()})
     secrets = _collect_env_secrets(child_env)
 
-    try:
-        proc = subprocess.run(
-            final_cmd,
-            input=stdin_text,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            capture_output=True,
-            timeout=timeout,
-            shell=False,
-            env=child_env,
-            check=False,
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise RuntimeError(f"AGENT_CMD timed out after {timeout}s: {redact_with_secrets(exc, *secrets)}") from exc
-    except OSError as exc:
-        raise RuntimeError(f"AGENT_CMD execution failed: {redact_with_secrets(exc, *secrets)}") from exc
+    if on_progress is None:
+        try:
+            proc = subprocess.run(
+                final_cmd,
+                input=stdin_text,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                capture_output=True,
+                timeout=timeout,
+                shell=False,
+                env=child_env,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(f"AGENT_CMD timed out after {timeout}s: {redact_with_secrets(exc, *secrets)}") from exc
+        except OSError as exc:
+            raise RuntimeError(f"AGENT_CMD execution failed: {redact_with_secrets(exc, *secrets)}") from exc
+        rc = proc.returncode
+        stdout_text = proc.stdout or ""
+        stderr_text = proc.stderr or ""
+    else:
+        cli_name = Path(final_cmd[0]).name if final_cmd else "agent"
+        on_progress(26, f"Starting {cli_name} — waiting for response")
+        try:
+            popen = subprocess.Popen(
+                final_cmd,
+                stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                shell=False,
+                env=child_env,
+            )
+        except OSError as exc:
+            raise RuntimeError(f"AGENT_CMD execution failed: {redact_with_secrets(exc, *secrets)}") from exc
 
-    if proc.returncode != 0:
-        raw_err = (proc.stderr or proc.stdout or "").strip()
+        stdout_chunks: list[str] = []
+        stderr_chunks: list[str] = []
+        received_chars = [0]
+        state_lock = threading.Lock()
+
+        def _read_stdout() -> None:
+            assert popen.stdout is not None
+            for line in popen.stdout:
+                stdout_chunks.append(line)
+                with state_lock:
+                    received_chars[0] += len(line)
+
+        def _read_stderr() -> None:
+            assert popen.stderr is not None
+            for line in popen.stderr:
+                stderr_chunks.append(line)
+
+        t_out = threading.Thread(target=_read_stdout, daemon=True)
+        t_err = threading.Thread(target=_read_stderr, daemon=True)
+        t_out.start()
+        t_err.start()
+
+        if stdin_text is not None and popen.stdin is not None:
+            try:
+                popen.stdin.write(stdin_text)
+                popen.stdin.close()
+            except OSError:
+                pass
+
+        t0 = time.monotonic()
+        deadline = t0 + max(1, int(timeout))
+        while popen.poll() is None:
+            now = time.monotonic()
+            if now >= deadline:
+                try:
+                    popen.kill()
+                except OSError:
+                    pass
+                t_out.join(timeout=1.0)
+                t_err.join(timeout=1.0)
+                raise RuntimeError(f"AGENT_CMD timed out after {timeout}s")
+            with state_lock:
+                got = received_chars[0]
+            elapsed = int(now - t0)
+            if got > 0:
+                pct = _compute_stream_pct("drafting", 0, got, start_pct=28, end_pct=84)
+                on_progress(pct, f"Drafting via {cli_name} ({got:,} chars · {elapsed}s)")
+            else:
+                # Smooth bounded progress while CLI thinks before emitting stream chunks
+                creep = 26 + int(round(24 * (1.0 - math.exp(-elapsed / 25.0))))
+                on_progress(creep, f"Thinking via {cli_name} ({elapsed}s)")
+            time.sleep(0.5)
+
+        t_out.join(timeout=5.0)
+        t_err.join(timeout=5.0)
+        rc = int(popen.returncode or 0)
+        stdout_text = "".join(stdout_chunks)
+        stderr_text = "".join(stderr_chunks)
+
+    if rc != 0:
+        raw_err = (stderr_text or stdout_text).strip()
         err_detail = redact_with_secrets(raw_err[:4000], *secrets)[:500]
-        raise RuntimeError(f"AGENT_CMD exited with code {proc.returncode}: {err_detail}")
+        raise RuntimeError(f"AGENT_CMD exited with code {rc}: {err_detail}")
 
-    output = (proc.stdout or "").strip()
+    output = stdout_text.strip()
     if not output:
-        raw_err = (proc.stderr or "").strip()
+        raw_err = stderr_text.strip()
         err_detail = redact_with_secrets(raw_err[:4000], *secrets)[:300]
         raise RuntimeError(f"AGENT_CMD returned empty output{': ' + err_detail if err_detail else ''}")
     if stream_json_out:
@@ -734,12 +835,142 @@ def _format_rest_target(provider: str, base_url: str) -> str:
     return f"{provider} @ {host}" if host else provider
 
 
+def _is_stream_rejected_400(status: int, raw_detail: str) -> bool:
+    if status not in (400, 422):
+        return False
+    low = (raw_detail or "").lower()
+    return "stream" in low
+
+
+def _consume_rest_sse_stream(
+    provider: str,
+    resp: Any,
+    model: str,
+    on_progress: Callable[[int, str], None],
+) -> str:
+    """Consume OpenAI/Anthropic/Gemini SSE response and report live thinking & drafting progress."""
+    content_parts: list[str] = []
+    thinking_chars = 0
+    content_chars = 0
+    last_emit_ts = 0.0
+    last_emit_total = 0
+
+    def _maybe_emit(phase: str, *, force: bool = False) -> None:
+        nonlocal last_emit_ts, last_emit_total
+        now = time.monotonic()
+        total = thinking_chars + content_chars
+        if not force and (now - last_emit_ts) < 0.15 and (total - last_emit_total) < 120:
+            return
+        last_emit_ts = now
+        last_emit_total = total
+        pct = _compute_stream_pct(phase, thinking_chars, content_chars, start_pct=26, end_pct=84)
+        if content_chars > 0:
+            on_progress(pct, f"Drafting with {model} ({content_chars:,} chars)")
+        elif thinking_chars > 0:
+            on_progress(pct, f"Thinking with {model} ({thinking_chars:,} chars)")
+
+    try:
+        for raw_line in resp.iter_lines(decode_unicode=False):
+            if raw_line is None:
+                continue
+            line = (
+                raw_line.decode("utf-8", errors="replace")
+                if isinstance(raw_line, (bytes, bytearray))
+                else str(raw_line)
+            ).strip()
+            if not line or line.startswith(":"):
+                continue
+            if not line.startswith("data:"):
+                continue
+            payload_str = line[len("data:") :].strip()
+            if not payload_str or payload_str == "[DONE]":
+                if payload_str == "[DONE]":
+                    break
+                continue
+            try:
+                obj = json.loads(payload_str)
+            except ValueError:
+                continue
+            if not isinstance(obj, dict):
+                continue
+
+            if provider == "openai":
+                choices = obj.get("choices")
+                if not isinstance(choices, list) or not choices:
+                    continue
+                first = choices[0] if isinstance(choices[0], dict) else {}
+                delta = first.get("delta") if isinstance(first.get("delta"), dict) else {}
+                reasoning = delta.get("reasoning_content") or delta.get("reasoning") or ""
+                if isinstance(reasoning, str) and reasoning:
+                    prev_zero = thinking_chars == 0
+                    thinking_chars += len(reasoning)
+                    _maybe_emit("thinking", force=prev_zero)
+                piece = delta.get("content") or ""
+                if isinstance(piece, str) and piece:
+                    prev_zero = content_chars == 0
+                    content_parts.append(piece)
+                    content_chars += len(piece)
+                    _maybe_emit("drafting", force=prev_zero)
+            elif provider == "anthropic":
+                ev_type = str(obj.get("type") or "")
+                if ev_type == "content_block_delta":
+                    delta = obj.get("delta") if isinstance(obj.get("delta"), dict) else {}
+                    d_type = str(delta.get("type") or "")
+                    if d_type == "thinking_delta":
+                        th = str(delta.get("thinking") or "")
+                        if th:
+                            prev_zero = thinking_chars == 0
+                            thinking_chars += len(th)
+                            _maybe_emit("thinking", force=prev_zero)
+                    elif d_type == "text_delta":
+                        txt = str(delta.get("text") or "")
+                        if txt:
+                            prev_zero = content_chars == 0
+                            content_parts.append(txt)
+                            content_chars += len(txt)
+                            _maybe_emit("drafting", force=prev_zero)
+            elif provider == "gemini":
+                candidates = obj.get("candidates")
+                if not isinstance(candidates, list) or not candidates:
+                    continue
+                first = candidates[0] if isinstance(candidates[0], dict) else {}
+                content = first.get("content") if isinstance(first.get("content"), dict) else {}
+                parts = content.get("parts") if isinstance(content.get("parts"), list) else []
+                for part in parts:
+                    if not isinstance(part, dict):
+                        continue
+                    txt = str(part.get("text") or "")
+                    if not txt:
+                        continue
+                    if part.get("thought") is True:
+                        prev_zero = thinking_chars == 0
+                        thinking_chars += len(txt)
+                        _maybe_emit("thinking", force=prev_zero)
+                    else:
+                        prev_zero = content_chars == 0
+                        content_parts.append(txt)
+                        content_chars += len(txt)
+                        _maybe_emit("drafting", force=prev_zero)
+    finally:
+        close_fn = getattr(resp, "close", None)
+        if callable(close_fn):
+            try:
+                close_fn()
+            except Exception:
+                pass
+
+    if content_chars > 0:
+        _maybe_emit("drafting", force=True)
+    return "".join(content_parts).strip()
+
+
 def _draft_via_rest(
     cfg_env: Mapping[str, str],
     system_prompt: str,
     user_prompt: str,
     *,
     timeout: int = 300,
+    on_progress: Callable[[int, str], None] | None = None,
 ) -> str:
     api_key = (cfg_env.get("LLM_API_KEY") or "").strip()
     if not api_key:
@@ -753,6 +984,7 @@ def _draft_via_rest(
     model = model_raw or _DEFAULT_MODELS[provider]
     temperature = _resolve_rest_temperature(cfg_env, model)
     effort_raw = (cfg_env.get("LLM_REASONING_EFFORT") or "").strip()
+    use_stream = on_progress is not None
 
     if provider == "openai":
         endpoint = _join_endpoint(base_url, "/chat/completions")
@@ -764,10 +996,16 @@ def _draft_via_rest(
         body: dict[str, Any] = {"model": model, "messages": messages}
         if temperature is not None:
             body["temperature"] = temperature
+        if use_stream:
+            body["stream"] = True
     elif provider == "gemini":
         clean_model = model[len("models/") :] if model.startswith("models/") else model
-        suffix = f"/models/{clean_model}:generateContent"
-        endpoint = _join_endpoint(base_url, suffix)
+        non_stream_endpoint = _join_endpoint(base_url, f"/models/{clean_model}:generateContent")
+        endpoint = (
+            f"{_join_endpoint(base_url, f'/models/{clean_model}:streamGenerateContent')}?alt=sse"
+            if use_stream
+            else non_stream_endpoint
+        )
         headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
         combined = f"{system_prompt}\n\n---\n\n{user_prompt}" if system_prompt else user_prompt
         body = {"contents": [{"role": "user", "parts": [{"text": combined}]}]}
@@ -793,18 +1031,26 @@ def _draft_via_rest(
             body["temperature"] = temperature
         if system_prompt:
             body["system"] = system_prompt
+        if use_stream:
+            body["stream"] = True
 
     effort_applied = _apply_rest_effort(provider, body, effort_raw) if effort_raw else False
     secrets = [api_key, *_collect_env_secrets(cfg_env)]
     session = get_thread_session()
 
-    def _post(req_body: dict[str, Any]) -> Any:
+    if on_progress is not None:
+        on_progress(26, f"Connected to {model} — waiting for first token")
+
+    def _post(req_url: str, req_body: dict[str, Any], *, stream_flag: bool) -> Any:
+        post_kwargs: dict[str, Any] = {"headers": headers, "json": req_body, "timeout": timeout}
+        if stream_flag:
+            post_kwargs["stream"] = True
         try:
-            return session.post(endpoint, headers=headers, json=req_body, timeout=timeout)
+            return session.post(req_url, **post_kwargs)
         except requests.exceptions.ConnectionError:
-            retry_headers = {**headers, "Connection": "close"}
+            retry_kwargs = {**post_kwargs, "headers": {**headers, "Connection": "close"}}
             try:
-                return session.post(endpoint, headers=retry_headers, json=req_body, timeout=timeout)
+                return session.post(req_url, **retry_kwargs)
             except requests.RequestException as exc2:
                 raise RuntimeError(
                     f"LLM REST request error ({target_label}): {redact_with_secrets(exc2, *secrets)}. "
@@ -816,19 +1062,53 @@ def _draft_via_rest(
                 "Verify LLM_API_KEY and LLM_BASE_URL with `brief doctor` or re-run `brief config`."
             ) from exc
 
-    resp = _post(body)
+    cur_url = endpoint
+    cur_body = body
+    cur_stream = use_stream
+    resp = _post(cur_url, cur_body, stream_flag=cur_stream)
     status = int(getattr(resp, "status_code", 0) or 0)
     raw_detail = str(getattr(resp, "text", "") or "") if status >= 400 else ""
+
     if effort_applied and _is_effort_rejected_400(status, raw_detail):
-        retry_body = copy.deepcopy(body)
+        retry_body = copy.deepcopy(cur_body)
         if _strip_rest_effort(provider, retry_body):
-            resp = _post(retry_body)
+            cur_body = retry_body
+            resp = _post(cur_url, cur_body, stream_flag=cur_stream)
             status = int(getattr(resp, "status_code", 0) or 0)
             raw_detail = str(getattr(resp, "text", "") or "") if status >= 400 else ""
+
+    if cur_stream and _is_stream_rejected_400(status, raw_detail):
+        cur_stream = False
+        fallback_body = copy.deepcopy(cur_body)
+        fallback_body.pop("stream", None)
+        cur_body = fallback_body
+        if provider == "gemini":
+            cur_url = non_stream_endpoint
+        resp = _post(cur_url, cur_body, stream_flag=False)
+        status = int(getattr(resp, "status_code", 0) or 0)
+        raw_detail = str(getattr(resp, "text", "") or "") if status >= 400 else ""
 
     if status >= 400:
         detail = redact_with_secrets(raw_detail[:4000], *secrets)[:400]
         raise RuntimeError(f"LLM REST HTTP {status} ({target_label}): {detail}")
+
+    if cur_stream and on_progress is not None:
+        resp_headers = getattr(resp, "headers", None) or {}
+        ct = str(
+            resp_headers.get("Content-Type") or resp_headers.get("content-type") or ""
+            if hasattr(resp_headers, "get")
+            else ""
+        ).lower()
+        if "text/event-stream" in ct:
+            try:
+                text = _consume_rest_sse_stream(provider, resp, model, on_progress)
+            except requests.RequestException as exc:
+                raise RuntimeError(
+                    f"LLM REST stream error ({target_label}): {redact_with_secrets(exc, *secrets)}"
+                ) from exc
+            if not text:
+                raise RuntimeError(f"LLM REST response contained no text content ({target_label})")
+            return text
 
     try:
         data = resp.json()
@@ -911,6 +1191,7 @@ def draft_from_payload(
     env: dict[str, str] | None = None,
     timeout: int = 300,
     repair_feedback: str | None = None,
+    on_progress: Callable[[int, str], None] | None = None,
 ) -> str:
     """Draft a Markdown brief via AGENT_CMD, pure-requests REST, or auto-detected local engine."""
     cfg_env: Mapping[str, str] = env if env is not None else os.environ
@@ -919,17 +1200,17 @@ def draft_from_payload(
     agent_cmd = (cfg_env.get("AGENT_CMD") or "").strip()
     if agent_cmd:
         full_prompt = f"{system_prompt}\n\n---\n\n{user_prompt}" if system_prompt else user_prompt
-        return _draft_via_agent_cmd(agent_cmd, full_prompt, env=env, timeout=timeout)
+        return _draft_via_agent_cmd(agent_cmd, full_prompt, env=env, timeout=timeout, on_progress=on_progress)
 
     if (cfg_env.get("LLM_API_KEY") or "").strip():
-        return _draft_via_rest(cfg_env, system_prompt, user_prompt, timeout=timeout)
+        return _draft_via_rest(cfg_env, system_prompt, user_prompt, timeout=timeout, on_progress=on_progress)
 
     if not _is_auto_agent_disabled(cfg_env):
         engines = discover_local_engines(cfg_env, check_auth=True)
         for eng in engines:
             if eng.kind == "cli" and eng.status == "ready":
                 full_prompt = f"{system_prompt}\n\n---\n\n{user_prompt}" if system_prompt else user_prompt
-                return _draft_via_agent_cmd(eng.command, full_prompt, env=env, timeout=timeout)
+                return _draft_via_agent_cmd(eng.command, full_prompt, env=env, timeout=timeout, on_progress=on_progress)
         for eng in engines:
             if eng.kind == "env_key" and eng.status == "ready":
                 key_val = (cfg_env.get(eng.env_var) or "").strip()
@@ -942,7 +1223,7 @@ def draft_from_payload(
                 rest_env["LLM_BASE_URL"] = eng.base_url
                 if not (rest_env.get("LLM_MODEL") or "").strip() and preset and preset.fallback_models:
                     rest_env["LLM_MODEL"] = preset.fallback_models[0]
-                return _draft_via_rest(rest_env, system_prompt, user_prompt, timeout=timeout)
+                return _draft_via_rest(rest_env, system_prompt, user_prompt, timeout=timeout, on_progress=on_progress)
 
     raise RuntimeError(
         "No headless drafter configured: run `brief config` to pick a local AI CLI or API key.\n"
@@ -1092,11 +1373,16 @@ def run_auto(
     repo_root: Path | None = None,
     env: dict[str, str] | None = None,
     outcome: dict[str, Any] | None = None,
+    on_progress: Callable[[int, str], None] | None = None,
 ) -> int:
     """Headless end-to-end runner for morning, x, podcast-week, yt, blog, blog-deep, or gh-hn."""
     target_norm = (target or "").strip().lower()
     if target_norm not in _SUPPORTED_KINDS:
         raise ValueError(f"Unsupported auto target: {target!r} (expected one of: {', '.join(sorted(_SUPPORTED_KINDS))})")
+
+    def _emit_progress(pct: int, msg: str) -> None:
+        if on_progress is not None:
+            on_progress(pct, msg)
 
     u_dir = Path(user_dir) if user_dir is not None else DEFAULT_USER_DIR
     if env is None:
@@ -1113,6 +1399,12 @@ def run_auto(
         return 2
 
     target_id = ""
+    if target_norm == "yt":
+        _emit_progress(8, "Fetching YouTube transcript & chapters")
+    elif target_norm == "blog-deep":
+        _emit_progress(8, "Fetching engineering blog article")
+    else:
+        _emit_progress(8, f"Fetching live signals ({target_norm})")
     try:
         if target_norm == "x":
             payload = prepare_x_payload(cfg, user_dir=u_dir, live=live, repo_root=repo_root)
@@ -1158,17 +1450,34 @@ def run_auto(
         _emit_error(str(exc).strip() or repr(exc), eff_env)
         return 1
 
+    ctx_chars = len(str(payload.get("context_text") or payload.get("transcript") or payload.get("content") or ""))
+    ctx_note = f" ({ctx_chars / 1000.0:.0f}k chars)" if ctx_chars >= 1000 else ""
+    _emit_progress(24, f"Signals ready{ctx_note} — starting AI draft")
+
     try:
-        draft_md = sanitize_draft_markdown(target_norm, draft_from_payload(target_norm, payload, env=env))
+        draft_kw: dict[str, Any] = {"env": env}
+        if on_progress is not None:
+            draft_kw["on_progress"] = on_progress
+        draft_md = sanitize_draft_markdown(target_norm, draft_from_payload(target_norm, payload, **draft_kw))
+        _emit_progress(86, "Verifying links, timestamps & rules")
         check_urls = (target_norm != "yt") and (not _is_minimal_empty_mock_payload(payload))
         ok, errors = verify_digest_markdown(target_norm, draft_md, payload, check_urls=check_urls)
 
         if not ok:
+            _emit_progress(88, "Repairing draft (attempt 2/2)")
             diagnostics = "\n".join(errors)
+            repair_kw: dict[str, Any] = {"env": env, "repair_feedback": diagnostics}
+            if on_progress is not None:
+                def _repair_progress(p: int, m: str) -> None:
+                    scaled = 88 + int(round(max(0, min(100, p) - 25) * 5.0 / 60.0))
+                    on_progress(min(93, scaled), f"Repairing: {m}")
+
+                repair_kw["on_progress"] = _repair_progress
             draft_md = sanitize_draft_markdown(
                 target_norm,
-                draft_from_payload(target_norm, payload, env=env, repair_feedback=diagnostics),
+                draft_from_payload(target_norm, payload, **repair_kw),
             )
+            _emit_progress(93, "Re-verifying repaired draft")
             ok, errors = verify_digest_markdown(target_norm, draft_md, payload, check_urls=check_urls)
 
         if not ok:
@@ -1183,6 +1492,7 @@ def run_auto(
         _emit_error(str(exc).strip() or repr(exc), eff_env)
         return 1
 
+    _emit_progress(95, "Delivering & saving dedup state")
     try:
         receipt = dispatch_delivery_hook(draft_md, cfg=cfg, kind=target_norm, target_id=target_id, user_dir=u_dir)
     except Exception as exc:
@@ -1260,5 +1570,6 @@ def run_auto(
 
     if outcome is not None:
         outcome["stage"] = "ok"
+    _emit_progress(99, "Finalizing output")
     print(draft_md)
     return 0

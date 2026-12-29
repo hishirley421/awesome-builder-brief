@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import contextlib
 import io
 import json
@@ -10,6 +11,7 @@ import os
 import platform
 import re
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Mapping
 from urllib.parse import urlsplit
@@ -465,8 +467,8 @@ def _run_auto_with_progress(
     run_outcome: dict[str, Any] = {}
 
     try:
-        with WallBreakerProgress(total_steps=3, title=title, stream=real_stderr) as progress:
-            progress.advance(step_label, completed=1)
+        with WallBreakerProgress(total_steps=100, title=title, stream=real_stderr) as progress:
+            progress.update(5, step_label, boost_velocity=1.2)
             with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
                 auto_kwargs: dict[str, Any] = {
                     "user_dir": user_dir,
@@ -477,6 +479,7 @@ def _run_auto_with_progress(
                 }
                 if run_auto is _REAL_RUN_AUTO:
                     auto_kwargs["outcome"] = run_outcome
+                    auto_kwargs["on_progress"] = lambda pct, msg: progress.update(pct, msg, boost_velocity=1.8)
                 rc = run_auto(target, **auto_kwargs)
             if rc == 0:
                 progress.finish(done_label)
@@ -967,7 +970,155 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     retention_label = f"{retention_days}d" if retention_days > 0 else "off"
 
     run_online = _should_run_doctor_online(eff_env)
-    discovered = discover_local_engines(eff_env, check_auth=run_online)
+    has_paid_yt = bool((eff_env.get("YOUTUBE_TRANSCRIPT_API_KEY") or "").strip())
+    has_proxy = bool((eff_env.get("HTTPS_PROXY") or eff_env.get("HTTP_PROXY") or "").strip())
+    has_drafter = bool((eff_env.get("AGENT_CMD") or "").strip() or (eff_env.get("LLM_API_KEY") or "").strip())
+    no_auto = (eff_env.get("BUILDER_BRIEF_NO_AUTO_AGENT") or "").strip().lower() in ("1", "true", "yes", "on")
+
+    discovered: list[Any] = []
+    connectivity: list[dict[str, Any]] = []
+    online_ok = True
+
+    if not run_online:
+        discovered = discover_local_engines(eff_env, check_auth=False)
+    else:
+        http_checks = (
+            ("central_feed", f"{CENTRAL_FEED_BASE}/feed-x.json"),
+            ("central_blogs", f"{CENTRAL_FEED_BASE}/feed-blogs.json"),
+            ("central_gh_hn", f"{CENTRAL_FEED_BASE}/feed-gh-hn.json"),
+            ("youtube", "https://www.youtube.com/"),
+        )
+        llm_key = (eff_env.get("LLM_API_KEY") or "").strip()
+
+        def _check_http_probe(label: str, check_url: str) -> dict[str, Any]:
+            sess = get_thread_session()
+            resp = None
+            try:
+                resp = sess.get(check_url, timeout=10, stream=True)
+                status = int(getattr(resp, "status_code", 0) or 0)
+                if 200 <= status < 400:
+                    return {"label": label, "ok": True, "detail": f"HTTP {status}"}
+                entry: dict[str, Any] = {"label": label, "ok": False, "detail": f"HTTP {status}"}
+                if label == "youtube":
+                    cat, rem = _classify_youtube_probe_error(f"HTTP {status}", has_proxy=has_proxy)
+                    entry["category"] = cat
+                    entry["remediation"] = rem
+                return entry
+            except Exception as exc:
+                err_str = _scrub_doctor_text(exc, secret_values)
+                entry = {"label": label, "ok": False, "detail": err_str}
+                if label == "youtube":
+                    cat, rem = _classify_youtube_probe_error(err_str, has_proxy=has_proxy)
+                    entry["category"] = cat
+                    entry["remediation"] = rem
+                return entry
+            finally:
+                close_fn = getattr(resp, "close", None)
+                if callable(close_fn):
+                    try:
+                        close_fn()
+                    except Exception:
+                        pass
+
+        def _check_yt_captions_probe() -> dict[str, Any]:
+            try:
+                lang = _probe_youtube_free()
+                return {"label": "youtube_captions", "ok": True, "detail": f"free captions ok ({lang})"}
+            except Exception as exc:
+                err_str = _scrub_doctor_text(exc, secret_values)
+                cat, rem = _classify_youtube_probe_error(err_str, has_proxy=has_proxy)
+                return {
+                    "label": "youtube_captions",
+                    "ok": False,
+                    "detail": err_str,
+                    "category": cat,
+                    "remediation": rem,
+                }
+
+        def _check_llm_endpoint_probe() -> dict[str, Any]:
+            try:
+                llm_prov = _infer_provider(
+                    eff_env.get("LLM_PROVIDER") or "",
+                    eff_env.get("LLM_BASE_URL") or "",
+                    eff_env.get("LLM_MODEL") or "",
+                )
+            except ValueError:
+                llm_prov = "openai"
+            llm_base = (eff_env.get("LLM_BASE_URL") or "").strip().rstrip("/") or _DEFAULT_BASE_URLS[llm_prov]
+            llm_host = (urlsplit(llm_base).hostname or llm_base).lower()
+            probe = probe_rest_models(llm_prov, llm_key, llm_base, timeout=15.0)
+            if probe.ok:
+                count_note = f"{len(probe.models)} models" if probe.models else "HTTP 200"
+                return {"label": "llm_endpoint", "ok": True, "detail": f"{llm_host} ({count_note})"}
+            return {
+                "label": "llm_endpoint",
+                "ok": False,
+                "detail": f"{llm_host} {_scrub_doctor_text(probe.error, secret_values)}",
+                "remediation": "Verify LLM_API_KEY and LLM_BASE_URL by re-running `brief config`.",
+            }
+
+        conn_order = [lbl for lbl, _ in http_checks] + ["youtube_captions"]
+        if llm_key:
+            conn_order.append("llm_endpoint")
+        pending_order = ["ai_engines", *conn_order]
+        pending_tags: set[str] = set(pending_order)
+        total_probes = len(pending_order)
+        conn_results: dict[str, dict[str, Any]] = {}
+
+        show_doctor_progress = (not args.json) and supports_color(sys.stderr)
+        progress_ctx: Any = (
+            WallBreakerProgress(total_steps=total_probes, title="BRIEF Doctor", stream=sys.stderr)
+            if show_doctor_progress
+            else contextlib.nullcontext(None)
+        )
+
+        with progress_ctx as doc_progress:
+            if doc_progress is not None:
+                doc_progress.update(0, "Checking AI engines & live connectivity", boost_velocity=1.0)
+            with ThreadPoolExecutor(max_workers=min(8, total_probes)) as pool:
+                fut_map: dict[concurrent.futures.Future[Any], str] = {}
+                fut_map[pool.submit(discover_local_engines, eff_env, check_auth=True)] = "ai_engines"
+                for lbl, check_url in http_checks:
+                    fut_map[pool.submit(_check_http_probe, lbl, check_url)] = lbl
+                fut_map[pool.submit(_check_yt_captions_probe)] = "youtube_captions"
+                if llm_key:
+                    fut_map[pool.submit(_check_llm_endpoint_probe)] = "llm_endpoint"
+
+                done_count = 0
+                for fut in concurrent.futures.as_completed(fut_map):
+                    tag = fut_map[fut]
+                    done_count += 1
+                    pending_tags.discard(tag)
+                    try:
+                        res_val = fut.result()
+                    except Exception as exc:
+                        if tag == "ai_engines":
+                            res_val = []
+                        else:
+                            res_val = {"label": tag, "ok": False, "detail": _scrub_doctor_text(exc, secret_values)}
+                    if tag == "ai_engines":
+                        discovered = list(res_val)
+                    else:
+                        conn_results[tag] = res_val
+                    if doc_progress is not None:
+                        remaining = [t for t in pending_order if t in pending_tags]
+                        if remaining and len(remaining) <= 2:
+                            status_lbl = f"Waiting on {', '.join(remaining)} ({done_count}/{total_probes})"
+                        elif remaining:
+                            status_lbl = f"Checked {tag} ({done_count}/{total_probes})"
+                        else:
+                            status_lbl = f"All {total_probes} checks done"
+                        doc_progress.advance(status_lbl, completed=done_count)
+            if doc_progress is not None:
+                doc_progress.finish("Doctor scan complete")
+
+        for lbl in conn_order:
+            entry = conn_results.get(lbl)
+            if entry is not None:
+                connectivity.append(entry)
+                if not entry.get("ok"):
+                    online_ok = False
+
     ai_engines: list[dict[str, Any]] = [
         {
             "kind": eng.kind,
@@ -995,10 +1146,6 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     }
 
     notes: list[str] = []
-    has_paid_yt = bool((eff_env.get("YOUTUBE_TRANSCRIPT_API_KEY") or "").strip())
-    has_proxy = bool((eff_env.get("HTTPS_PROXY") or eff_env.get("HTTP_PROXY") or "").strip())
-    has_drafter = bool((eff_env.get("AGENT_CMD") or "").strip() or (eff_env.get("LLM_API_KEY") or "").strip())
-    no_auto = (eff_env.get("BUILDER_BRIEF_NO_AUTO_AGENT") or "").strip().lower() in ("1", "true", "yes", "on")
     if not has_paid_yt and not has_proxy:
         notes.append(
             "Free YouTube captions work directly on residential IPs; "
@@ -1029,94 +1176,6 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
             f"Output language is '{language}' ({tz_name}). Run `brief config` for interactive setup "
             "(or `brief config set language <lang>`)."
         )
-
-    connectivity: list[dict[str, Any]] = []
-    online_ok = True
-    if run_online:
-        sess = get_thread_session()
-        checks = (
-            ("central_feed", f"{CENTRAL_FEED_BASE}/feed-x.json"),
-            ("central_blogs", f"{CENTRAL_FEED_BASE}/feed-blogs.json"),
-            ("central_gh_hn", f"{CENTRAL_FEED_BASE}/feed-gh-hn.json"),
-            ("youtube", "https://www.youtube.com/"),
-        )
-        for label, check_url in checks:
-            resp = None
-            try:
-                resp = sess.get(check_url, timeout=10, stream=True)
-                status = int(getattr(resp, "status_code", 0) or 0)
-                if 200 <= status < 400:
-                    connectivity.append({"label": label, "ok": True, "detail": f"HTTP {status}"})
-                else:
-                    online_ok = False
-                    entry: dict[str, Any] = {"label": label, "ok": False, "detail": f"HTTP {status}"}
-                    if label == "youtube":
-                        cat, rem = _classify_youtube_probe_error(f"HTTP {status}", has_proxy=has_proxy)
-                        entry["category"] = cat
-                        entry["remediation"] = rem
-                    connectivity.append(entry)
-            except Exception as exc:
-                online_ok = False
-                err_str = _scrub_doctor_text(exc, secret_values)
-                entry = {"label": label, "ok": False, "detail": err_str}
-                if label == "youtube":
-                    cat, rem = _classify_youtube_probe_error(err_str, has_proxy=has_proxy)
-                    entry["category"] = cat
-                    entry["remediation"] = rem
-                connectivity.append(entry)
-            finally:
-                close_fn = getattr(resp, "close", None)
-                if callable(close_fn):
-                    try:
-                        close_fn()
-                    except Exception:
-                        pass
-
-        # Always try free YouTube caption fetch first (never skip because HTTPS_PROXY is unset).
-        try:
-            lang = _probe_youtube_free()
-            connectivity.append({"label": "youtube_captions", "ok": True, "detail": f"free captions ok ({lang})"})
-        except Exception as exc:
-            online_ok = False
-            err_str = _scrub_doctor_text(exc, secret_values)
-            cat, rem = _classify_youtube_probe_error(err_str, has_proxy=has_proxy)
-            connectivity.append(
-                {
-                    "label": "youtube_captions",
-                    "ok": False,
-                    "detail": err_str,
-                    "category": cat,
-                    "remediation": rem,
-                }
-            )
-
-        # Verify configured REST LLM endpoint & API key live so bad/doubled keys are caught immediately.
-        llm_key = (eff_env.get("LLM_API_KEY") or "").strip()
-        if llm_key:
-            try:
-                llm_prov = _infer_provider(
-                    eff_env.get("LLM_PROVIDER") or "",
-                    eff_env.get("LLM_BASE_URL") or "",
-                    eff_env.get("LLM_MODEL") or "",
-                )
-            except ValueError:
-                llm_prov = "openai"
-            llm_base = (eff_env.get("LLM_BASE_URL") or "").strip().rstrip("/") or _DEFAULT_BASE_URLS[llm_prov]
-            llm_host = (urlsplit(llm_base).hostname or llm_base).lower()
-            probe = probe_rest_models(llm_prov, llm_key, llm_base, timeout=15.0)
-            if probe.ok:
-                count_note = f"{len(probe.models)} models" if probe.models else "HTTP 200"
-                connectivity.append({"label": "llm_endpoint", "ok": True, "detail": f"{llm_host} ({count_note})"})
-            else:
-                online_ok = False
-                connectivity.append(
-                    {
-                        "label": "llm_endpoint",
-                        "ok": False,
-                        "detail": f"{llm_host} {_scrub_doctor_text(probe.error, secret_values)}",
-                        "remediation": "Verify LLM_API_KEY and LLM_BASE_URL by re-running `brief config`.",
-                    }
-                )
 
     overall_ok = py_ok and cfg_ok and online_ok
     report: dict[str, Any] = {

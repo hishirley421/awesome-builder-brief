@@ -2370,6 +2370,207 @@ class DrafterAndCliTests(unittest.TestCase):
             self.assertTrue(llm_ok["ok"])
             self.assertIn("api.deepseek.com", llm_ok["detail"])
 
+    def test_draft_via_rest_streams_sse_thinking_and_content_and_run_auto_emits_workflow_progress(self) -> None:
+        from builder_brief import drafter
+
+        # 1. OpenAI/DeepSeek SSE stream emits separate Thinking (reasoning_content) and Drafting (content) progress
+        sse_lines = [
+            ": keep-alive",
+            'data: {"choices":[{"delta":{"reasoning_content":"Analyzing X debates..."}}]}',
+            'data: {"choices":[{"delta":{"reasoning_content":" Checking GitHub newcomers..."}}]}',
+            'data: {"choices":[{"delta":{"content":"# Morning Brief\\n\\n"}}]}',
+            'data: {"choices":[{"delta":{"content":"Real streamed body."}}]}',
+            "data: [DONE]",
+        ]
+        captured_oai: list[dict] = []
+
+        def _sse_oai_post(url: str, *, headers=None, json=None, timeout=None, stream=False, **kwargs):
+            captured_oai.append({"url": url, "json": dict(json or {}), "stream": stream})
+            resp = MagicMock(status_code=200, headers={"Content-Type": "text/event-stream; charset=utf-8"})
+            resp.iter_lines.return_value = iter(sse_lines)
+            return resp
+
+        events: list[tuple[int, str]] = []
+        with patch("requests.Session.post", side_effect=_sse_oai_post):
+            out_oai = drafter._draft_via_rest(
+                {
+                    "LLM_PROVIDER": "openai",
+                    "LLM_BASE_URL": "https://api.deepseek.com/v1",
+                    "LLM_API_KEY": "sk-" + "sse_stream_test_1234567890",
+                    "LLM_MODEL": "deepseek-v4-pro",
+                },
+                "sys",
+                "usr",
+                on_progress=lambda pct, msg: events.append((pct, msg)),
+            )
+
+        self.assertEqual(out_oai, "# Morning Brief\n\nReal streamed body.")
+        self.assertNotIn("Analyzing X debates", out_oai)
+        self.assertTrue(captured_oai[0]["stream"])
+        self.assertTrue(captured_oai[0]["json"].get("stream"))
+        self.assertTrue(any("Thinking" in msg for _, msg in events), events)
+        self.assertTrue(any("Drafting" in msg for _, msg in events), events)
+        pcts = [p for p, _ in events]
+        self.assertEqual(pcts, sorted(pcts))
+        self.assertGreater(pcts[-1], pcts[0])
+
+        # 2. Anthropic SSE + Gemini SSE + JSON non-stream fallback all work cleanly
+        ant_lines = [
+            'data: {"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"Thinking..."}}',
+            'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"# Ant Stream"}}',
+        ]
+        gem_lines = [
+            'data: {"candidates":[{"content":{"parts":[{"text":"Plan...","thought":true}]}}]}',
+            'data: {"candidates":[{"content":{"parts":[{"text":"# Gem Stream"}]}}]}',
+        ]
+
+        def _multi_sse_post(url: str, *, headers=None, json=None, timeout=None, stream=False, **kwargs):
+            resp = MagicMock(status_code=200)
+            if url.endswith("/messages"):
+                resp.headers = {"Content-Type": "text/event-stream"}
+                resp.iter_lines.return_value = iter(ant_lines)
+            elif ":streamGenerateContent" in url:
+                self.assertNotIn("key=", url)
+                self.assertIn("alt=sse", url)
+                resp.headers = {"Content-Type": "text/event-stream"}
+                resp.iter_lines.return_value = iter(gem_lines)
+            else:
+                # Non-SSE JSON response even when stream=True was requested
+                resp.headers = {"Content-Type": "application/json"}
+                resp.json.return_value = {"choices": [{"message": {"content": "# Plain JSON Fallback"}}]}
+            return resp
+
+        with patch("requests.Session.post", side_effect=_multi_sse_post):
+            self.assertEqual(
+                drafter._draft_via_rest(
+                    {"LLM_PROVIDER": "anthropic", "LLM_API_KEY": "sk-ant-" + "sse_test_1234567890"},
+                    "sys",
+                    "usr",
+                    on_progress=lambda _p, _m: None,
+                ),
+                "# Ant Stream",
+            )
+            self.assertEqual(
+                drafter._draft_via_rest(
+                    {"LLM_PROVIDER": "gemini", "LLM_API_KEY": "AIza" + "SseGeminiKey12345678901234567890"},
+                    "sys",
+                    "usr",
+                    on_progress=lambda _p, _m: None,
+                ),
+                "# Gem Stream",
+            )
+            self.assertEqual(
+                drafter._draft_via_rest(
+                    {"LLM_PROVIDER": "openai", "LLM_API_KEY": "sk-" + "json_fallback_1234567890"},
+                    "sys",
+                    "usr",
+                    on_progress=lambda _p, _m: None,
+                ),
+                "# Plain JSON Fallback",
+            )
+
+        # 3. run_auto emits monotonic workflow stages across prepare, draft, verify, and delivery
+        with tempfile.TemporaryDirectory() as tmp:
+            u_dir = _seed_user_dir(Path(tmp), cfg={"language": "zh", "timezone": "Asia/Shanghai"})
+            stage_events: list[tuple[int, str]] = []
+            sample_payload = {
+                "kind": "morning",
+                "date": "2026-12-30",
+                "included_weekly": False,
+                "language": "zh",
+                "source_errors": {},
+                "x": {"items": [], "stats": {}},
+                "gh_hn": {"github": {"fresh_repos": [], "recurring_repos": []}, "hacker_news": {"items": []}},
+                "podcast": None,
+                "blog": None,
+                "context_text": "ctx",
+                "prompts": {"morning-brief": "# Prompt"},
+            }
+
+            def _fake_draft(kind, payload, **kw):
+                cb = kw.get("on_progress")
+                if callable(cb):
+                    cb(42, "Thinking")
+                    cb(75, "Drafting")
+                return "# Morning Brief · 2026-12-30\n\n## Sources\n\nDate: 2026-12-30\n"
+
+            with patch("builder_brief.drafter.prepare_morning_payload", return_value=sample_payload), patch(
+                "builder_brief.drafter.draft_from_payload", side_effect=_fake_draft
+            ), patch(
+                "builder_brief.drafter.dispatch_delivery_hook",
+                return_value={"saved_path": None, "archives_pruned": 0, "hook_ran": False, "hook_returncode": None},
+            ), contextlib.redirect_stdout(io.StringIO()):
+                rc = drafter.run_auto(
+                    "morning",
+                    user_dir=u_dir,
+                    on_progress=lambda pct, msg: stage_events.append((pct, msg)),
+                )
+            self.assertEqual(rc, 0)
+            stage_pcts = [p for p, _ in stage_events]
+            self.assertTrue(any(p < 25 for p in stage_pcts), stage_events)
+            self.assertTrue(any(25 <= p < 85 for p in stage_pcts), stage_events)
+            self.assertTrue(any(85 <= p < 95 for p in stage_pcts), stage_events)
+            self.assertTrue(any(p >= 95 for p in stage_pcts), stage_events)
+            self.assertEqual(stage_pcts, sorted(stage_pcts))
+
+    def test_doctor_runs_cli_and_connectivity_probes_concurrently_preserving_order(self) -> None:
+        import time
+
+        from builder_brief import ai_discovery, cli
+
+        def _slow_get(url, **kwargs):
+            time.sleep(0.15)
+            return MagicMock(status_code=200)
+
+        def _slow_yt():
+            time.sleep(0.15)
+            return "en"
+
+        def _slow_llm(*args, **kwargs):
+            time.sleep(0.15)
+            return ai_discovery.ModelProbeResult(
+                ok=True,
+                models=("deepseek-v4-pro",),
+                resolved_base_url="https://api.deepseek.com/v1",
+                status_code=200,
+                auth_error=False,
+                error="",
+            )
+
+        def _slow_discover(*args, **kwargs):
+            time.sleep(0.15)
+            return []
+
+        sess = MagicMock()
+        sess.get.side_effect = _slow_get
+        with tempfile.TemporaryDirectory() as tmp:
+            u_dir = _seed_user_dir(Path(tmp))
+            (u_dir / ".env").write_text(
+                "LLM_PROVIDER=openai\nLLM_BASE_URL=https://api.deepseek.com/v1\nLLM_API_KEY="
+                + ("sk-" + "parallel_doc_1234567890")
+                + "\n",
+                encoding="utf-8",
+            )
+            out_buf = io.StringIO()
+            t0 = time.monotonic()
+            with patch.dict(os.environ, {}, clear=True), patch(
+                "builder_brief.cli.get_thread_session", return_value=sess
+            ), patch("builder_brief.cli._probe_youtube_free", side_effect=_slow_yt), patch(
+                "builder_brief.cli.probe_rest_models", side_effect=_slow_llm
+            ), patch("builder_brief.cli.discover_local_engines", side_effect=_slow_discover):
+                with contextlib.redirect_stdout(out_buf):
+                    rc = cli.main(["doctor", "--json", "--user-dir", str(u_dir)])
+            elapsed = time.monotonic() - t0
+
+        self.assertEqual(rc, 0)
+        # 7 probes x 0.15s = 1.05s serially; concurrent execution finishes well under 0.65s
+        self.assertLess(elapsed, 0.65, f"Expected concurrent doctor execution, took {elapsed:.2f}s")
+        rep = json.loads(out_buf.getvalue())
+        self.assertEqual(
+            [c["label"] for c in rep["connectivity"]],
+            ["central_feed", "central_blogs", "central_gh_hn", "youtube", "youtube_captions", "llm_endpoint"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

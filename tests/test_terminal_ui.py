@@ -316,6 +316,28 @@ class TestTerminalUI(unittest.TestCase):
             progress.advance("Step 1", completed=1)
             progress.finish("Done")
 
+    def test_wall_breaker_progress_update_advances_monotonically_and_boosts_velocity(self) -> None:
+        from builder_brief.terminal_ui import WallBreakerProgress, strip_ansi
+
+        tty_err = _FakeTTYStream()
+        with WallBreakerProgress(100, title="Morning Brief", stream=tty_err, color=True) as progress:
+            progress.update(28, "Thinking with deepseek-v4-pro (1,200 chars)", boost_velocity=2.0)
+            self.assertEqual(progress._completed, 28)
+            self.assertGreater(progress._velocity, 0.0)
+            # Never regresses backward
+            progress.update(15, "Stale label")
+            self.assertEqual(progress._completed, 28)
+            progress.update(64, "Drafting with deepseek-v4-pro (4,800 chars)", boost_velocity=2.5)
+            self.assertEqual(progress._completed, 64)
+            progress.finish("Morning Brief ready")
+
+        plain = strip_ansi(tty_err.getvalue())
+        self.assertIn("28%", plain)
+        self.assertIn("64%", plain)
+        self.assertIn("100%", plain)
+        self.assertIn("Thinking with deepseek-v4-pro", plain)
+        self.assertIn("Drafting with deepseek-v4-pro", plain)
+
     def test_render_markdown_for_terminal_sections_tables_subblocks_and_cjk_alignment(self) -> None:
         import re
 

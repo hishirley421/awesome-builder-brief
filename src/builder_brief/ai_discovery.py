@@ -8,6 +8,7 @@ import re
 import shlex
 import shutil
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -492,14 +493,30 @@ def discover_local_engines(
     inactive_clis: list[DetectedEngine] = []
 
     if search_path:
+        installed_specs: list[tuple[CliSpec, str]] = []
         for spec in CLI_SPECS:
             binary_path = shutil.which(spec.binary, path=search_path)
-            if not binary_path:
-                continue
-            if check_auth:
-                status, detail = _probe_cli_auth(spec, binary_path, env_map, home_dir, timeout, secrets)
-            else:
-                status, detail = ("ready", f"Installed on PATH ({spec.binary})")
+            if binary_path:
+                installed_specs.append((spec, binary_path))
+
+        if check_auth and len(installed_specs) > 1:
+            def _probe_one(item: tuple[CliSpec, str]) -> tuple[str, str]:
+                sp, bp = item
+                return _probe_cli_auth(sp, bp, env_map, home_dir, timeout, secrets)
+
+            with ThreadPoolExecutor(max_workers=min(5, len(installed_specs))) as pool:
+                probe_results = list(pool.map(_probe_one, installed_specs))
+        else:
+            probe_results = [
+                (
+                    _probe_cli_auth(sp, bp, env_map, home_dir, timeout, secrets)
+                    if check_auth
+                    else ("ready", f"Installed on PATH ({sp.binary})")
+                )
+                for sp, bp in installed_specs
+            ]
+
+        for (spec, _bp), (status, detail) in zip(installed_specs, probe_results):
             engine = DetectedEngine(
                 kind="cli",
                 id=spec.id,

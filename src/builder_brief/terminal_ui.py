@@ -1178,6 +1178,33 @@ class WallBreakerProgress:
             if self._interactive:
                 self._draw_frame_locked()
 
+    def update(
+        self,
+        completed: int,
+        label: str,
+        *,
+        boost_velocity: float | None = None,
+    ) -> None:
+        """Monotonically update progress, label, and live mascot velocity."""
+        now = time.monotonic()
+        with self._lock:
+            prev = self._completed
+            target = max(prev, min(self.total_steps, int(completed)))
+            self._completed = target
+            delta = target - prev
+            dt = max(0.01, now - self._last_progress_ts)
+            if boost_velocity is not None and float(boost_velocity) > 0.0:
+                v_boost = float(boost_velocity)
+                self._velocity = v_boost if self._velocity <= 0.0 else (0.5 * self._velocity + 0.5 * v_boost)
+                self._last_progress_ts = now
+            elif delta > 0:
+                inst_velocity = delta / dt
+                self._velocity = inst_velocity if self._velocity <= 0.0 else (0.5 * self._velocity + 0.5 * inst_velocity)
+                self._last_progress_ts = now
+            self._label = f"{self.title}: {label}" if (self.title and label) else (label or self.title)
+            if self._interactive:
+                self._draw_frame_locked()
+
     def note(self, status: str, text: str) -> None:
         """Emit a status note to ``self.stream`` without corrupting the progress bar."""
         badge = status.strip().upper() or "INFO"
