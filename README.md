@@ -2,9 +2,14 @@
 
 <img src="./docs/assets/hero-mark.svg" alt="BRIEF" width="400">
 
-<h1>Awesome Builder Brief</h1>
-
-<p><b>Only for REAL builders.</b></p>
+<h1>
+  Awesome Builder Brief<br>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/hero-slogan-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/hero-slogan-light.svg">
+    <img src="./docs/assets/hero-slogan-light.svg" alt="Only for REAL builders." width="296">
+  </picture>
+</h1>
 
 <p>
   <a href="https://github.com/hishirley421/awesome-builder-brief/releases"><img src="https://img.shields.io/github/v/release/hishirley421/awesome-builder-brief?style=for-the-badge&logo=github&label=VERSION&color=0e7490" alt="Version"></a>
@@ -222,5 +227,3 @@ Official engineering labs paired with independent practitioner essays across sys
 - **Contributing, Module Map & Verification Gates**: [`CONTRIBUTING.md`](./CONTRIBUTING.md)
 - **Verbatim Transcripts & Long-Form Illustrated Articles**: [`youtube-transcript-scraper-and-summary`](https://github.com/hishirley421/youtube-transcript-scraper-and-summary)
 - **Agent Skill, Prompts & Config**: [`SKILL.md`](./SKILL.md) · [`prompts/`](./prompts/) · [`.env.example`](./.env.example) · [`LICENSE`](./LICENSE)
-
-<sub>Credits: CLI Wall Breaker mascot inspired by <code>总钻风 / custsly</code> on <a href="https://runcat-dev.github.io/RunnerGallery/">RunCat RunnerGallery</a> (Apache-2.0); paper preview sheets inspired by Tw93's <a href="https://github.com/tw93/kami">kami</a>.</sub>

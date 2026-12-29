@@ -2,9 +2,14 @@
 
 <img src="./docs/assets/hero-mark.svg" alt="BRIEF" width="400">
 
-<h1>Awesome Builder Brief</h1>
-
-<p><b>Only for REAL builders.</b></p>
+<h1>
+  Awesome Builder Brief<br>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/hero-slogan-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/hero-slogan-light.svg">
+    <img src="./docs/assets/hero-slogan-light.svg" alt="Only for REAL builders." width="296">
+  </picture>
+</h1>
 
 <p>
   <a href="https://github.com/hishirley421/awesome-builder-brief/releases"><img src="https://img.shields.io/github/v/release/hishirley421/awesome-builder-brief?style=for-the-badge&logo=github&label=VERSION&color=0e7490" alt="Version"></a>
@@ -222,5 +227,3 @@ cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
 - **コントリビュート・モジュール構成・オフライン検証ゲート**：[`CONTRIBUTING.md`](./CONTRIBUTING.md)
 - **逐語トランスクリプト・図解付き長文記事生成**：[`youtube-transcript-scraper-and-summary`](https://github.com/hishirley421/youtube-transcript-scraper-and-summary)
 - **Agent Skill・プロンプト・設定ファイル**：[`SKILL.md`](./SKILL.md) · [`prompts/`](./prompts/) · [`.env.example`](./.env.example) · [`LICENSE`](./LICENSE)
-
-<sub>Credits: CLI の Wall Breaker マスコットは <a href="https://runcat-dev.github.io/RunnerGallery/">RunCat RunnerGallery</a> の <code>总钻风 / custsly</code>（Apache-2.0）、ペーパープレビューシートは Tw93 の <a href="https://github.com/tw93/kami">kami</a> に着想を得ています。</sub>

@@ -458,7 +458,7 @@ class WorkflowsAndSkillTests(unittest.TestCase):
         self.assertIsInstance(feeds_on, dict)
         self.assertIn("workflow_dispatch", feeds_on)
         schedules = feeds_on.get("schedule") or []
-        self.assertTrue(any(str(item.get("cron") or "") == "30 0 * * *" for item in schedules), schedules)
+        self.assertTrue(any(str(item.get("cron") or "") == "0 18 * * *" for item in schedules), schedules)
 
         perms = feeds.get("permissions") or {}
         self.assertEqual(perms.get("contents"), "write")

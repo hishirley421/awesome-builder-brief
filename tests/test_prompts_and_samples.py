@@ -393,8 +393,14 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             self.assertIn("prefers-color-scheme: dark", text, fname)
             self.assertIn("prefers-color-scheme: light", text, fname)
             self.assertIn("docs/assets/hero-mark.svg", text, fname)
-            self.assertIn("<h1>Awesome Builder Brief</h1>", text, fname)
-            self.assertIn("Only for REAL builders.", text, fname)
+            h1_match = re.search(r"<h1>(.*?)</h1>", text, re.DOTALL)
+            self.assertIsNotNone(h1_match, f"{fname} missing <h1> block")
+            h1_inner = h1_match.group(1) if h1_match else ""
+            self.assertIn("Awesome Builder Brief", h1_inner, fname)
+            self.assertIn("docs/assets/hero-slogan-dark.svg", h1_inner, fname)
+            self.assertIn("docs/assets/hero-slogan-light.svg", h1_inner, fname)
+            self.assertIn('alt="Only for REAL builders."', h1_inner, fname)
+            self.assertNotIn("<p><b>Only for REAL builders.</b></p>", text, fname)
             self.assertNotIn("hero-banner-light.svg", text, fname)
             self.assertNotIn("hero-banner-dark.svg", text, fname)
 
@@ -415,13 +421,13 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
                     self.assertIn(f"./{other_readme}", text, f"{fname} missing switcher link to {other_readme}")
             self.assertIn("bilingual:<lang>", text.replace("&lt;lang&gt;", "<lang>"), fname)
 
-            # Common links & credits
+            # Common links (no footer credits block)
             self.assertIn("docs/DELIVERY_RECIPES.md", text, fname)
             self.assertIn("docs/REFERENCE.md", text, fname)
             self.assertIn("CONTRIBUTING.md", text, fname)
-            self.assertIn("https://github.com/tw93/kami", text, fname)
-            self.assertIn("https://runcat-dev.github.io/RunnerGallery/", text, fname)
-            self.assertIn("custsly", text, fname)
+            self.assertNotIn("https://github.com/tw93/kami", text, fname)
+            self.assertNotIn("https://runcat-dev.github.io/RunnerGallery/", text, fname)
+            self.assertNotIn("custsly", text, fname)
             self.assertIn("npx skills add hishirley421/awesome-builder-brief", text, fname)
 
             # No legacy commands, competitor table, composable block, or noisy parentheticals
@@ -508,7 +514,7 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
                 self.assertIn(sample_name, text, f"{fname} missing {sample_name}")
                 self.assertTrue((REPO_ROOT / sample_name).is_file(), f"Missing sample file {sample_name}")
 
-        # Ensure docs/assets/ contains ONLY the 11 valid XML SVGs (< 260 KB total) and zero .webp/.png files
+        # Ensure docs/assets/ contains ONLY the 13 valid XML SVGs (< 260 KB total) and zero .webp/.png files
         assets_dir = REPO_ROOT / "docs" / "assets"
         asset_files = sorted(p.name for p in assets_dir.iterdir() if p.is_file())
         self.assertEqual(
@@ -525,6 +531,8 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
                 "architecture-zh-tw-dark.svg",
                 "architecture-zh-tw-light.svg",
                 "hero-mark.svg",
+                "hero-slogan-dark.svg",
+                "hero-slogan-light.svg",
             ],
         )
         for svg_file in assets_dir.glob("*.svg"):
