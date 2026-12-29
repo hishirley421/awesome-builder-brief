@@ -51,6 +51,11 @@ class TestTerminalUI(unittest.TestCase):
             self.assertIn("Awesome Builder Brief — Only for REAL Builders.", plain)
             for cmd in ("brief morning", "brief deep", "brief source", "brief config", "brief doctor"):
                 self.assertIn(cmd, plain)
+            self.assertIn("brief morning --demo", plain)
+            self.assertIn("brief deep <youtube-url>", plain)
+            self.assertNotIn("brief doctor --online", plain)
+            for removed in ("mute", "resolve", "poll"):
+                self.assertNotIn(removed, plain.lower())
 
             if color_flag:
                 self.assertIn("\033[38;2;", rendered)
@@ -431,6 +436,49 @@ class TestTerminalUI(unittest.TestCase):
         self.assertIn("YOUTUBE_TRANSCRIPT_API_KEY", rendered)
         self.assertIn("delivery=in_chat", rendered)
         self.assertIn("fetches throttle.", rendered)
+
+    def test_render_doctor_panel_shows_ai_engines_section_aligned(self) -> None:
+        from builder_brief.terminal_ui import _display_width, render_doctor_panel, strip_ansi
+
+        report = {
+            "python_version": "3.12.1",
+            "python_ok": True,
+            "user_dir": "~/.awesome-builder-brief",
+            "config_status": "valid (~/.awesome-builder-brief/config.json)",
+            "config_ok": True,
+            "timezone": "Asia/Shanghai",
+            "resolved_tz": "Asia/Shanghai",
+            "language": "zh",
+            "modes": {"x": "central_feed"},
+            "retention_label": "7d",
+            "ai_engines": [
+                {"label": "Google Antigravity (agy)", "status": "ready", "detail": "Signed in"},
+                {"label": "Claude Code (claude)", "status": "expired", "detail": "OAuth expired"},
+            ],
+            "optional_keys": {"LLM_API_KEY": False},
+            "llm": {
+                "LLM_PROVIDER": "auto",
+                "LLM_MODEL": "default",
+                "LLM_REASONING_EFFORT": "high",
+                "LLM_BASE_URL": "default",
+            },
+            "overall_ok": True,
+        }
+
+        for color_flag in (True, False):
+            rendered = render_doctor_panel(report, version="1.3.1", color=color_flag, width=84)
+            plain = strip_ansi(rendered)
+            self.assertIn("AI Engines", plain)
+            self.assertLess(plain.index("Environment"), plain.index("AI Engines"))
+            self.assertLess(plain.index("AI Engines"), plain.index("Keys & LLM"))
+            self.assertIn("Google Antigravity (agy)", plain)
+            self.assertIn("[OK] Signed in", plain)
+            self.assertIn("Claude Code (claude)", plain)
+            self.assertIn("[WARN] OAuth expired", plain)
+            self.assertIn("LLM_REASONING_EFFORT", plain)
+
+            box_rows = [r for r in rendered.splitlines() if strip_ansi(r).startswith(("┌", "│", "├", "└"))]
+            self.assertEqual({_display_width(r) for r in box_rows}, {84})
 
     def test_live_signal_radar_notice_and_markdown_multilingual_and_verified(self) -> None:
         from builder_brief.terminal_ui import (

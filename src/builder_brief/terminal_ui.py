@@ -145,16 +145,16 @@ _PROGRESS_COMPLETE_ASCII: tuple[str, ...] = (
 _HOME_COMMANDS: tuple[tuple[str, str], ...] = (
     ("brief morning", "Daily X + GH/HN brief (weekends add Podcast + Blog)"),
     ("brief deep", "Deep-dive a YouTube video or engineering blog URL"),
-    ("brief source", "Add, mute, resolve, or poll custom BYOK sources"),
-    ("brief config", "View or update preferences, schedules & delivery"),
-    ("brief doctor", "Check Python, config, keys & online connectivity"),
+    ("brief source", "Add or delete custom YouTube / blog URLs"),
+    ("brief config", "Interactive setup wizard (or `brief config show`)"),
+    ("brief doctor", "Live health scan: config, AI engines & connectivity"),
 )
 
 _QUICK_START: tuple[tuple[str, str], ...] = (
-    ("brief config set language <lang>", "Set output language (en, zh, ja, fr, bilingual:ja)"),
+    ("brief config", "Set language, timezone, AI subscription/API key & model"),
+    ("brief doctor", "Run full live health & connectivity check"),
     ("brief morning --demo", "Preview a formatted Morning Brief sample"),
     ("brief deep <youtube-url>", "Generate a timestamped YouTube Deep-Nav"),
-    ("brief doctor --online", "Verify local setup & central feed access"),
 )
 
 
@@ -635,7 +635,7 @@ def _build_sectioned_box(
     color: bool = True,
     border_rgb: tuple[int, int, int] = (71, 85, 105),
     title_rgb: tuple[int, int, int] = (56, 189, 248),
-    wrap_keys: frozenset[str] = frozenset({"Note", "Hint", "  Hint", "Tip", "Modes", "Config", "Set Language", "Set Timezone"}),
+    wrap_keys: frozenset[str] = frozenset({"Note", "Hint", "  Hint", "Tip", "Modes", "Config", "Interactive Setup", "Set Language", "Set Timezone"}),
 ) -> str:
     box_w = max(56, int(width))
     lines = [
@@ -651,7 +651,7 @@ def _build_sectioned_box(
     ]
     all_keys = [k for _, sec_rows in sections for k, _ in sec_rows]
     max_key_w = max((_display_width(k) for k in all_keys), default=18)
-    if box_w >= 86:
+    if box_w >= 80:
         key_col = min(max(18, max_key_w), 27)
     else:
         key_col = 18
@@ -881,6 +881,7 @@ def render_config_panel(cfg: Mapping[str, Any], *, version: str, color: bool = T
         (
             "Customize",
             [
+                ("Interactive Setup", "brief config  (language, TZ, AI engine, model & effort)"),
                 ("Set Language", "brief config set language <en|zh|ja|fr|bilingual:lang>"),
                 ("Set Timezone", "brief config set timezone <IANA>  (e.g. Asia/Tokyo)"),
             ],
@@ -897,8 +898,17 @@ def _format_status_badge(ok: bool, text: str, *, color: bool) -> str:
     return f"{_fg_rgb(rgb, f'[{tag}]', bold=True)} {text}"
 
 
+def _format_engine_badge(status: str, text: str, *, color: bool) -> str:
+    is_ready = (status or "").strip().lower() == "ready"
+    tag = "OK" if is_ready else "WARN"
+    if not color:
+        return f"[{tag}] {text}"
+    rgb = (132, 204, 22) if is_ready else (245, 158, 11)
+    return f"{_fg_rgb(rgb, f'[{tag}]', bold=True)} {text}"
+
+
 def render_doctor_panel(report: Mapping[str, Any], *, version: str, color: bool = True, width: int = 72) -> str:
-    """Render environment, key readiness, and online probe diagnostics in a box."""
+    """Render environment, AI engines, key readiness, and live connectivity diagnostics in a box."""
     py_ver = str(report.get("python_version") or "")
     py_ok = bool(report.get("python_ok", True))
     cfg_status = str(report.get("config_status") or "unknown")
@@ -921,6 +931,16 @@ def render_doctor_panel(report: Mapping[str, Any], *, version: str, color: bool 
         ("Retention", str(report.get("retention_label") or "7d")),
     ]
 
+    engine_rows: list[tuple[str, str]] = []
+    ai_engines = report.get("ai_engines") or []
+    if isinstance(ai_engines, Sequence):
+        for entry in ai_engines:
+            if isinstance(entry, Mapping):
+                lbl = str(entry.get("label") or entry.get("id") or "engine")
+                st = str(entry.get("status") or "unauthenticated")
+                det = str(entry.get("detail") or st)
+                engine_rows.append((lbl, _format_engine_badge(st, det, color=color)))
+
     key_rows: list[tuple[str, str]] = []
     opt_keys = report.get("optional_keys") or {}
     if isinstance(opt_keys, Mapping):
@@ -933,6 +953,8 @@ def render_doctor_panel(report: Mapping[str, Any], *, version: str, color: bool 
             key_rows.append((str(k), str(val)))
 
     sections: list[tuple[str, list[tuple[str, str]]]] = [("Environment", env_rows)]
+    if engine_rows:
+        sections.append(("AI Engines", engine_rows))
     if key_rows:
         sections.append(("Keys & LLM", key_rows))
 

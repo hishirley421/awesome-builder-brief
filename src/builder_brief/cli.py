@@ -11,10 +11,11 @@ import platform
 import re
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 from urllib.parse import urlsplit
 
 from builder_brief import __version__
+from builder_brief.ai_discovery import PROVIDER_ENV_KEYS, discover_local_engines
 from builder_brief.blog_fetcher import fetch_blog_feed, record_blog_digest
 from builder_brief.config import (
     CENTRAL_FEED_BASE,
@@ -24,18 +25,16 @@ from builder_brief.config import (
     add_custom_blog,
     add_custom_youtube_channel,
     apply_user_env,
+    delete_source_by_url,
     load_config,
     load_env_file,
-    load_starter_sources,
     resolve_bundled_text,
     resolve_retention_days,
-    set_blog_muted,
-    set_channel_muted,
     set_config_value,
 )
+from builder_brief.config_wizard import run_config_wizard
 from builder_brief.drafter import (
     _collect_env_secrets,
-    detect_local_agent_cmd,
     draft_from_payload,
     prepare_blog_deep_payload,
     prepare_yt_payload,
@@ -44,7 +43,6 @@ from builder_brief.drafter import (
     run_auto,
 )
 from builder_brief.feed_client import (
-    _merge_channel_lists,
     prepare_blogs_payload,
     prepare_gh_hn_payload,
     prepare_morning_payload,
@@ -60,11 +58,7 @@ from builder_brief.io_utils import (
     redact_secret_values,
     resolve_tz,
 )
-from builder_brief.podcast_funnel import (
-    load_podcast_state,
-    poll_channels_rss,
-    resolve_channel_handle,
-)
+from builder_brief.podcast_funnel import resolve_channel_handle
 from builder_brief.terminal_ui import (
     WallBreakerProgress,
     build_live_signal_radar_markdown,
@@ -418,6 +412,7 @@ def _run_auto_with_progress(
     # - `brief morning [scope]` seamlessly renders today's read-only Live Cloud Signal Radar
     #   with an upfront localized setup notice + `--demo` preview hint (exit 0).
     # - `brief deep <url>` fails fast before heavy transcript/article fetches (exit 1).
+    drafter_info: tuple[str, str] | None = None
     if run_auto is _REAL_RUN_AUTO:
         drafter_info = resolve_effective_drafter(user_dir)
         if drafter_info is None:
@@ -436,9 +431,8 @@ def _run_auto_with_progress(
                     raw=raw,
                 )
             print(
-                "[ERROR] No headless drafter configured: set AGENT_CMD or LLM_API_KEY.\n"
-                "  • Reuse a local CLI agent (0 extra API key): export AGENT_CMD=\"claude -p\"  (or \"codex exec -\")\n"
-                "  • Or set LLM_API_KEY (+ optional LLM_PROVIDER / LLM_MODEL) in ~/.awesome-builder-brief/.env\n"
+                "[ERROR] No headless drafter configured: run `brief config` to pick a local AI CLI or API key.\n"
+                "  • Or set AGENT_CMD / LLM_API_KEY in ~/.awesome-builder-brief/.env\n"
                 "  • Or fetch live zero-key data as JSON now: brief deep <url> --prepare\n"
                 "  • Or preview an AI-compiled demo now: brief deep --demo",
                 file=real_stderr,
@@ -447,7 +441,13 @@ def _run_auto_with_progress(
         if drafter_info[0] == "auto_agent_cmd" and supports_color(real_stderr):
             print(
                 f"[INFO] Auto-detected local agent CLI: {drafter_info[1]} "
-                "(override via AGENT_CMD or LLM_API_KEY; set BUILDER_BRIEF_NO_AUTO_AGENT=1 for raw cloud radar).",
+                "(run `brief config` to choose a different engine/model).",
+                file=real_stderr,
+            )
+        elif drafter_info[0] == "auto_env_key" and supports_color(real_stderr):
+            print(
+                f"[INFO] Auto-detected local API key provider: {drafter_info[1]} "
+                "(run `brief config` to choose a different engine/model).",
                 file=real_stderr,
             )
 
@@ -478,6 +478,31 @@ def _run_auto_with_progress(
             flush_err = getattr(real_stderr, "flush", None)
             if callable(flush_err):
                 flush_err()
+
+    if (
+        rc != 0
+        and drafter_info is not None
+        and drafter_info[0] == "auto_agent_cmd"
+        and target in ("morning", "x", "gh-hn", "blog", "podcast-week")
+    ):
+        print(
+            "[WARN] Auto-detected CLI failed; falling back to 0-key live cloud radar. "
+            "Run 'brief config' to choose an active AI engine.",
+            file=real_stderr,
+        )
+        return _run_live_signal_radar_with_progress(
+            target,
+            title=title,
+            user_dir=user_dir,
+            live=live,
+            include_weekly=include_weekly,
+            window_override=window_override,
+            since_override=since_override,
+            days_override=days_override,
+            repo_root=repo_root,
+            out_path=out_path,
+            raw=raw,
+        )
 
     captured_out = out_buf.getvalue()
     if out_path:
@@ -772,8 +797,9 @@ def _cmd_deep(args: argparse.Namespace) -> int:
 
 def _cmd_source_add(args: argparse.Namespace) -> int:
     u_dir = _resolve_user_dir(args.user_dir)
+    repo_root = _resolve_repo_root(getattr(args, "repo_root", None))
     apply_user_env(u_dir)
-    kind = args.source_type or _detect_source_target(args.target)
+    kind = args.source_type or _detect_source_target(args.url)
 
     if kind == "yt":
         cat = (args.category or "podcast").strip().lower()
@@ -784,18 +810,19 @@ def _cmd_source_add(args: argparse.Namespace) -> int:
             )
         cid = (args.channel_id or "").strip()
         if not cid:
-            resolved = resolve_channel_handle(args.target)
+            resolved = resolve_channel_handle(args.url)
             if not resolved:
-                raise RuntimeError(f"Could not resolve YouTube channel ID for {args.target!r}")
+                raise RuntimeError(f"Could not resolve YouTube channel ID for {args.url!r}")
             cid = resolved
         _cfg, entry, saved_path = add_custom_youtube_channel(
-            args.target,
+            args.url,
             channel_id=cid,
             name=args.name or "",
             category=cat,
             weight=args.weight,
             light_ai_filter=bool(args.light_ai_filter),
             user_dir=u_dir,
+            repo_root=repo_root,
         )
         _write_json_output({"kind": "yt", "added": entry, "path": str(saved_path)}, None)
         return 0
@@ -808,98 +835,37 @@ def _cmd_source_add(args: argparse.Namespace) -> int:
     name = (args.name or "").strip()
     site_url = (args.site_url or "").strip()
     if args.probe:
-        meta, _entries = fetch_blog_feed({"id": args.id or "probe", "feed_url": args.target, "category": cat})
+        meta, _entries = fetch_blog_feed({"id": args.id or "probe", "feed_url": args.url, "category": cat})
         if not name and meta.get("title"):
             name = meta["title"]
         if not site_url and meta.get("site_url"):
             site_url = meta["site_url"]
     _cfg, entry, saved_path = add_custom_blog(
-        args.target,
+        args.url,
         name=name,
         site_url=site_url,
         category=cat,
         blog_id=args.id or "",
         prefer_official_path=bool(args.prefer_official_path),
         user_dir=u_dir,
+        repo_root=repo_root,
     )
     _write_json_output({"kind": "blog", "added": entry, "path": str(saved_path)}, None)
     return 0
 
 
-def _cmd_source_mute(args: argparse.Namespace) -> int:
+def _cmd_source_delete(args: argparse.Namespace) -> int:
     u_dir = _resolve_user_dir(args.user_dir)
-    muted = not bool(args.unmute)
-    kind = args.source_type or _detect_source_target(args.target)
-
-    if kind == "yt":
-        _cfg, handle, saved_path = set_channel_muted(args.target, muted=muted, user_dir=u_dir)
-        _write_json_output({"kind": "yt", "handle": handle, "muted": muted, "path": str(saved_path)}, None)
-        return 0
-
-    _cfg, bid, saved_path = set_blog_muted(args.target, muted=muted, user_dir=u_dir)
-    _write_json_output({"kind": "blog", "blog_id": bid, "muted": muted, "path": str(saved_path)}, None)
-    return 0
-
-
-def _cmd_source_resolve(args: argparse.Namespace) -> int:
-    results: dict[str, str | None] = {}
-    any_missing = False
-    for raw_handle in args.handles:
-        cid = resolve_channel_handle(raw_handle)
-        results[raw_handle] = cid
-        if cid is None:
-            any_missing = True
-    _write_json_output(results, None)
-    return 1 if any_missing else 0
-
-
-def _cmd_source_poll(args: argparse.Namespace) -> int:
-    u_dir = _resolve_user_dir(args.user_dir)
-    apply_user_env(u_dir)
-    cfg = load_config(u_dir)
-    repo_root = _resolve_repo_root(args.repo_root)
-    starter = load_starter_sources(repo_root=repo_root)
-
-    p_cfg = cfg.get("podcast") if isinstance(cfg.get("podcast"), dict) else {}
-    disabled = {
-        str(h).lstrip("@").strip().lower()
-        for h in (p_cfg.get("disabled_starter_handles") or [])
-        if str(h).strip()
-    }
-    base_channels = list(starter.get("youtube_channels") or [])
-    custom_channels = [ch for ch in (p_cfg.get("custom_channels") or []) if isinstance(ch, dict)]
-
-    all_channels = _merge_channel_lists(base_channels, custom_channels, prefer_override=True)
-    merged = [
-        ch
-        for ch in all_channels
-        if str(ch.get("handle") or "").lstrip("@").strip().lower() not in disabled
-    ]
-
-    db_path = u_dir / "state" / "podcast_radar.db"
-    prev_state = load_podcast_state(db_path=db_path)
-    prev_channels = prev_state.get("channels") if isinstance(prev_state.get("channels"), dict) else {}
-
-    for ch in merged:
-        if str(ch.get("channel_id") or "").strip():
-            continue
-        h_low = str(ch.get("handle") or "").lstrip("@").strip().lower()
-        cached_val = prev_channels.get(h_low)
-        if isinstance(cached_val, str) and cached_val.strip():
-            ch["channel_id"] = cached_val.strip()
-        elif h_low:
-            resolved = resolve_channel_handle(h_low)
-            if resolved:
-                ch["channel_id"] = resolved
-
-    _state, stats = poll_channels_rss(merged, db_path=db_path)
-    compact_stats = {k: v for k, v in (stats or {}).items() if k != "videos"}
-    _write_json_output(compact_stats, None)
+    repo_root = _resolve_repo_root(getattr(args, "repo_root", None))
+    _cfg, result, saved_path = delete_source_by_url(args.url, user_dir=u_dir, repo_root=repo_root)
+    _write_json_output({"deleted": result, "path": str(saved_path)}, None)
     return 0
 
 
 def _cmd_config(args: argparse.Namespace) -> int:
     u_dir = _resolve_user_dir(args.user_dir)
+    if args.config_action is None:
+        return run_config_wizard(u_dir)
     if args.config_action == "show":
         cfg = load_config(u_dir)
         if args.json:
@@ -924,6 +890,15 @@ def _cmd_config(args: argparse.Namespace) -> int:
 
 def _scrub_doctor_text(val: Any, secret_values: list[str]) -> str:
     return redact_secret_values(str(val), *secret_values, include_generic=False)
+
+
+def _should_run_doctor_online(env: Mapping[str, str] | None = None) -> bool:
+    """Return True unless CI or BUILDER_BRIEF_OFFLINE is truthy."""
+    env_map = os.environ if env is None else env
+    for flag in ("CI", "BUILDER_BRIEF_OFFLINE"):
+        if (env_map.get(flag) or "").strip().lower() in ("1", "true", "yes", "on"):
+            return False
+    return True
 
 
 def _cmd_doctor(args: argparse.Namespace) -> int:
@@ -965,10 +940,31 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     retention_days = resolve_retention_days(cfg)
     retention_label = f"{retention_days}d" if retention_days > 0 else "off"
 
+    run_online = _should_run_doctor_online(eff_env)
+    discovered = discover_local_engines(eff_env, check_auth=run_online)
+    ai_engines: list[dict[str, Any]] = [
+        {
+            "kind": eng.kind,
+            "id": eng.id,
+            "vendor": eng.vendor,
+            "label": eng.label,
+            "status": eng.status,
+            "detail": _scrub_doctor_text(eng.detail, secret_values),
+        }
+        for eng in discovered
+    ]
+
     optional_keys = {key: bool((eff_env.get(key) or "").strip()) for key in _DOCTOR_DISPLAY_KEYS}
+    for v_key in PROVIDER_ENV_KEYS:
+        if (eff_env.get(v_key) or "").strip():
+            optional_keys[v_key] = True
+
     llm_info = {
         "LLM_PROVIDER": _scrub_doctor_text((eff_env.get("LLM_PROVIDER") or "").strip() or "auto", secret_values),
         "LLM_MODEL": _scrub_doctor_text((eff_env.get("LLM_MODEL") or "").strip() or "default", secret_values),
+        "LLM_REASONING_EFFORT": _scrub_doctor_text(
+            (eff_env.get("LLM_REASONING_EFFORT") or "").strip() or "default", secret_values
+        ),
         "LLM_BASE_URL": _scrub_doctor_text((eff_env.get("LLM_BASE_URL") or "").strip() or "default", secret_values),
     }
 
@@ -976,34 +972,41 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     has_paid_yt = bool((eff_env.get("YOUTUBE_TRANSCRIPT_API_KEY") or "").strip())
     has_proxy = bool((eff_env.get("HTTPS_PROXY") or eff_env.get("HTTP_PROXY") or "").strip())
     has_drafter = bool((eff_env.get("AGENT_CMD") or "").strip() or (eff_env.get("LLM_API_KEY") or "").strip())
+    no_auto = (eff_env.get("BUILDER_BRIEF_NO_AUTO_AGENT") or "").strip().lower() in ("1", "true", "yes", "on")
     if not has_paid_yt and not has_proxy:
         notes.append(
             "Free YouTube captions work directly on residential IPs; "
             "on cloud/VPS IPs set HTTPS_PROXY or YOUTUBE_TRANSCRIPT_API_KEY if fetches throttle."
         )
     if not has_drafter:
-        auto_detected = detect_local_agent_cmd(eff_env)
-        if auto_detected is not None:
+        ready_cli = None if no_auto else next((e for e in discovered if e.kind == "cli" and e.status == "ready"), None)
+        ready_key = None if no_auto else next((e for e in discovered if e.kind == "env_key" and e.status == "ready"), None)
+        if ready_cli is not None:
             notes.append(
-                f"Auto-detected local CLI agent '{auto_detected[0]}' (`{auto_detected[1]}`); "
+                f"Auto-detected local CLI '{ready_cli.id}' (`{ready_cli.command}`); "
                 "standalone `brief morning` / `brief deep` reuse it automatically "
-                "(override via AGENT_CMD or LLM_API_KEY in ~/.awesome-builder-brief/.env)."
+                "(run `brief config` to pin a model, effort, or API key)."
+            )
+        elif ready_key is not None:
+            notes.append(
+                f"Auto-detected local API key ({ready_key.env_var}) for {ready_key.vendor}; "
+                "run `brief config` to pick a model & Thinking Effort or switch engines."
             )
         else:
             notes.append(
-                "Agent Skill / --prepare mode is ready (0 keys), and `brief morning` auto-renders "
-                "a live cloud signal radar without an LLM. For AI-compiled digests (`brief morning` / `brief deep`), "
-                "set AGENT_CMD (e.g. 'claude -p' or 'codex exec -') or LLM_API_KEY in ~/.awesome-builder-brief/.env."
+                "0-key mode ready (`brief morning` renders live cloud signal radar). "
+                "For AI-compiled digests, run `brief config` to connect a local AI subscription or API key "
+                "(or set AGENT_CMD / LLM_API_KEY in ~/.awesome-builder-brief/.env)."
             )
     if not cfg_path.is_file():
         notes.append(
-            f"Output language is '{language}' ({tz_name}). Customize anytime: "
-            "brief config set language <en|zh|ja|fr|bilingual:lang> && brief config set timezone <IANA>"
+            f"Output language is '{language}' ({tz_name}). Run `brief config` for interactive setup "
+            "(or `brief config set language <lang>`)."
         )
 
     connectivity: list[dict[str, Any]] = []
     online_ok = True
-    if args.online:
+    if run_online:
         sess = get_thread_session()
         checks = (
             ("central_feed", f"{CENTRAL_FEED_BASE}/feed-x.json"),
@@ -1081,6 +1084,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         },
         "retention_days": retention_days,
         "retention_label": retention_label,
+        "ai_engines": ai_engines,
         "optional_keys": optional_keys,
         "llm": llm_info,
         "connectivity": connectivity,
@@ -1105,7 +1109,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=False)
 
     # 1. morning
-    p_mo = sub.add_parser("morning", help="Run, prepare, record, or demo the Morning Brief (or a single source)")
+    p_mo = sub.add_parser("morning", help="Run or demo the Morning Brief (or a single source)")
     p_mo.add_argument(
         "scope",
         nargs="?",
@@ -1120,91 +1124,84 @@ def build_parser() -> argparse.ArgumentParser:
     p_mo.add_argument("--since", choices=("auto", "daily", "weekly"), default=None, help="Override GitHub Trending cadence")
     mo_mode = p_mo.add_mutually_exclusive_group()
     mo_mode.add_argument("--demo", action="store_true", help="Print bundled offline sample Markdown brief")
-    mo_mode.add_argument("--prepare", action="store_true", help="Prepare read-only JSON payload without drafting")
-    mo_mode.add_argument("--record", action="store_true", help="Record published URLs/state post-draft from --input")
-    p_mo.add_argument("--archive", action="store_true", help="Also archive Markdown digest locally when recording")
-    p_mo.add_argument("--input", default=None, help="Input file (prepared JSON payload to draft, or Markdown draft with --record)")
+    mo_mode.add_argument("--prepare", action="store_true", help=argparse.SUPPRESS)
+    mo_mode.add_argument("--record", action="store_true", help=argparse.SUPPRESS)
+    p_mo.add_argument("--archive", action="store_true", help=argparse.SUPPRESS)
+    p_mo.add_argument("--input", default=None, help=argparse.SUPPRESS)
     p_mo.add_argument("--out", default=None, help="Write output atomically to FILE")
     p_mo.add_argument("--lang", default=None, help="Override --demo sample language (defaults to config.language)")
     p_mo.add_argument("--raw", action="store_true", help="Emit raw unstyled Markdown even on interactive TTY")
-    p_mo.add_argument("--user-dir", default=None, help="Override user state directory")
-    p_mo.add_argument("--repo-root", default=None, help="Override repository root for bundled prompts/sources/samples")
+    p_mo.add_argument("--user-dir", default=None, help=argparse.SUPPRESS)
+    p_mo.add_argument("--repo-root", default=None, help=argparse.SUPPRESS)
     p_mo.set_defaults(handler=_cmd_morning)
 
     # 2. deep
     p_dp = sub.add_parser("deep", help="Deep-dive a YouTube video or engineering blog URL")
     p_dp.add_argument("url", nargs="?", default=None, help="YouTube video URL/ID or public engineering blog URL")
     tx_grp = p_dp.add_mutually_exclusive_group()
-    tx_grp.add_argument("--prefer-free", dest="prefer_free", action="store_true", help="Try free transcript API first")
-    tx_grp.add_argument("--prefer-paid", dest="prefer_free", action="store_false", help="Try paid transcript API first")
+    tx_grp.add_argument("--prefer-free", dest="prefer_free", action="store_true", help=argparse.SUPPRESS)
+    tx_grp.add_argument("--prefer-paid", dest="prefer_free", action="store_false", help=argparse.SUPPRESS)
     p_dp.set_defaults(prefer_free=True)
     dp_mode = p_dp.add_mutually_exclusive_group()
     dp_mode.add_argument("--demo", action="store_true", help="Print bundled offline Deep-Dive sample Markdown")
-    dp_mode.add_argument("--prepare", action="store_true", help="Prepare read-only JSON payload without drafting")
-    dp_mode.add_argument("--verify", action="store_true", help="Verify Deep-Dive Markdown (--input) against --meta")
-    p_dp.add_argument("--meta", default=None, help="Path to prepared JSON metadata file (for --verify)")
-    p_dp.add_argument("--input", default=None, help="Input file (prepared JSON payload to draft, or Markdown draft with --verify)")
+    dp_mode.add_argument("--prepare", action="store_true", help=argparse.SUPPRESS)
+    dp_mode.add_argument("--verify", action="store_true", help=argparse.SUPPRESS)
+    p_dp.add_argument("--meta", default=None, help=argparse.SUPPRESS)
+    p_dp.add_argument("--input", default=None, help=argparse.SUPPRESS)
     p_dp.add_argument("--out", default=None, help="Write output atomically to FILE")
     p_dp.add_argument("--lang", default=None, help="Override --demo sample language (defaults to config.language)")
     p_dp.add_argument("--raw", action="store_true", help="Emit raw unstyled Markdown even on interactive TTY")
-    p_dp.add_argument("--user-dir", default=None, help="Override user state directory")
-    p_dp.add_argument("--repo-root", default=None, help="Override repository root for bundled prompts/samples")
+    p_dp.add_argument("--user-dir", default=None, help=argparse.SUPPRESS)
+    p_dp.add_argument("--repo-root", default=None, help=argparse.SUPPRESS)
     p_dp.set_defaults(handler=_cmd_deep)
 
     # 3. source
-    p_src = sub.add_parser("source", help="Manage custom YouTube channels and RSS/Atom blog feeds")
+    p_src = sub.add_parser("source", help="Add or delete custom YouTube / blog URLs")
     src_sub = p_src.add_subparsers(dest="source_action", required=True)
 
-    p_sa = src_sub.add_parser("add", help="Add a YouTube @handle/URL or RSS/Atom blog feed_url to config.json")
-    p_sa.add_argument("target", help="YouTube @handle/URL or RSS/Atom blog feed URL")
-    p_sa.add_argument("--type", dest="source_type", choices=("yt", "blog"), default=None, help="Explicitly override target type")
-    p_sa.add_argument("--name", default="", help="Display name")
-    p_sa.add_argument("--category", default=None, help="Category (yt: podcast|talk|mixed|vendor_filtered; blog: builder|lab)")
-    p_sa.add_argument("--weight", type=float, default=1.0, help="YouTube channel scoring weight (>= 0.1)")
-    p_sa.add_argument("--light-ai-filter", action="store_true", help="Enable light AI/builder topic filter (yt)")
-    p_sa.add_argument("--channel-id", default="", help="Optional pre-resolved UC... channel ID (yt)")
-    p_sa.add_argument("--site-url", default="", help="Blog homepage URL")
-    p_sa.add_argument("--id", default="", help="Optional custom blog slug ID")
-    p_sa.add_argument("--prefer-official-path", action="store_true", help="Prefer 2-segment /blog/<slug> paths when capping")
+    p_sa = src_sub.add_parser("add", help="Add a YouTube channel URL or RSS/Atom blog URL")
+    p_sa.add_argument("url", help="YouTube channel URL (or @handle) or RSS/Atom blog URL")
+    p_sa.add_argument("--type", dest="source_type", choices=("yt", "blog"), default=None, help=argparse.SUPPRESS)
+    p_sa.add_argument("--name", default="", help="Optional display name")
+    p_sa.add_argument("--category", default=None, help="Optional category (yt: podcast|talk|mixed|vendor_filtered; blog: builder|lab)")
+    p_sa.add_argument("--weight", type=float, default=1.0, help=argparse.SUPPRESS)
+    p_sa.add_argument("--light-ai-filter", action="store_true", help=argparse.SUPPRESS)
+    p_sa.add_argument("--channel-id", default="", help=argparse.SUPPRESS)
+    p_sa.add_argument("--site-url", default="", help=argparse.SUPPRESS)
+    p_sa.add_argument("--id", default="", help=argparse.SUPPRESS)
+    p_sa.add_argument("--prefer-official-path", action="store_true", help=argparse.SUPPRESS)
     p_sa.add_argument("--probe", action="store_true", help="Live-fetch blog feed XML to validate and auto-fill metadata")
-    p_sa.add_argument("--user-dir", default=None, help="Override user state directory")
+    p_sa.add_argument("--user-dir", default=None, help=argparse.SUPPRESS)
+    p_sa.add_argument("--repo-root", default=None, help=argparse.SUPPRESS)
     p_sa.set_defaults(handler=_cmd_source_add)
 
-    p_sm = src_sub.add_parser("mute", help="Mute (or --unmute) a YouTube channel or blog ID in config.json")
-    p_sm.add_argument("target", help="YouTube @handle/URL or blog ID slug")
-    p_sm.add_argument("--type", dest="source_type", choices=("yt", "blog"), default=None, help="Explicitly override target type")
-    p_sm.add_argument("--unmute", action="store_true", help="Remove target from disabled starter list")
-    p_sm.add_argument("--user-dir", default=None, help="Override user state directory")
-    p_sm.set_defaults(handler=_cmd_source_mute)
-
-    p_sr = src_sub.add_parser("resolve", help="Resolve YouTube @handles to UC... channel IDs")
-    p_sr.add_argument("handles", nargs="+", help="One or more YouTube @handles or channel URLs")
-    p_sr.set_defaults(handler=_cmd_source_resolve)
-
-    p_sp = src_sub.add_parser("poll", help="Poll YouTube Atom RSS feeds into local podcast_radar.db")
-    p_sp.add_argument("--user-dir", default=None, help="Override user state directory")
-    p_sp.add_argument("--repo-root", default=None, help="Override repository root for starter sources")
-    p_sp.set_defaults(handler=_cmd_source_poll)
+    p_sd = src_sub.add_parser("delete", help="Delete a custom source or disable a starter source by URL")
+    p_sd.add_argument("url", help="YouTube channel URL (or @handle) or blog homepage/feed URL")
+    p_sd.add_argument("--user-dir", default=None, help=argparse.SUPPRESS)
+    p_sd.add_argument("--repo-root", default=None, help=argparse.SUPPRESS)
+    p_sd.set_defaults(handler=_cmd_source_delete)
 
     # 4. config
-    p_cf = sub.add_parser("config", help="Inspect or safely update schema-validated user config.json")
-    cf_sub = p_cf.add_subparsers(dest="config_action", required=True)
+    p_cf = sub.add_parser("config", help="Interactive setup wizard, or show/set user config")
+    p_cf.add_argument("--user-dir", default=None, help=argparse.SUPPRESS)
+    p_cf.set_defaults(handler=_cmd_config)
+    cf_sub = p_cf.add_subparsers(dest="config_action", required=False)
+
     p_cf_show = cf_sub.add_parser("show", help="Print effective user configuration panel (or --json)")
     p_cf_show.add_argument("--json", action="store_true", help="Emit pure machine-readable JSON")
-    p_cf_show.add_argument("--user-dir", default=None, help="Override user state directory")
+    p_cf_show.add_argument("--user-dir", default=None, help=argparse.SUPPRESS)
     p_cf_show.set_defaults(handler=_cmd_config)
 
     p_cf_set = cf_sub.add_parser("set", help="Validate and update a single dot-path setting")
     p_cf_set.add_argument("key", choices=SETTABLE_CONFIG_KEYS, help="Dot-path config key")
     p_cf_set.add_argument("value", help="New value (coerced and validated against config schema)")
-    p_cf_set.add_argument("--user-dir", default=None, help="Override user state directory")
+    p_cf_set.add_argument("--user-dir", default=None, help=argparse.SUPPRESS)
     p_cf_set.set_defaults(handler=_cmd_config)
 
     # 5. doctor
-    p_dc = sub.add_parser("doctor", help="Inspect Python, config, timezone, keys & online connectivity")
-    p_dc.add_argument("--online", action="store_true", help="Check central feed and YouTube caption connectivity")
+    p_dc = sub.add_parser("doctor", help="Live health scan: config, AI engines, keys & connectivity")
     p_dc.add_argument("--json", action="store_true", help="Emit pure machine-readable JSON")
-    p_dc.add_argument("--user-dir", default=None, help="Override user state directory")
+    p_dc.add_argument("--user-dir", default=None, help=argparse.SUPPRESS)
     p_dc.set_defaults(handler=_cmd_doctor)
 
     return parser
