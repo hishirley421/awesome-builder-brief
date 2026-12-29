@@ -443,6 +443,7 @@ def add_custom_youtube_channel(
     weight: float = 1.0,
     light_ai_filter: bool = False,
     user_dir: Path | None = None,
+    repo_root: Path | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any], Path]:
     """Atomically upsert a resolved YouTube channel into podcast.custom_channels."""
     handle = _normalize_handle(handle_or_url)
@@ -483,9 +484,23 @@ def add_custom_youtube_channel(
         custom.append(entry)
     p_cfg["custom_channels"] = custom
 
+    clear_handles = {h_low}
+    try:
+        starter = load_starter_sources(repo_root=repo_root)
+        for ch in starter.get("youtube_channels") or []:
+            if not isinstance(ch, dict):
+                continue
+            st_h = str(ch.get("handle") or "").lstrip("@").strip().lower()
+            st_cid = str(ch.get("channel_id") or "").strip()
+            if st_h == h_low or (st_cid and st_cid == cid):
+                if st_h:
+                    clear_handles.add(st_h)
+    except (FileNotFoundError, ValueError, OSError):
+        pass
+
     disabled = [
         h for h in (p_cfg.get("disabled_starter_handles") or [])
-        if str(h).lstrip("@").strip().lower() != h_low
+        if str(h).lstrip("@").strip().lower() not in clear_handles
     ]
     p_cfg["disabled_starter_handles"] = disabled
     p_cfg["enabled"] = True
@@ -544,6 +559,47 @@ def _derive_blog_defaults(feed_url: str) -> tuple[str, str, str]:
     return slug, display_name, site_url
 
 
+_SHARED_HOST_DOMAINS = frozenset(
+    {
+        "github.com",
+        "raw.githubusercontent.com",
+        "gist.githubusercontent.com",
+        "medium.com",
+        "substack.com",
+        "dev.to",
+        "hashnode.dev",
+        "wordpress.com",
+        "blogspot.com",
+    }
+)
+
+
+def _canonical_source_url(raw: str) -> tuple[str, str]:
+    parsed = urlsplit((raw or "").strip())
+    host = (parsed.hostname or "").strip().lower()
+    if host.startswith("www.") and len(host) > 4:
+        host = host[4:]
+    path = (parsed.path or "").rstrip("/").lower()
+    return host, path
+
+
+def _blog_entry_matches_url(entry: dict[str, Any], target_host: str, target_path: str) -> bool:
+    if not target_host:
+        return False
+    for field in ("feed_url", "site_url"):
+        raw_val = str(entry.get(field) or "").strip()
+        if not raw_val:
+            continue
+        e_host, e_path = _canonical_source_url(raw_val)
+        if not e_host:
+            continue
+        if e_host == target_host and e_path == target_path:
+            return True
+        if e_host == target_host and target_host not in _SHARED_HOST_DOMAINS:
+            return True
+    return False
+
+
 def add_custom_blog(
     feed_url: str,
     *,
@@ -553,6 +609,7 @@ def add_custom_blog(
     blog_id: str = "",
     prefer_official_path: bool = False,
     user_dir: Path | None = None,
+    repo_root: Path | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any], Path]:
     """Atomically upsert a custom RSS/Atom blog into blog.custom_blogs (offline-first)."""
     clean_url = (feed_url or "").strip()
@@ -594,15 +651,195 @@ def add_custom_blog(
         custom.append(entry)
     b_cfg["custom_blogs"] = custom
 
+    clear_ids = {eff_id}
+    target_host, target_path = _canonical_source_url(clean_url)
+    site_host, site_path = _canonical_source_url(eff_site) if eff_site else ("", "")
+    try:
+        starter = load_starter_sources(repo_root=repo_root)
+        for st_blog in starter.get("blogs") or []:
+            if not isinstance(st_blog, dict):
+                continue
+            st_id = str(st_blog.get("id") or "").strip().lower()
+            if not st_id:
+                continue
+            if _blog_entry_matches_url(st_blog, target_host, target_path) or (
+                site_host and _blog_entry_matches_url(st_blog, site_host, site_path)
+            ):
+                clear_ids.add(st_id)
+    except (FileNotFoundError, ValueError, OSError):
+        pass
+
     disabled = [
         bid for bid in (b_cfg.get("disabled_starter_ids") or [])
-        if str(bid).strip().lower() != eff_id
+        if str(bid).strip().lower() not in clear_ids
     ]
     b_cfg["disabled_starter_ids"] = disabled
     b_cfg["enabled"] = True
 
     saved_path = save_config(cfg, user_dir)
     return cfg, entry, saved_path
+
+
+def _parse_youtube_url_target(raw: str) -> tuple[str, str] | None:
+    clean = (raw or "").strip()
+    if not clean:
+        return None
+    if clean.startswith("@"):
+        return (_normalize_handle(clean).lstrip("@").lower(), "")
+    parsed = urlsplit(clean)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+        return None
+    host = parsed.hostname.strip().lower()
+    for prefix in ("www.", "m.", "music."):
+        if host.startswith(prefix):
+            host = host[len(prefix) :]
+            break
+    if host != "youtube.com":
+        return None
+    path = (parsed.path or "").strip("/")
+    if path.startswith("@"):
+        handle_part = path.split("/", 1)[0]
+        return (_normalize_handle(handle_part).lstrip("@").lower(), "")
+    if path.lower().startswith("channel/"):
+        parts = path.split("/")
+        cid = parts[1].strip() if len(parts) > 1 else ""
+        if cid:
+            return ("", cid)
+    raise ValueError(
+        f"Expected a YouTube channel URL (youtube.com/@handle or youtube.com/channel/UC...): {raw!r}"
+    )
+
+
+def delete_source_by_url(
+    url: str,
+    *,
+    user_dir: Path | None = None,
+    repo_root: Path | None = None,
+) -> tuple[dict[str, Any], dict[str, Any], Path]:
+    """Delete a custom YouTube/blog source or disable a matching starter source by URL."""
+    clean_url = (url or "").strip()
+    if not clean_url:
+        raise ValueError("Expected a full http(s):// URL (or YouTube channel URL / @handle).")
+
+    yt_target = _parse_youtube_url_target(clean_url)
+    cfg = load_config(user_dir)
+    starter = load_starter_sources(repo_root=repo_root)
+
+    if yt_target is not None:
+        handle_low, cid = yt_target
+        p_cfg = cfg.setdefault("podcast", {})
+        custom_channels = [c for c in (p_cfg.get("custom_channels") or []) if isinstance(c, dict)]
+        remaining_custom: list[dict[str, Any]] = []
+        removed_custom = False
+        matched_target = ""
+
+        for ch in custom_channels:
+            ch_h = str(ch.get("handle") or "").lstrip("@").strip().lower()
+            ch_cid = str(ch.get("channel_id") or "").strip()
+            is_match = (bool(handle_low) and ch_h == handle_low) or (bool(cid) and ch_cid == cid)
+            if is_match:
+                removed_custom = True
+                if not matched_target:
+                    matched_target = str(ch.get("handle") or ch_cid or clean_url)
+            else:
+                remaining_custom.append(ch)
+        p_cfg["custom_channels"] = remaining_custom
+
+        disabled_starter = False
+        starter_handle = ""
+        for st_ch in starter.get("youtube_channels") or []:
+            if not isinstance(st_ch, dict):
+                continue
+            st_h = str(st_ch.get("handle") or "").lstrip("@").strip()
+            st_cid = str(st_ch.get("channel_id") or "").strip()
+            if (bool(handle_low) and st_h.lower() == handle_low) or (bool(cid) and st_cid == cid):
+                starter_handle = f"@{st_h}" if st_h else st_cid
+                break
+
+        if starter_handle:
+            disabled_starter = True
+            matched_target = matched_target or starter_handle
+            disabled = [str(h).strip() for h in (p_cfg.get("disabled_starter_handles") or []) if str(h).strip()]
+            st_low = starter_handle.lstrip("@").lower()
+            if not any(h.lstrip("@").lower() == st_low for h in disabled):
+                disabled.append(starter_handle)
+            p_cfg["disabled_starter_handles"] = disabled
+
+        if not removed_custom and not disabled_starter:
+            raise ValueError(f"No configured or starter source matched URL: {clean_url}")
+
+        saved_path = save_config(cfg, user_dir)
+        return (
+            cfg,
+            {
+                "kind": "youtube",
+                "url": clean_url,
+                "target": matched_target,
+                "removed_custom": removed_custom,
+                "disabled_starter": disabled_starter,
+            },
+            saved_path,
+        )
+
+    parsed = urlsplit(clean_url)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+        raise ValueError(
+            f"Expected a full http(s):// blog or YouTube channel URL (or @handle): {clean_url!r}"
+        )
+
+    target_host, target_path = _canonical_source_url(clean_url)
+    b_cfg = cfg.setdefault("blog", {})
+    custom_blogs = [b for b in (b_cfg.get("custom_blogs") or []) if isinstance(b, dict)]
+    remaining_blogs: list[dict[str, Any]] = []
+    removed_custom = False
+    matched_target = ""
+
+    for blog in custom_blogs:
+        if _blog_entry_matches_url(blog, target_host, target_path):
+            removed_custom = True
+            if not matched_target:
+                matched_target = str(blog.get("name") or blog.get("id") or clean_url)
+        else:
+            remaining_blogs.append(blog)
+    b_cfg["custom_blogs"] = remaining_blogs
+
+    disabled_starter = False
+    matched_starter_ids: list[str] = []
+    for st_blog in starter.get("blogs") or []:
+        if not isinstance(st_blog, dict):
+            continue
+        if _blog_entry_matches_url(st_blog, target_host, target_path):
+            st_id = str(st_blog.get("id") or "").strip()
+            if st_id:
+                matched_starter_ids.append(st_id)
+                if not matched_target:
+                    matched_target = str(st_blog.get("name") or st_id)
+
+    if matched_starter_ids:
+        disabled_starter = True
+        disabled_ids = [str(bid).strip() for bid in (b_cfg.get("disabled_starter_ids") or []) if str(bid).strip()]
+        existing_low = {bid.lower() for bid in disabled_ids}
+        for st_id in matched_starter_ids:
+            if st_id.lower() not in existing_low:
+                disabled_ids.append(st_id)
+                existing_low.add(st_id.lower())
+        b_cfg["disabled_starter_ids"] = disabled_ids
+
+    if not removed_custom and not disabled_starter:
+        raise ValueError(f"No configured or starter source matched URL: {clean_url}")
+
+    saved_path = save_config(cfg, user_dir)
+    return (
+        cfg,
+        {
+            "kind": "blog",
+            "url": clean_url,
+            "target": matched_target,
+            "removed_custom": removed_custom,
+            "disabled_starter": disabled_starter,
+        },
+        saved_path,
+    )
 
 
 def set_blog_muted(

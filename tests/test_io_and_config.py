@@ -989,6 +989,94 @@ class IoAndConfigTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         config.set_config_value("language", bad_lang, user_dir=u_dir)
 
+    def test_delete_source_by_url_removes_custom_and_disables_starter_youtube(self) -> None:
+        from builder_brief import config
+
+        with tempfile.TemporaryDirectory() as tmp:
+            u_dir = Path(tmp) / "user"
+
+            # Custom YouTube channel add -> delete removes from custom_channels
+            config.add_custom_youtube_channel(
+                "https://www.youtube.com/@CustomPod",
+                channel_id="UCCustomPod000000000001",
+                name="Custom Pod",
+                user_dir=u_dir,
+            )
+            cfg, res, _ = config.delete_source_by_url("https://www.youtube.com/@CustomPod", user_dir=u_dir)
+            self.assertEqual(res["kind"], "youtube")
+            self.assertTrue(res["removed_custom"])
+            self.assertFalse(res["disabled_starter"])
+            self.assertEqual(cfg["podcast"]["custom_channels"], [])
+            self.assertEqual(cfg["podcast"]["disabled_starter_handles"], [])
+
+            # Starter YouTube channel deleted by @handle URL disables starter handle
+            cfg, res_starter, _ = config.delete_source_by_url("https://www.youtube.com/@DwarkeshPatel", user_dir=u_dir)
+            self.assertEqual(res_starter["kind"], "youtube")
+            self.assertTrue(res_starter["disabled_starter"])
+            disabled_lower = [h.lstrip("@").lower() for h in cfg["podcast"]["disabled_starter_handles"]]
+            self.assertIn("dwarkeshpatel", disabled_lower)
+
+            # Re-adding via add_custom_youtube_channel restores (removes from disabled_starter_handles)
+            cfg, _, _ = config.add_custom_youtube_channel(
+                "https://www.youtube.com/@DwarkeshPatel",
+                channel_id="UCXl4i9dYBrFOabk0xGmbkRA",
+                name="Dwarkesh Patel",
+                user_dir=u_dir,
+            )
+            disabled_after = [h.lstrip("@").lower() for h in cfg["podcast"]["disabled_starter_handles"]]
+            self.assertNotIn("dwarkeshpatel", disabled_after)
+
+            # Starter YouTube channel deleted by /channel/UC... URL also disables starter handle
+            cfg, res_uc, _ = config.delete_source_by_url(
+                "https://www.youtube.com/channel/UCXl4i9dYBrFOabk0xGmbkRA",
+                user_dir=u_dir,
+            )
+            self.assertEqual(res_uc["kind"], "youtube")
+            self.assertTrue(res_uc["disabled_starter"])
+            self.assertIn(
+                "dwarkeshpatel",
+                [h.lstrip("@").lower() for h in cfg["podcast"]["disabled_starter_handles"]],
+            )
+
+    def test_delete_source_by_url_matches_blog_feed_url_and_site_url_and_readd_restores(self) -> None:
+        from builder_brief import config
+
+        with tempfile.TemporaryDirectory() as tmp:
+            u_dir = Path(tmp) / "user"
+
+            # Starter blog deleted via homepage URL without knowing internal slug
+            cfg, res_home, _ = config.delete_source_by_url("https://simonwillison.net", user_dir=u_dir)
+            self.assertEqual(res_home["kind"], "blog")
+            self.assertTrue(res_home["disabled_starter"])
+            self.assertIn("simonwillison", cfg["blog"]["disabled_starter_ids"])
+
+            # www. + trailing slash variant is idempotent (no duplicate entries)
+            cfg, res_www, _ = config.delete_source_by_url("https://www.simonwillison.net/", user_dir=u_dir)
+            self.assertTrue(res_www["disabled_starter"])
+            self.assertEqual(cfg["blog"]["disabled_starter_ids"].count("simonwillison"), 1)
+
+            # Re-adding via feed URL restores starter blog cleanly
+            cfg, _, _ = config.add_custom_blog("https://simonwillison.net/atom/everything/", user_dir=u_dir)
+            self.assertNotIn("simonwillison", cfg["blog"]["disabled_starter_ids"])
+
+            # Custom blog add -> delete by feed URL or site URL leaves disabled_starter_ids clean
+            u_dir_custom = Path(tmp) / "user_custom"
+            config.add_custom_blog("https://example.org/feed.xml", user_dir=u_dir_custom)
+            cfg, res_custom, _ = config.delete_source_by_url("https://example.org/", user_dir=u_dir_custom)
+            self.assertEqual(res_custom["kind"], "blog")
+            self.assertTrue(res_custom["removed_custom"])
+            self.assertFalse(res_custom["disabled_starter"])
+            self.assertEqual(cfg["blog"]["custom_blogs"], [])
+            self.assertEqual(cfg["blog"]["disabled_starter_ids"], [])
+
+            # Unknown URL raises ValueError mentioning "No configured or starter source matched"
+            with self.assertRaisesRegex(ValueError, "No configured or starter source matched"):
+                config.delete_source_by_url("https://does-not-exist.invalid/rss.xml", user_dir=u_dir)
+
+            # Bare non-URL blog ID raises ValueError expecting http(s):// URL or YouTube URL/@handle
+            with self.assertRaisesRegex(ValueError, "URL"):
+                config.delete_source_by_url("huggingface", user_dir=u_dir)
+
 
 if __name__ == "__main__":
     unittest.main()
