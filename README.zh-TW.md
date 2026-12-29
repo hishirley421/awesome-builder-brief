@@ -132,29 +132,45 @@ npx skills add hishirley421/awesome-builder-brief
 - *「深度拆解 `#2`」*（或直接貼上**任何** YouTube 影片或英文技術部落格連結）
 - *「每天早上 09:00 自動推播到 Telegram / Email / 飛書 / Slack / Obsidian」* —— 零相依即用腳本見 [`docs/DELIVERY_RECIPES.md`](./docs/DELIVERY_RECIPES.md)
 
-### 方式 B — 本機 CLI（3 行指令，0 API 金鑰）
-
-<p align="center">
-  <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-terminal-preview.webp" alt="Awesome Builder Brief CLI 終端機畫面與 Wall Breaker 吉祥物" width="760">
-</p>
+### 方式 B — 本機 CLI（0 金鑰安裝與診斷）
 
 <table>
 <tr>
   <td align="center" width="50%" valign="top">
-    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-morning-preview.webp" alt="brief morning 終端機輸出預覽" width="380">
-    <br><sub><code>brief morning</code> — 整合每日與每週技術雷達</sub>
+    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-terminal-preview.webp" alt="brief 歡迎畫面與 Wall Breaker 破牆者進度條" width="400">
+    <br><sub><code>brief</code> — 終端機歡迎畫面與破牆者進度條</sub>
   </td>
   <td align="center" width="50%" valign="top">
-    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-deep-preview.webp" alt="brief deep 終端機輸出預覽" width="380">
-    <br><sub><code>brief deep &lt;url&gt;</code> — 經驗證的單集與長文深度拆解</sub>
+    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-doctor-config-preview.webp" alt="brief doctor --online 與 brief config show 面板" width="400">
+    <br><sub><code>brief doctor --online</code> 與 <code>brief config show</code></sub>
+  </td>
+</tr>
+<tr>
+  <td align="center" width="50%" valign="top">
+    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-morning-preview.webp" alt="brief morning 終端機排版預覽" width="400">
+    <br><sub><code>brief morning --demo</code> — 整合每日與每週技術雷達</sub>
+  </td>
+  <td align="center" width="50%" valign="top">
+    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-deep-preview.webp" alt="brief deep 終端機排版預覽" width="400">
+    <br><sub><code>brief deep --demo</code> — 經驗證的單集與長文深度拆解</sub>
   </td>
 </tr>
 </table>
 
 ```bash
+# 1. 安裝到獨立 .venv 虛擬環境（macOS / Linux）
 git clone https://github.com/hishirley421/awesome-builder-brief.git
 cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
-.venv/bin/brief && .venv/bin/brief morning --demo && .venv/bin/brief doctor --online
+
+# 2. 啟用虛擬環境 —— 或建立全域軟連結，在任何終端機直接輸入 brief
+source .venv/bin/activate
+# 選用全域軟連結：mkdir -p ~/.local/bin && ln -sf "$PWD/.venv/bin/brief" ~/.local/bin/brief
+
+# 3. 開啟歡迎頁、設定輸出語言、檢測連線並預覽排版範例
+brief
+brief config set language zh-TW   # 支援 en / zh / ja / fr / bilingual:zh-TW 等任意語言
+brief doctor --online
+brief morning --demo              # 加上 --raw 或導向檔案可輸出純標準 Markdown
 ```
 
 | 指令 | 用途 |
@@ -165,7 +181,7 @@ cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
 | `brief config <show\|set>` | 顯示終端機框線設定面板（或 `--json`），或依 Schema 安全更新指定設定鍵 |
 | `brief doctor [--online]` | 檢查 Python 版本、設定檔、時區、選用金鑰，以及線上公共源／YouTube 字幕連線狀態 |
 
-> **零金鑰 vs. 專屬賽道（BYOK）**：使用預設起始資訊源（X、YouTube、部落格 RSS 與 GitHub & HN）完全免費（`$0`，直讀中央 `feeds` 分支），且部落格 RSS 與 GitHub & HN 在本機亦可零金鑰即時抓取。若要追蹤自己的 X List，可在 `~/.awesome-builder-brief/.env` 加入 `SOCIALDATA_API_KEY`（約 `$3–4/月`）或 `X_BEARER_TOKEN`（自訂 YouTube 頻道可選配 `YOUTUBE_DATA_API_KEY`）。
+> **零金鑰雲端公共源 vs. 獨立 CLI 撰稿與 BYOK**：預設起始資訊源（X、YouTube、部落格 RSS 與 GitHub & HN）完全免費（`$0`，直讀中央 `feeds` 分支），`--demo`、`brief doctor --online` 與 Agent Skill 呼叫的 `--prepare` 皆無需任何金鑰（部落格 RSS 與 GitHub & HN 本機抓取同樣免金鑰）。若要在獨立終端機直接執行 `brief morning` / `brief deep` 產出當日文稿，請於 `~/.awesome-builder-brief/.env` 設定 `AGENT_CMD`（如 `claude -p` 或 `codex exec -`）或 `LLM_API_KEY`。若要追蹤自己的 X List，可加入 `SOCIALDATA_API_KEY`（約 `$3–4/月`）或 `X_BEARER_TOKEN`（自訂 YouTube 頻道可選配 `YOUTUBE_DATA_API_KEY`）。
 
 ---
 

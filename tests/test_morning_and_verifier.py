@@ -717,9 +717,9 @@ class MorningAndVerifierTests(unittest.TestCase):
         self.assertNotIn("## Weekly Radar", en_sample)
         self.assertNotIn("**Metadata Summary:**", en_sample)
         self.assertIn("**Summary:**", en_sample)
-        for n in range(1, 5):
+        for n in range(1, 11):
             self.assertIn(f"### {n}. ", en_sample)
-        for n in range(5, 12):
+        for n in range(11, 16):
             self.assertIn(f"### {n}. ", en_sample)
 
         for heading in (
@@ -733,9 +733,9 @@ class MorningAndVerifierTests(unittest.TestCase):
         self.assertNotIn("（元数据摘要）", zh_sample)
         self.assertNotIn("**元数据摘要：**", zh_sample)
         self.assertIn("**导读：**", zh_sample)
-        for n in range(1, 5):
+        for n in range(1, 11):
             self.assertIn(f"### {n}. ", zh_sample)
-        for n in range(5, 12):
+        for n in range(11, 16):
             self.assertIn(f"### {n}. ", zh_sample)
 
         for label, text in (("sample-morning-brief.md", en_sample), ("sample-morning-brief.zh-CN.md", zh_sample)):

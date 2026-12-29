@@ -679,7 +679,12 @@ def draft_from_payload(
     if (cfg_env.get("LLM_API_KEY") or "").strip():
         return _draft_via_rest(cfg_env, system_prompt, user_prompt, timeout=timeout)
 
-    raise RuntimeError("No headless drafter configured: set AGENT_CMD or LLM_API_KEY")
+    raise RuntimeError(
+        "No headless drafter configured: set AGENT_CMD or LLM_API_KEY.\n"
+        "  • Reuse a local CLI agent (0 extra API key): export AGENT_CMD=\"claude -p\"  (or \"codex exec -\")\n"
+        "  • Or set LLM_API_KEY (+ optional LLM_PROVIDER / LLM_MODEL) in ~/.awesome-builder-brief/.env\n"
+        "  • Or fetch today's live zero-key central feed JSON now: brief morning --prepare"
+    )
 
 
 def _resolve_digest_subpath(kind: str, target_id: str, tz_name: str) -> tuple[str, str]:

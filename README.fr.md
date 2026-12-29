@@ -132,29 +132,45 @@ Une fois installé, plus besoin d'éditer des fichiers de configuration à la ma
 - *« Analyse en profondeur le `#2` »* (ou collez **n'importe quelle** URL YouTube ou d'article technique)
 - *« Envoie chaque matin à 09:00 sur Telegram / Email / Feishu / Slack / Obsidian »* — recettes prêtes à l'emploi dans [`docs/DELIVERY_RECIPES.md`](./docs/DELIVERY_RECIPES.md)
 
-### Option B — CLI local (3 commandes, 0 clé API)
-
-<p align="center">
-  <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-terminal-preview.webp" alt="Interface terminal Awesome Builder Brief CLI avec la mascotte Wall Breaker" width="760">
-</p>
+### Option B — CLI local (0 clé API pour installer et diagnostiquer)
 
 <table>
 <tr>
   <td align="center" width="50%" valign="top">
-    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-morning-preview.webp" alt="Aperçu terminal brief morning" width="380">
-    <br><sub><code>brief morning</code> — radar unifié quotidien &amp; hebdo</sub>
+    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-terminal-preview.webp" alt="Écran d'accueil brief et barre de progression Wall Breaker" width="400">
+    <br><sub><code>brief</code> — écran d'accueil &amp; progression Wall Breaker</sub>
   </td>
   <td align="center" width="50%" valign="top">
-    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-deep-preview.webp" alt="Aperçu terminal brief deep" width="380">
-    <br><sub><code>brief deep &lt;url&gt;</code> — analyse vérifiée d'épisode ou d'article</sub>
+    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-doctor-config-preview.webp" alt="Panneaux brief doctor --online et brief config show" width="400">
+    <br><sub><code>brief doctor --online</code> &amp; <code>brief config show</code></sub>
+  </td>
+</tr>
+<tr>
+  <td align="center" width="50%" valign="top">
+    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-morning-preview.webp" alt="Aperçu terminal brief morning" width="400">
+    <br><sub><code>brief morning --demo</code> — radar unifié quotidien &amp; hebdo</sub>
+  </td>
+  <td align="center" width="50%" valign="top">
+    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-deep-preview.webp" alt="Aperçu terminal brief deep" width="400">
+    <br><sub><code>brief deep --demo</code> — analyse vérifiée d'épisode ou d'article</sub>
   </td>
 </tr>
 </table>
 
 ```bash
+# 1. Installer dans un environnement .venv isolé (macOS / Linux)
 git clone https://github.com/hishirley421/awesome-builder-brief.git
 cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
-.venv/bin/brief && .venv/bin/brief morning --demo && .venv/bin/brief doctor --online
+
+# 2. Activer dans ce shell — ou créer un lien global pour lancer `brief` partout
+source .venv/bin/activate
+# Lien global optionnel : mkdir -p ~/.local/bin && ln -sf "$PWD/.venv/bin/brief" ~/.local/bin/brief
+
+# 3. Découvrir, définir la langue, tester la connectivité et prévisualiser
+brief
+brief config set language fr      # prend en charge en, zh, ja, fr, bilingual:fr, etc.
+brief doctor --online
+brief morning --demo              # utilisez --raw ou une redirection pour du Markdown brut
 ```
 
 | Commande | Rôle |
@@ -165,7 +181,7 @@ cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
 | `brief config <show\|set>` | Afficher le panneau de configuration (ou `--json`), ou mettre à jour un paramètre validé par schéma |
 | `brief doctor [--online]` | Vérifier Python, la configuration, le fuseau horaire, les clés optionnelles et la connectivité des flux / sous-titres |
 
-> **Zéro clé vs. Sources privées (BYOK)** : Les sources de départ (X, YouTube, blogs RSS et GitHub & HN) fonctionnent gratuitement (`$0`) via la branche centrale `feeds`, et les flux RSS ainsi que GitHub & HN sont également récupérés en direct localement sans clé API. Pour suivre votre propre liste X en temps réel, ajoutez `SOCIALDATA_API_KEY` (~`$3–4/mois`) ou `X_BEARER_TOKEN` dans `~/.awesome-builder-brief/.env` (`YOUTUBE_DATA_API_KEY` optionnel pour des chaînes YouTube personnalisées).
+> **Flux cloud zéro clé vs. Rédaction CLI autonome & BYOK** : Les sources de départ (X, YouTube, blogs RSS et GitHub & HN) fonctionnent gratuitement (`$0`) via la branche centrale `feeds` (`--demo`, `brief doctor --online` et le mode `--prepare` des Agent Skills ne demandent aucune clé ; les blogs RSS et GitHub & HN sont aussi récupérés localement sans clé). Pour rédiger un brief du jour directement depuis un terminal autonome (`brief morning` / `brief deep`), configurez `AGENT_CMD` (ex. `claude -p` ou `codex exec -`) ou `LLM_API_KEY` dans `~/.awesome-builder-brief/.env`. Pour suivre votre propre liste X en direct, ajoutez `SOCIALDATA_API_KEY` (~`$3–4/mois`) ou `X_BEARER_TOKEN` (`YOUTUBE_DATA_API_KEY` optionnel pour des chaînes YouTube personnalisées).
 
 ---
 

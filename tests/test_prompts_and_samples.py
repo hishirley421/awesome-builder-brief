@@ -307,6 +307,7 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
         blob_assets_base = "https://github.com/hishirley421/awesome-builder-brief/blob/assets"
         cli_previews = (
             "cli-terminal-preview.webp",
+            "cli-doctor-config-preview.webp",
             "cli-morning-preview.webp",
             "cli-deep-preview.webp",
         )
@@ -839,7 +840,7 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
         for fname in ("sample-morning-brief.md", "sample-morning-brief.zh-CN.md"):
             text = (REPO_ROOT / "samples" / fname).read_text(encoding="utf-8")
             rows = [ln for ln in text.splitlines() if re.match(r"^\|\s*\d+\s*\|", ln)]
-            self.assertEqual(len(rows), 11, fname)
+            self.assertEqual(len(rows), 15, fname)
             for row in rows:
                 cells = [c.strip() for c in re.split(r"(?<!\\)\|", row)[1:-1]]
                 self.assertEqual(len(cells), 4, f"{fname} row: {row!r}")

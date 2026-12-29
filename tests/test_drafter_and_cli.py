@@ -983,7 +983,11 @@ class DrafterAndCliTests(unittest.TestCase):
             self.assertEqual(proc_hint.returncode, 0, msg=proc_hint.stderr)
             hint_notes = "\n".join(json.loads(proc_hint.stdout)["notes"])
             self.assertIn("HTTPS_PROXY", hint_notes)
-            self.assertEqual(doc_json["notes"], [])
+            self.assertIn("AGENT_CMD", hint_notes)
+            doc_notes_str = "\n".join(doc_json["notes"])
+            self.assertNotIn("HTTPS_PROXY", doc_notes_str)
+            self.assertNotIn("AGENT_CMD", doc_notes_str)
+            self.assertIn("brief config set language", doc_notes_str)
 
     def test_blog_cli_commands_and_run_auto_blog_state_gate(self) -> None:
         from builder_brief import cli, drafter
@@ -1360,7 +1364,7 @@ class DrafterAndCliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             u_dir = _seed_user_dir(Path(tmp))
 
-            # 1. Success path: progress exit (\033[?25h) precedes brief stdout on shared TTY
+            # 1. Success path: progress exit (\033[?25h) precedes styled brief stdout on shared TTY
             events_ok: list[tuple[str, str]] = []
             shared_out = _SharedStream("stdout", events_ok, tty=True)
             shared_err = _SharedStream("stderr", events_ok, tty=True)
@@ -1376,16 +1380,42 @@ class DrafterAndCliTests(unittest.TestCase):
                     rc_ok = cli.main(["morning", "--user-dir", str(u_dir)])
 
             self.assertEqual(rc_ok, 0)
-            self.assertNotIn("\033[", shared_out.getvalue())
-            self.assertIn("# Morning Brief", shared_out.getvalue())
+            self.assertIn("\033[", shared_out.getvalue())
+            self.assertIn("Morning Brief", shared_out.getvalue())
+            self.assertIn("Clean body without ANSI.", shared_out.getvalue())
 
             cursor_restore_idx = max(
                 idx for idx, (stream, chunk) in enumerate(events_ok) if stream == "stderr" and "\033[?25h" in chunk
             )
             stdout_idx = min(
-                idx for idx, (stream, chunk) in enumerate(events_ok) if stream == "stdout" and "# Morning Brief" in chunk
+                idx for idx, (stream, chunk) in enumerate(events_ok) if stream == "stdout" and "Morning Brief" in chunk
             )
             self.assertLess(cursor_restore_idx, stdout_idx)
+
+            # 1b. --raw or piped non-TTY stdout stays pure unstyled Markdown without ANSI
+            raw_events: list[tuple[str, str]] = []
+            raw_tty_out = _SharedStream("stdout", raw_events, tty=True)
+            raw_tty_err = _SharedStream("stderr", raw_events, tty=True)
+            with patch.dict(os.environ, {"TERM": "xterm-256color"}, clear=True), patch(
+                "builder_brief.cli.run_auto", side_effect=_fake_run_auto_ok
+            ):
+                with contextlib.redirect_stdout(raw_tty_out), contextlib.redirect_stderr(raw_tty_err):
+                    rc_raw = cli.main(["morning", "--raw", "--user-dir", str(u_dir)])
+            self.assertEqual(rc_raw, 0)
+            self.assertNotIn("\033[", raw_tty_out.getvalue())
+            self.assertIn("# Morning Brief", raw_tty_out.getvalue())
+
+            piped_events: list[tuple[str, str]] = []
+            piped_out = _SharedStream("stdout", piped_events, tty=False)
+            piped_err = _SharedStream("stderr", piped_events, tty=True)
+            with patch.dict(os.environ, {"TERM": "xterm-256color"}, clear=True), patch(
+                "builder_brief.cli.run_auto", side_effect=_fake_run_auto_ok
+            ):
+                with contextlib.redirect_stdout(piped_out), contextlib.redirect_stderr(piped_err):
+                    rc_piped = cli.main(["morning", "--user-dir", str(u_dir)])
+            self.assertEqual(rc_piped, 0)
+            self.assertNotIn("\033[", piped_out.getvalue())
+            self.assertIn("# Morning Brief", piped_out.getvalue())
 
             # 2. Failure path: progress exit (\033[?25h) precedes replayed stderr [ERROR] text
             events_err: list[tuple[str, str]] = []
@@ -1549,6 +1579,58 @@ class DrafterAndCliTests(unittest.TestCase):
             rc_bad = cli.main(["deep", "--demo", "invalid-target", "--repo-root", str(REPO_ROOT)])
         self.assertNotEqual(rc_bad, 0)
         self.assertIn("Unsupported demo target", err_bad.getvalue())
+
+    def test_demo_follows_configured_language_and_headless_fails_fast_without_drafter(self) -> None:
+        from builder_brief import cli
+
+        class _TTYBuf(io.StringIO):
+            def isatty(self) -> bool:
+                return True
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            zh_dir = _seed_user_dir(tmp_path / "zh", cfg={"language": "zh", "timezone": "Asia/Shanghai"})
+            ja_dir = _seed_user_dir(tmp_path / "ja", cfg={"language": "ja", "timezone": "Asia/Tokyo"})
+            en_dir = _seed_user_dir(tmp_path / "en", cfg={"language": "en", "timezone": "UTC"})
+
+            # 1. zh config selects Chinese bundled sample
+            out_zh = io.StringIO()
+            with contextlib.redirect_stdout(out_zh):
+                rc_zh = cli.main(["morning", "--demo", "--user-dir", str(zh_dir), "--repo-root", str(REPO_ROOT)])
+            self.assertEqual(rc_zh, 0)
+            self.assertIn("30 秒速览", out_zh.getvalue())
+
+            # 2. --lang en overrides zh config
+            out_en_override = io.StringIO()
+            with contextlib.redirect_stdout(out_en_override):
+                rc_ov = cli.main(
+                    ["morning", "--demo", "--lang", "en", "--user-dir", str(zh_dir), "--repo-root", str(REPO_ROOT)]
+                )
+            self.assertEqual(rc_ov, 0)
+            self.assertIn("30-Second Scan", out_en_override.getvalue())
+
+            # 3. ja config falls back to EN offline sample and emits TTY stderr notice
+            out_ja = _TTYBuf()
+            err_ja = _TTYBuf()
+            with patch.dict(os.environ, {"TERM": "xterm-256color"}, clear=True):
+                with contextlib.redirect_stdout(out_ja), contextlib.redirect_stderr(err_ja):
+                    rc_ja = cli.main(["morning", "--demo", "--user-dir", str(ja_dir), "--repo-root", str(REPO_ROOT)])
+            self.assertEqual(rc_ja, 0)
+            self.assertIn("30-Second Scan", out_ja.getvalue())
+            self.assertIn("configured language (ja)", err_ja.getvalue())
+
+            # 4. Standalone `brief morning` with no AGENT_CMD/LLM_API_KEY fails fast without touching network
+            err_nodraft = io.StringIO()
+            with patch.dict(os.environ, {"TERM": "xterm-256color"}, clear=True), patch(
+                "builder_brief.drafter.prepare_morning_payload"
+            ) as mock_prep:
+                with contextlib.redirect_stderr(err_nodraft):
+                    rc_nd = cli.main(["morning", "--user-dir", str(en_dir)])
+            self.assertEqual(rc_nd, 1)
+            mock_prep.assert_not_called()
+            self.assertIn("AGENT_CMD", err_nodraft.getvalue())
+            self.assertIn("LLM_API_KEY", err_nodraft.getvalue())
+            self.assertIn("brief morning --prepare", err_nodraft.getvalue())
 
 
 if __name__ == "__main__":

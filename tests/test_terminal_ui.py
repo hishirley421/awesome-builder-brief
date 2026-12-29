@@ -69,6 +69,22 @@ class TestTerminalUI(unittest.TestCase):
             self.assertEqual(len(widths), 1, f"Mismatched box widths: {widths}")
             self.assertEqual(next(iter(widths)), 72)
 
+            # Hero BRIEF and Wall Breaker mascot share the same horizontal rows,
+            # followed by the pixel-framed tagline and a breathing blank row before Commands.
+            plain_lines = plain.splitlines()
+            cmd_idx = next(i for i, line in enumerate(plain_lines) if line.startswith("┌─ Commands"))
+            tag_idx = next(i for i, line in enumerate(plain_lines) if "Only for REAL Builders." in line)
+            self.assertEqual(cmd_idx, tag_idx + 2, "Expected 1 blank breathing row above Commands box")
+            self.assertEqual(plain_lines[cmd_idx - 1], "")
+            self.assertLess(tag_idx, cmd_idx)
+            if color_flag:
+                # Bottom rows of BRIEF carry the half-block mascot on the right.
+                self.assertIn("▀", plain_lines[5])
+                self.assertIn("▪━━", plain_lines[tag_idx])
+                self.assertIn("━━▪", plain_lines[tag_idx])
+            else:
+                self.assertIn("[▓]", plain_lines[5])
+
     def test_wall_breaker_speed_coupled_cadence_accelerates_with_velocity(self) -> None:
         from builder_brief.terminal_ui import compute_frame_interval
 
@@ -294,6 +310,127 @@ class TestTerminalUI(unittest.TestCase):
             self.assertFalse(progress._interactive)
             progress.advance("Step 1", completed=1)
             progress.finish("Done")
+
+    def test_render_markdown_for_terminal_sections_tables_subblocks_and_cjk_alignment(self) -> None:
+        import re
+
+        from builder_brief.terminal_ui import _display_width, render_markdown_for_terminal, strip_ansi
+
+        en_sample = (REPO_ROOT / "samples" / "sample-morning-brief.md").read_text(encoding="utf-8")
+        zh_sample = (REPO_ROOT / "samples" / "sample-morning-brief.zh-CN.md").read_text(encoding="utf-8")
+        deep_sample = (REPO_ROOT / "samples" / "sample-podcast-deep-nav.md").read_text(encoding="utf-8")
+        multilingual_md = (
+            "# 日次ブリーフ · 2026-12-29\n\n"
+            "## 注目トピック\n\n"
+            "### 1. [推論エンジンの最適化](https://example.com/jp-post)\n\n"
+            "**要点**：\n\n"
+            "- KV キャッシュ量子化でメモリ使用量を 45% 削減。\n\n"
+            "**Résumé** : Synthèse technique en français pour vérifier la séparation visuelle.\n"
+        )
+
+        csi_re = re.compile(r"\033\[[0-9;?]*[ -/]*[@-~]")
+        for label, md_text in (
+            ("en_morning", en_sample),
+            ("zh_morning", zh_sample),
+            ("en_deep", deep_sample),
+            ("multilingual", multilingual_md),
+        ):
+            styled = render_markdown_for_terminal(md_text, width=92, color=True)
+            plain = render_markdown_for_terminal(md_text, width=92, color=False)
+
+            self.assertIn("\033[", styled, label)
+            self.assertNotIn("\033[", plain, label)
+            self.assertIn("▌ ", strip_ansi(styled), label)
+
+            # Verify every Unicode table row has uniform display width and valid ANSI SGR termination
+            table_rows: list[str] = []
+            for row in styled.splitlines():
+                clean_row = strip_ansi(row)
+                if clean_row.strip().startswith(("┌", "│", "├", "└")):
+                    table_rows.append(clean_row)
+                sgr_open = False
+                for m in csi_re.finditer(row):
+                    seq = m.group(0)
+                    if seq in ("\033[0m", "\033[m"):
+                        sgr_open = False
+                    elif seq.endswith("m"):
+                        sgr_open = True
+                self.assertFalse(sgr_open, f"Unterminated SGR in {label}: {row!r}")
+            if label in ("en_morning", "zh_morning"):
+                self.assertGreaterEqual(len(table_rows), 10, label)
+                self.assertIn("▸ ", strip_ansi(styled), label)
+                # Each contiguous table block has identical visual width per row
+                cur_block: list[str] = []
+                for tr in table_rows:
+                    cur_block.append(tr)
+                    if tr.strip().startswith("└"):
+                        widths = {_display_width(x) for x in cur_block}
+                        self.assertEqual(len(widths), 1, f"{label} table width drift: {widths}")
+                        cur_block = []
+
+        # Verify localized sub-labels in EN, ZH, JA, FR all get ▸ badge
+        self.assertIn("▸ 30-Second Summary", strip_ansi(render_markdown_for_terminal(en_sample, width=92, color=True)))
+        self.assertIn("▸ Key Takeaways", strip_ansi(render_markdown_for_terminal(en_sample, width=92, color=True)))
+        self.assertIn("▸ 要点", strip_ansi(render_markdown_for_terminal(multilingual_md, width=92, color=True)))
+        self.assertIn("▸ Résumé", strip_ansi(render_markdown_for_terminal(multilingual_md, width=92, color=True)))
+
+        # Verify every row inside tables has a solid row divider (├...┼...┤)
+        zh_styled = render_markdown_for_terminal(zh_sample, width=92, color=True, osc8=False)
+        zh_dividers = [r for r in strip_ansi(zh_styled).splitlines() if r.strip().startswith("├") and "┼" in r]
+        # 10 podcast rows + 5 blog rows => 10 dividers in podcast table + 5 dividers in blog table = 15
+        self.assertEqual(len(zh_dividers), 15)
+
+        # Verify OSC-8 smart detection and zero-width alignment
+        from builder_brief.terminal_ui import supports_osc8
+
+        self.assertFalse(supports_osc8({"TERM": "xterm-256color", "TERM_PROGRAM": "Apple_Terminal"}))
+        self.assertTrue(supports_osc8({"TERM": "xterm-256color", "TERM_PROGRAM": "iTerm.app"}))
+        self.assertTrue(supports_osc8({"TERM": "xterm-256color", "TERM_PROGRAM": "ghostty"}))
+        self.assertTrue(supports_osc8({"TERM": "xterm-256color", "WT_SESSION": "win-123"}))
+        self.assertFalse(supports_osc8({"TERM": "xterm-256color", "TERM_PROGRAM": "iTerm.app", "NO_COLOR": "1"}))
+
+        osc8_out = render_markdown_for_terminal(en_sample, width=92, color=True, osc8=True)
+        self.assertIn(
+            "\033]8;;https://support.claude.com/en/articles/19289096-removing-a-fraud-prevention-test-from-claude\033\\",
+            osc8_out,
+        )
+        self.assertNotIn("\033]8;;", strip_ansi(osc8_out))
+        osc8_table_rows = [
+            strip_ansi(r) for r in osc8_out.splitlines() if strip_ansi(r).strip().startswith(("┌", "│", "├", "└"))
+        ]
+        cur_b: list[str] = []
+        for tr in osc8_table_rows:
+            cur_b.append(tr)
+            if tr.strip().startswith("└"):
+                self.assertEqual(len({_display_width(x) for x in cur_b}), 1)
+                cur_b = []
+
+    def test_render_doctor_panel_wide_avoids_key_truncation_and_collapses_home(self) -> None:
+        from builder_brief.terminal_ui import render_doctor_panel, strip_ansi
+
+        home_str = str(Path.home())
+        report = {
+            "python_version": "3.15.3",
+            "python_ok": True,
+            "user_dir": f"{home_str}/.awesome-builder-brief",
+            "config_status": f"valid ({home_str}/.awesome-builder-brief/config.json)",
+            "config_ok": True,
+            "timezone": "Asia/Shanghai",
+            "resolved_tz": "Asia/Shanghai",
+            "language": "zh",
+            "modes": {"x": "central_feed", "podcast": "central_feed", "blog": "central_feed", "gh_hn": "central_feed", "delivery": "in_chat"},
+            "retention_label": "7d",
+            "optional_keys": {"YOUTUBE_DATA_API_KEY": False, "YOUTUBE_TRANSCRIPT_API_KEY": False},
+            "notes": ["Free YouTube captions work directly on residential IPs; on cloud/VPS IPs set HTTPS_PROXY or YOUTUBE_TRANSCRIPT_API_KEY if fetches throttle."],
+            "overall_ok": True,
+        }
+        rendered = strip_ansi(render_doctor_panel(report, version="1.3.0", color=True, width=96))
+        self.assertIn("~/.awesome-builder-brief", rendered)
+        self.assertNotIn(home_str, rendered)
+        self.assertIn("YOUTUBE_DATA_API_KEY", rendered)
+        self.assertIn("YOUTUBE_TRANSCRIPT_API_KEY", rendered)
+        self.assertIn("delivery=in_chat", rendered)
+        self.assertIn("fetches throttle.", rendered)
 
 
 if __name__ == "__main__":

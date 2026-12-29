@@ -132,29 +132,45 @@ Awesome Builder Brief をセットアップして、最初のダイジェスト�
 - *「`#2` を深掘りして」*（または**任意の** YouTube / 技術ブログ URL を貼り付け）
 - *「毎朝 09:00 に Telegram / Email / Feishu / Slack / Obsidian へ配信して」* —— ゼロ依存の配信スクリプトは [`docs/DELIVERY_RECIPES.md`](./docs/DELIVERY_RECIPES.md) を参照
 
-### 方法 B — ローカル CLI（3 コマンド・API キー不要）
-
-<p align="center">
-  <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-terminal-preview.webp" alt="Awesome Builder Brief CLI ターミナル画面と Wall Breaker マスコット" width="760">
-</p>
+### 方法 B — ローカル CLI（API キー不要で導入・診断）
 
 <table>
 <tr>
   <td align="center" width="50%" valign="top">
-    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-morning-preview.webp" alt="brief morning ターミナル出力プレビュー" width="380">
-    <br><sub><code>brief morning</code> — 統合デイリー＆ウィークリーレーダー</sub>
+    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-terminal-preview.webp" alt="brief ホーム画面と Wall Breaker 進捗バー" width="400">
+    <br><sub><code>brief</code> — ホーム画面＆ Wall Breaker 進捗バー</sub>
   </td>
   <td align="center" width="50%" valign="top">
-    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-deep-preview.webp" alt="brief deep ターミナル出力プレビュー" width="380">
-    <br><sub><code>brief deep &lt;url&gt;</code> — 検証済み動画＆技術記事の深掘り</sub>
+    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-doctor-config-preview.webp" alt="brief doctor --online と brief config show パネル" width="400">
+    <br><sub><code>brief doctor --online</code> ＆ <code>brief config show</code></sub>
+  </td>
+</tr>
+<tr>
+  <td align="center" width="50%" valign="top">
+    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-morning-preview.webp" alt="brief morning ターミナル出力プレビュー" width="400">
+    <br><sub><code>brief morning --demo</code> — 統合デイリー＆ウィークリーレーダー</sub>
+  </td>
+  <td align="center" width="50%" valign="top">
+    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-deep-preview.webp" alt="brief deep ターミナル出力プレビュー" width="400">
+    <br><sub><code>brief deep --demo</code> — 検証済み動画＆技術記事の深掘り</sub>
   </td>
 </tr>
 </table>
 
 ```bash
+# 1. 独立した .venv へインストール（macOS / Linux）
 git clone https://github.com/hishirley421/awesome-builder-brief.git
 cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
-.venv/bin/brief && .venv/bin/brief morning --demo && .venv/bin/brief doctor --online
+
+# 2. 現在のシェルで有効化 —— または任意ディレクトリから brief を呼べるグローバルシンボリックリンクを作成
+source .venv/bin/activate
+# 任意: mkdir -p ~/.local/bin && ln -sf "$PWD/.venv/bin/brief" ~/.local/bin/brief
+
+# 3. ホーム画面確認・出力言語の設定・接続診断・サンプルプレビュー
+brief
+brief config set language ja      # en / zh / ja / fr / bilingual:ja など任意言語に対応
+brief doctor --online
+brief morning --demo              # --raw またはリダイレクト時は純粋な標準 Markdown を出力
 ```
 
 | コマンド | 用途 |
@@ -165,7 +181,7 @@ cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
 | `brief config <show\|set>` | 設定パネル表示（または `--json`）、およびスキーマ検証付きのアトミックな設定更新 |
 | `brief doctor [--online]` | Python バージョン、設定、タイムゾーン、任意キー、オンラインフィード／YouTube 字幕接続を診断 |
 
-> **ゼロキー vs. 独自ソース運用（BYOK）**：スターターソース（X、YouTube、ブログ RSS、GitHub & HN）は中央 `feeds` ブランチ経由で完全無料（`$0`）で動作し、ブログ RSS と GitHub & HN はローカル直接取得も API キー不要です。独自の X リストをリアルタイム取得するには `~/.awesome-builder-brief/.env` に `SOCIALDATA_API_KEY`（月額約 `$3–4`）または `X_BEARER_TOKEN` を設定してください（カスタム YouTube チャンネルには任意の `YOUTUBE_DATA_API_KEY`）。
+> **ゼロキー中央フィード vs. 単体 CLI 執筆＆BYOK**：スターターソース（X、YouTube、ブログ RSS、GitHub & HN）は中央 `feeds` ブランチ経由で完全無料（`$0`）で動作し、`--demo`・`brief doctor --online`・Agent Skill の `--prepare` は API キー不要です（ブログ RSS と GitHub & HN はローカル直接取得もゼロキー対応）。単体 CLI から直接当日ダイジェストを執筆する（`brief morning` / `brief deep`）には、`~/.awesome-builder-brief/.env` に `AGENT_CMD`（例: `claude -p` や `codex exec -`）または `LLM_API_KEY` を設定してください。独自の X リストを取得するには `SOCIALDATA_API_KEY`（月額約 `$3–4`）または `X_BEARER_TOKEN` を追加します（カスタム YouTube チャンネルには任意の `YOUTUBE_DATA_API_KEY`）。
 
 ---
 

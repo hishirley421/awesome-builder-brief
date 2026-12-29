@@ -68,11 +68,15 @@ from builder_brief.terminal_ui import (
     render_config_panel,
     render_doctor_panel,
     render_home_screen,
+    render_markdown_for_terminal,
+    resolve_terminal_width,
     supports_color,
 )
 from builder_brief.verify_digest import verify_digest_markdown
 from builder_brief.x_fetcher import record_x_digest
 from builder_brief.youtube_transcript import _fetch_from_free_source, extract_video_id
+
+_REAL_RUN_AUTO = run_auto
 
 _DEMO_SAMPLES = {
     "morning": "sample-morning-brief.md",
@@ -83,6 +87,40 @@ _DEMO_SAMPLES = {
     "yt": "sample-podcast-deep-nav.md",
     "blog-deep": "sample-blog-deep-dive.md",
 }
+
+
+def _resolve_demo_sample(
+    sample_key: str,
+    *,
+    language: str = "en",
+    repo_root: Path | None = None,
+) -> tuple[str, str]:
+    """Load offline demo sample matching ``language`` when bundled, else EN fallback.
+
+    Returns ``(markdown_text, fallback_lang)`` where ``fallback_lang`` is non-empty
+    only when the user requested a non-English language without a bundled offline sample.
+    """
+    base_file = _DEMO_SAMPLES[sample_key]
+    raw_lang = (language or "en").strip()
+    low_lang = raw_lang.lower().replace("_", "-")
+    stem = base_file[:-3] if base_file.endswith(".md") else base_file
+
+    candidates: list[str] = []
+    if low_lang in {"zh", "zh-cn", "zh-hans", "bilingual", "bilingual:zh", "bilingual:zh-cn"}:
+        candidates.append(f"{stem}.zh-CN.md")
+    elif low_lang and low_lang != "en":
+        safe_tag = re.sub(r"[^A-Za-z0-9_-]", "", raw_lang.split(":", 1)[-1])
+        if safe_tag:
+            candidates.append(f"{stem}.{safe_tag}.md")
+
+    for cand in candidates:
+        try:
+            return resolve_bundled_text("samples", cand, repo_root=repo_root), ""
+        except FileNotFoundError:
+            continue
+
+    fallback_lang = "" if low_lang in {"", "en"} else raw_lang
+    return resolve_bundled_text("samples", base_file, repo_root=repo_root), fallback_lang
 
 _DOCTOR_DISPLAY_KEYS = (
     "SOCIALDATA_API_KEY",
@@ -144,9 +182,12 @@ def _write_json_output(data: Any, out_path: str | None) -> None:
         print(json.dumps(data, ensure_ascii=False, indent=2))
 
 
-def _write_text_output(text: str, out_path: str | None) -> None:
+def _write_text_output(text: str, out_path: str | None, *, raw: bool = False) -> None:
     if out_path:
         atomic_write_text(Path(out_path).expanduser(), text)
+    elif not raw and supports_color(sys.stdout):
+        w = resolve_terminal_width(sys.stdout, default=92, min_width=68, max_width=104)
+        print(render_markdown_for_terminal(text, width=w, color=True))
     else:
         print(text.rstrip("\n"))
 
@@ -242,6 +283,13 @@ def _probe_youtube_free(video_id: str = "dQw4w9WgXcQ") -> str:
     return lang or "en"
 
 
+def _has_configured_drafter(u_dir: Path) -> bool:
+    if (os.environ.get("AGENT_CMD") or "").strip() or (os.environ.get("LLM_API_KEY") or "").strip():
+        return True
+    parsed_env = load_env_file(u_dir / ".env")
+    return bool((parsed_env.get("AGENT_CMD") or "").strip() or (parsed_env.get("LLM_API_KEY") or "").strip())
+
+
 def _run_auto_with_progress(
     target: str,
     *,
@@ -254,9 +302,23 @@ def _run_auto_with_progress(
     include_weekly: bool = False,
     repo_root: Path | None = None,
     out_path: str | None = None,
+    raw: bool = False,
 ) -> int:
     real_stdout = sys.stdout
     real_stderr = sys.stderr
+
+    # Fail fast before network fetches when running unmocked headless CLI with no drafter configured
+    if run_auto is _REAL_RUN_AUTO and not _has_configured_drafter(user_dir):
+        prepare_hint = "brief deep <url> --prepare" if target in ("yt", "blog-deep") else "brief morning --prepare"
+        print(
+            "[ERROR] No headless drafter configured: set AGENT_CMD or LLM_API_KEY.\n"
+            "  • Reuse a local CLI agent (0 extra API key): export AGENT_CMD=\"claude -p\"  (or \"codex exec -\")\n"
+            "  • Or set LLM_API_KEY (+ optional LLM_PROVIDER / LLM_MODEL) in ~/.awesome-builder-brief/.env\n"
+            f"  • Or fetch live zero-key data as JSON now: {prepare_hint}",
+            file=real_stderr,
+        )
+        return 1
+
     out_buf = io.StringIO()
     err_buf = io.StringIO()
     rc = 1
@@ -290,7 +352,11 @@ def _run_auto_with_progress(
         if rc == 0:
             atomic_write_text(Path(out_path).expanduser(), captured_out)
     elif captured_out:
-        real_stdout.write(captured_out)
+        if not raw and supports_color(real_stdout):
+            w = resolve_terminal_width(real_stdout, default=92, min_width=68, max_width=104)
+            real_stdout.write(render_markdown_for_terminal(captured_out, width=w, color=True) + "\n")
+        else:
+            real_stdout.write(captured_out)
         flush_out = getattr(real_stdout, "flush", None)
         if callable(flush_out):
             flush_out()
@@ -298,15 +364,32 @@ def _run_auto_with_progress(
     return rc
 
 
+def _resolve_demo_language(args: argparse.Namespace) -> str:
+    explicit = (getattr(args, "lang", None) or "").strip()
+    if explicit:
+        return explicit
+    try:
+        cfg = load_config(_resolve_user_dir(getattr(args, "user_dir", None)))
+        return str(cfg.get("language") or "en").strip() or "en"
+    except Exception:
+        return "en"
+
+
 def _cmd_morning(args: argparse.Namespace) -> int:
     scope = (args.scope or "").strip().lower() or None
     repo_root = _resolve_repo_root(args.repo_root)
+    raw_flag = bool(getattr(args, "raw", False))
 
     if args.demo:
         sample_key = scope or "morning"
-        sample_file = _DEMO_SAMPLES[sample_key]
-        text = resolve_bundled_text("samples", sample_file, repo_root=repo_root)
-        _write_text_output(text, args.out)
+        demo_lang = _resolve_demo_language(args)
+        text, fallback_lang = _resolve_demo_sample(sample_key, language=demo_lang, repo_root=repo_root)
+        if fallback_lang and supports_color(sys.stderr):
+            print(
+                f"[INFO] Offline --demo ships bundled EN/ZH samples; live runs draft in your configured language ({fallback_lang}).",
+                file=sys.stderr,
+            )
+        _write_text_output(text, args.out, raw=raw_flag)
         return 0
 
     u_dir = _resolve_user_dir(args.user_dir)
@@ -418,7 +501,7 @@ def _cmd_morning(args: argparse.Namespace) -> int:
             raise ValueError("Input payload must be a JSON object")
         draft_kind = "podcast-week" if scope == "podcast" else (scope or str(payload.get("kind") or "morning"))
         draft_md = draft_from_payload(draft_kind, payload)
-        _write_text_output(draft_md, args.out)
+        _write_text_output(draft_md, args.out, raw=raw_flag)
         return 0
 
     target = "podcast-week" if scope == "podcast" else (scope or "morning")
@@ -432,11 +515,13 @@ def _cmd_morning(args: argparse.Namespace) -> int:
         include_weekly=bool(args.include_weekly),
         repo_root=repo_root,
         out_path=args.out,
+        raw=raw_flag,
     )
 
 
 def _cmd_deep(args: argparse.Namespace) -> int:
     repo_root = _resolve_repo_root(args.repo_root)
+    raw_flag = bool(getattr(args, "raw", False))
 
     if args.demo:
         if args.url is None:
@@ -452,8 +537,14 @@ def _cmd_deep(args: argparse.Namespace) -> int:
                 kind = _detect_deep_target(raw_demo)[0]
             else:
                 raise ValueError(f"Unsupported demo target: {args.url!r}. Use 'yt' or 'blog'.")
-        text = resolve_bundled_text("samples", _DEMO_SAMPLES[kind], repo_root=repo_root)
-        _write_text_output(text, args.out)
+        demo_lang = _resolve_demo_language(args)
+        text, fallback_lang = _resolve_demo_sample(kind, language=demo_lang, repo_root=repo_root)
+        if fallback_lang and supports_color(sys.stderr):
+            print(
+                f"[INFO] Offline --demo ships bundled EN/ZH samples; live runs draft in your configured language ({fallback_lang}).",
+                file=sys.stderr,
+            )
+        _write_text_output(text, args.out, raw=raw_flag)
         return 0
 
     if args.verify:
@@ -523,7 +614,7 @@ def _cmd_deep(args: argparse.Namespace) -> int:
             else:
                 kind = "yt" if payload.get("video_id") else "blog-deep"
         draft_md = draft_from_payload(kind, payload)
-        _write_text_output(draft_md, args.out)
+        _write_text_output(draft_md, args.out, raw=raw_flag)
         return 0
 
     if not args.url:
@@ -540,6 +631,7 @@ def _cmd_deep(args: argparse.Namespace) -> int:
         url=target_url,
         repo_root=repo_root,
         out_path=args.out,
+        raw=raw_flag,
     )
 
 
@@ -678,7 +770,8 @@ def _cmd_config(args: argparse.Namespace) -> int:
         if args.json:
             _write_json_output(cfg, None)
         else:
-            print(render_config_panel(cfg, version=__version__, color=supports_color(sys.stdout)))
+            w = resolve_terminal_width(sys.stdout, default=88, min_width=72, max_width=104)
+            print(render_config_panel(cfg, version=__version__, color=supports_color(sys.stdout), width=w))
         return 0
     if args.config_action == "set":
         _cfg, coerced, saved_path = set_config_value(args.key, args.value, user_dir=u_dir)
@@ -747,10 +840,22 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     notes: list[str] = []
     has_paid_yt = bool((eff_env.get("YOUTUBE_TRANSCRIPT_API_KEY") or "").strip())
     has_proxy = bool((eff_env.get("HTTPS_PROXY") or eff_env.get("HTTP_PROXY") or "").strip())
+    has_drafter = bool((eff_env.get("AGENT_CMD") or "").strip() or (eff_env.get("LLM_API_KEY") or "").strip())
     if not has_paid_yt and not has_proxy:
         notes.append(
             "Free YouTube captions work directly on residential IPs; "
             "on cloud/VPS IPs set HTTPS_PROXY or YOUTUBE_TRANSCRIPT_API_KEY if fetches throttle."
+        )
+    if not has_drafter:
+        notes.append(
+            "Agent Skill / --prepare mode is ready (0 keys). For standalone CLI drafting "
+            "(`brief morning` / `brief deep`), set AGENT_CMD (e.g. 'claude -p' or 'codex exec -') "
+            "or LLM_API_KEY in ~/.awesome-builder-brief/.env."
+        )
+    if not cfg_path.is_file():
+        notes.append(
+            f"Output language is '{language}' ({tz_name}). Customize anytime: "
+            "brief config set language <en|zh|ja|fr|bilingual:lang> && brief config set timezone <IANA>"
         )
 
     connectivity: list[dict[str, Any]] = []
@@ -843,7 +948,8 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     if args.json:
         _write_json_output(report, None)
     else:
-        print(render_doctor_panel(report, version=__version__, color=supports_color(sys.stdout)))
+        w = resolve_terminal_width(sys.stdout, default=88, min_width=72, max_width=104)
+        print(render_doctor_panel(report, version=__version__, color=supports_color(sys.stdout), width=w))
     return 0 if overall_ok else 1
 
 
@@ -876,6 +982,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_mo.add_argument("--archive", action="store_true", help="Also archive Markdown digest locally when recording")
     p_mo.add_argument("--input", default=None, help="Input file (prepared JSON payload to draft, or Markdown draft with --record)")
     p_mo.add_argument("--out", default=None, help="Write output atomically to FILE")
+    p_mo.add_argument("--lang", default=None, help="Override --demo sample language (defaults to config.language)")
+    p_mo.add_argument("--raw", action="store_true", help="Emit raw unstyled Markdown even on interactive TTY")
     p_mo.add_argument("--user-dir", default=None, help="Override user state directory")
     p_mo.add_argument("--repo-root", default=None, help="Override repository root for bundled prompts/sources/samples")
     p_mo.set_defaults(handler=_cmd_morning)
@@ -894,6 +1002,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_dp.add_argument("--meta", default=None, help="Path to prepared JSON metadata file (for --verify)")
     p_dp.add_argument("--input", default=None, help="Input file (prepared JSON payload to draft, or Markdown draft with --verify)")
     p_dp.add_argument("--out", default=None, help="Write output atomically to FILE")
+    p_dp.add_argument("--lang", default=None, help="Override --demo sample language (defaults to config.language)")
+    p_dp.add_argument("--raw", action="store_true", help="Emit raw unstyled Markdown even on interactive TTY")
     p_dp.add_argument("--user-dir", default=None, help="Override user state directory")
     p_dp.add_argument("--repo-root", default=None, help="Override repository root for bundled prompts/samples")
     p_dp.set_defaults(handler=_cmd_deep)
@@ -963,7 +1073,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if not getattr(args, "command", None):
-        print(render_home_screen(color=supports_color(sys.stdout)))
+        w = resolve_terminal_width(sys.stdout, default=84, min_width=72, max_width=96)
+        print(render_home_screen(color=supports_color(sys.stdout), width=w))
         return 0
     handler = getattr(args, "handler", None)
     if not callable(handler):

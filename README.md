@@ -132,29 +132,45 @@ Change anything in plain language after setup — no config files to hand-edit:
 - *"Deep-dive `#2`"* (or paste **any** YouTube or engineering blog URL)
 - *"Push daily at 09:00 to Telegram / Email / Feishu / Slack / Obsidian"* — turnkey zero-dependency hooks in [`docs/DELIVERY_RECIPES.md`](./docs/DELIVERY_RECIPES.md)
 
-### Option B — Local CLI (3 commands, 0 API keys)
-
-<p align="center">
-  <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-terminal-preview.webp" alt="Awesome Builder Brief CLI Terminal UI with Wall Breaker mascot" width="760">
-</p>
+### Option B — Local CLI (0 API keys to install & inspect)
 
 <table>
 <tr>
   <td align="center" width="50%" valign="top">
-    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-morning-preview.webp" alt="brief morning terminal preview" width="380">
-    <br><sub><code>brief morning</code> — unified daily &amp; weekly radar</sub>
+    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-terminal-preview.webp" alt="brief welcome screen and Wall Breaker progress bar" width="400">
+    <br><sub><code>brief</code> — welcome screen &amp; Wall Breaker progress</sub>
   </td>
   <td align="center" width="50%" valign="top">
-    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-deep-preview.webp" alt="brief deep terminal preview" width="380">
-    <br><sub><code>brief deep &lt;url&gt;</code> — verified episode &amp; essay deep-dive</sub>
+    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-doctor-config-preview.webp" alt="brief doctor --online and brief config show panels" width="400">
+    <br><sub><code>brief doctor --online</code> &amp; <code>brief config show</code></sub>
+  </td>
+</tr>
+<tr>
+  <td align="center" width="50%" valign="top">
+    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-morning-preview.webp" alt="brief morning formatted terminal output" width="400">
+    <br><sub><code>brief morning --demo</code> — unified daily &amp; weekly radar</sub>
+  </td>
+  <td align="center" width="50%" valign="top">
+    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-deep-preview.webp" alt="brief deep formatted terminal output" width="400">
+    <br><sub><code>brief deep --demo</code> — verified episode &amp; essay deep-dive</sub>
   </td>
 </tr>
 </table>
 
 ```bash
+# 1. Install into an isolated .venv (macOS / Linux)
 git clone https://github.com/hishirley421/awesome-builder-brief.git
 cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
-.venv/bin/brief && .venv/bin/brief morning --demo && .venv/bin/brief doctor --online
+
+# 2. Activate in this shell — OR expose `brief` globally in any terminal
+source .venv/bin/activate
+# Optional global symlink: mkdir -p ~/.local/bin && ln -sf "$PWD/.venv/bin/brief" ~/.local/bin/brief
+
+# 3. Explore, set your language, verify connectivity & preview formatted output
+brief
+brief config set language en      # supports zh, ja, fr, bilingual:ja, or any language
+brief doctor --online
+brief morning --demo              # add --raw or pipe to file for pure standard Markdown
 ```
 
 | Command | Purpose |
@@ -165,7 +181,7 @@ cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
 | `brief config <show\|set>` | Print boxed config panel (or `--json`), or atomically update a schema-validated setting |
 | `brief doctor [--online]` | Check Python version, config, timezone, optional keys, and live feed/YouTube caption connectivity |
 
-> **Zero-Key vs. Your Own Niche (BYOK)**: Starter sources (X, YouTube, Blog RSS, and GitHub & HN) run free (`$0`) via the rolling central `feeds` branch, and both Blog RSS and GitHub & HN also fetch live locally with zero API keys. To track your own X List live, add `SOCIALDATA_API_KEY` (~`$3–4/mo`) or `X_BEARER_TOKEN` in `~/.awesome-builder-brief/.env` (optional `YOUTUBE_DATA_API_KEY` for custom YouTube channels).
+> **Zero-Key Cloud Feeds vs. Standalone CLI Drafting & BYOK**: Starter sources (X, YouTube, Blog RSS, and GitHub & HN) run free (`$0`) via the rolling central `feeds` branch (`--demo`, `brief doctor --online`, and Agent Skill `--prepare` need 0 keys; Blog RSS and GitHub & HN also fetch live locally with 0 keys). To draft live briefs directly from a standalone terminal (`brief morning` / `brief deep`), set `AGENT_CMD` (e.g., `claude -p` or `codex exec -`) or `LLM_API_KEY` in `~/.awesome-builder-brief/.env`. To track your own X List live, add `SOCIALDATA_API_KEY` (~`$3–4/mo`) or `X_BEARER_TOKEN` (optional `YOUTUBE_DATA_API_KEY` for custom YouTube channels).
 
 ---
 

@@ -132,29 +132,45 @@ npx skills add hishirley421/awesome-builder-brief
 - *「深度拆解 `#2`」*（或直接粘贴**任意** YouTube 链接 / 英文技术博客链接）
 - *「配置每天 09:00 自动推到 Telegram / 飞书 / 邮件 / Slack / Obsidian」* —— 零依赖即插即用脚本见 [`docs/DELIVERY_RECIPES.md`](./docs/DELIVERY_RECIPES.md)
 
-### 方式 B — 本地 CLI 体验（3 行命令，0 密钥）
-
-<p align="center">
-  <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-terminal-preview.webp" alt="Awesome Builder Brief CLI 终端界面与 Wall Breaker 破墙者进度条" width="760">
-</p>
+### 方式 B — 本地 CLI 体验（0 密钥安装与诊断）
 
 <table>
 <tr>
   <td align="center" width="50%" valign="top">
-    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-morning-preview.webp" alt="brief morning 终端输出预览" width="380">
-    <br><sub><code>brief morning</code> — 统一每日与每周早报雷达</sub>
+    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-terminal-preview.webp" alt="brief 欢迎页与 Wall Breaker 破墙者进度条" width="400">
+    <br><sub><code>brief</code> — 终端欢迎页与破墙者实时进度条</sub>
   </td>
   <td align="center" width="50%" valign="top">
-    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-deep-preview.webp" alt="brief deep 终端输出预览" width="380">
-    <br><sub><code>brief deep &lt;url&gt;</code> — 经验证的播客与长文深度拆解</sub>
+    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-doctor-config-preview.webp" alt="brief doctor --online 与 brief config show 面板" width="400">
+    <br><sub><code>brief doctor --online</code> 与 <code>brief config show</code></sub>
+  </td>
+</tr>
+<tr>
+  <td align="center" width="50%" valign="top">
+    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-morning-preview.webp" alt="brief morning 终端排版预览" width="400">
+    <br><sub><code>brief morning --demo</code> — 统一每日与每周早报雷达</sub>
+  </td>
+  <td align="center" width="50%" valign="top">
+    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-deep-preview.webp" alt="brief deep 终端排版预览" width="400">
+    <br><sub><code>brief deep --demo</code> — 经验证的播客与长文深度拆解</sub>
   </td>
 </tr>
 </table>
 
 ```bash
+# 1. 克隆并安装到独立 .venv 环境（macOS / Linux）
 git clone https://github.com/hishirley421/awesome-builder-brief.git
 cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
-.venv/bin/brief && .venv/bin/brief morning --demo && .venv/bin/brief doctor --online
+
+# 2. 在当前终端激活虚拟环境 —— 或创建全局软链后在任意目录直接输入 brief
+source .venv/bin/activate
+# 可选全局软链：mkdir -p ~/.local/bin && ln -sf "$PWD/.venv/bin/brief" ~/.local/bin/brief
+
+# 3. 体验欢迎页、设定输出语言、检测在线连通性与预览排版示例
+brief
+brief config set language zh      # 支持 en / zh / ja / fr / bilingual:zh 或任意语种
+brief doctor --online
+brief morning --demo              # 加 --raw 或重定向至文件可输出纯标准 Markdown
 ```
 
 | 命令 | 用途 |
@@ -165,7 +181,7 @@ cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
 | `brief config <show\|set>` | 查看终端面板配置（或 `--json`），或按 Schema 安全更新配置项 |
 | `brief doctor [--online]` | 检查 Python 环境、配置文件、时区、可选密钥与在线公共源 / YouTube 字幕连通性 |
 
-> **零密钥 vs. 定制自己的赛道（BYOK）**：使用默认起始信源（X、YouTube、博客 RSS 与 GitHub & HN）完全免费（`$0`，直读托管 `feeds` 公共源），且博客 RSS 与 GitHub & HN 在本地也可零密钥实时抓取。如需换自己的 X List 实时抓 X，在 `~/.awesome-builder-brief/.env` 填入 `SOCIALDATA_API_KEY`（约 `$3–4/月`）或 `X_BEARER_TOKEN`（自定义 YouTube 频道可选配 `YOUTUBE_DATA_API_KEY`）。
+> **零密钥云端公共源 vs. 独立 CLI 写稿与 BYOK**：默认起始信源（X、YouTube、博客 RSS 与 GitHub & HN）完全免费（`$0`，直读托管 `feeds` 公共源），`--demo`、`brief doctor --online` 以及 Agent Skill 调用的 `--prepare` 全程 0 密钥（博客 RSS 与 GitHub & HN 也支持本地 0 密钥实时抓取）。若要在独立终端直接调用 `brief morning` / `brief deep` 生成当日成稿，需在 `~/.awesome-builder-brief/.env` 配置 `AGENT_CMD`（如 `claude -p` 或 `codex exec -`）或 `LLM_API_KEY`。如需换自己的 X List 实时抓 X，填入 `SOCIALDATA_API_KEY`（约 `$3–4/月`）或 `X_BEARER_TOKEN`（自定义 YouTube 频道可选配 `YOUTUBE_DATA_API_KEY`）。
 
 > **中国大陆网络与代理说明**：`brief morning` 直连 GitHub 托管公共源，无需代理即可开箱；仅在使用 `brief deep` 拉取 YouTube 字幕时，国内网络需配置本地代理（`HTTPS_PROXY` / `HTTP_PROXY` 或开启系统 TUN 模式）。如遇拉取异常，运行 `brief doctor --online` 即可一键区分本地代理超时与云主机 IP 限流。
 

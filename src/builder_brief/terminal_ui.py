@@ -14,15 +14,17 @@ from __future__ import annotations
 import math
 import os
 import re
+import shutil
 import sys
 import threading
 import time
 import unicodedata
+from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 TAGLINE = "Awesome Builder Brief — Only for REAL Builders."
 
-_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+_ANSI_RE = re.compile(r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\]8;[^;\x07\x1b]*;[^\x07\x1b]*(?:\x07|\x1b\\))")
 
 # Horizontal TrueColor gradient stops for the BRIEF wordmark & cleared track:
 # Warm amber gold (#F59E0B) -> Electric cyan (#38BDF8) -> Ink blue (#3B82F6).
@@ -149,7 +151,8 @@ _HOME_COMMANDS: tuple[tuple[str, str], ...] = (
 )
 
 _QUICK_START: tuple[tuple[str, str], ...] = (
-    ("brief morning --demo", "Preview a realistic Morning Brief sample"),
+    ("brief config set language <lang>", "Set output language (en, zh, ja, fr, bilingual:ja)"),
+    ("brief morning --demo", "Preview a formatted Morning Brief sample"),
     ("brief deep <youtube-url>", "Generate a timestamped YouTube Deep-Nav"),
     ("brief doctor --online", "Verify local setup & central feed access"),
 )
@@ -169,6 +172,224 @@ def _char_display_width(ch: str) -> int:
 def _display_width(text: str) -> int:
     """Return terminal display width of ``text`` ignoring ANSI escapes."""
     return sum(_char_display_width(ch) for ch in strip_ansi(text))
+
+
+def resolve_terminal_width(
+    stream: Any = None,
+    *,
+    default: int = 88,
+    min_width: int = 68,
+    max_width: int = 104,
+) -> int:
+    """Resolve an ergonomic display width from ``COLUMNS`` or live terminal size."""
+    raw_cols = (os.environ.get("COLUMNS") or "").strip()
+    cols = 0
+    if raw_cols:
+        try:
+            cols = int(raw_cols)
+        except ValueError:
+            cols = 0
+    if cols <= 0:
+        target = sys.stdout if stream is None else stream
+        isatty_fn = getattr(target, "isatty", None)
+        is_tty = False
+        if callable(isatty_fn):
+            try:
+                is_tty = bool(isatty_fn())
+            except Exception:
+                is_tty = False
+        if is_tty:
+            try:
+                cols = shutil.get_terminal_size((default, 24)).columns
+            except Exception:
+                cols = default
+        else:
+            return max(min_width, min(max_width, int(default)))
+    usable = cols - 2 if cols > min_width + 2 else cols
+    return max(min_width, min(max_width, usable))
+
+
+def _collapse_home_display(text: str) -> str:
+    """Collapse the current user's home prefix to ``~`` in human-facing panels."""
+    val = str(text or "")
+    try:
+        home = str(Path.home())
+    except Exception:
+        return val
+    if home and home not in ("/", "\\") and home in val:
+        return val.replace(home, "~")
+    return val
+
+
+def _wrap_plain_text(text: str, max_width: int) -> list[str]:
+    """Wrap plain text to ``max_width`` terminal columns with CJK awareness."""
+    budget = max(8, int(max_width))
+    clean = str(text or "").strip()
+    if not clean:
+        return [""]
+
+    lines: list[str] = []
+    cur: list[str] = []
+    cur_w = 0
+
+    # Tokenize into CJK chars, whitespace runs, and non-space runs so English words
+    # wrap cleanly on spaces while CJK wraps cleanly between characters.
+    tokens = re.findall(r"\s+|[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]|[^\s\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]+", clean)
+    for tok in tokens:
+        if tok.isspace():
+            if not cur:
+                continue
+            if cur_w + 1 <= budget:
+                cur.append(" ")
+                cur_w += 1
+            else:
+                lines.append("".join(cur).rstrip())
+                cur = []
+                cur_w = 0
+            continue
+
+        tok_w = _display_width(tok)
+        if cur_w + tok_w <= budget:
+            cur.append(tok)
+            cur_w += tok_w
+            continue
+
+        if cur:
+            lines.append("".join(cur).rstrip())
+            cur = []
+            cur_w = 0
+
+        if tok_w <= budget:
+            cur.append(tok)
+            cur_w = tok_w
+        else:
+            # Break overlong token (e.g., long URL) cleanly by display width
+            piece: list[str] = []
+            piece_w = 0
+            for ch in tok:
+                cw = _char_display_width(ch)
+                if piece and piece_w + cw > budget:
+                    lines.append("".join(piece))
+                    piece = [ch]
+                    piece_w = cw
+                else:
+                    piece.append(ch)
+                    piece_w += cw
+            if piece:
+                cur = piece
+                cur_w = piece_w
+
+    if cur:
+        lines.append("".join(cur).rstrip())
+    return lines or [""]
+
+
+def _wrap_styled_text(text: str, max_width: int) -> list[str]:
+    """Wrap ANSI-styled text to ``max_width`` display columns preserving SGR state."""
+    budget = max(8, int(max_width))
+    if _display_width(text) <= budget:
+        return [text]
+
+    # Split into styled atomic tokens (preserving SGR and OSC-8 sequences attached to characters)
+    items: list[tuple[str, str]] = []  # (kind: 'space'|'cjk'|'word', styled_chunk)
+    active_sgr: list[str] = []
+    active_osc8_url: str = ""
+    pos = 0
+    raw = str(text or "")
+
+    def _wrap_tok(tok_text: str) -> str:
+        inner = f"{''.join(active_sgr)}{tok_text}\033[0m" if active_sgr else tok_text
+        return _osc8_wrap(inner, active_osc8_url) if active_osc8_url else inner
+
+    def _emit_plain(seg: str) -> None:
+        if not seg:
+            return
+        toks = re.findall(
+            r"\s+|[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]|[^\s\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]+",
+            seg,
+        )
+        for tok in toks:
+            if tok.isspace():
+                items.append(("space", " "))
+            elif len(tok) == 1 and _char_display_width(tok) == 2:
+                items.append(("cjk", _wrap_tok(tok)))
+            else:
+                items.append(("word", _wrap_tok(tok)))
+
+    for match in _ANSI_RE.finditer(raw):
+        _emit_plain(raw[pos : match.start()])
+        seq = match.group(0)
+        if seq.startswith("\033]8;"):
+            # Extract URL between second `;` and terminator (`\033\\` or `\x07`)
+            body = seq[4:]
+            semi_idx = body.find(";")
+            url_part = body[semi_idx + 1 :] if semi_idx >= 0 else ""
+            if url_part.endswith("\033\\"):
+                url_part = url_part[:-2]
+            elif url_part.endswith("\x07"):
+                url_part = url_part[:-1]
+            active_osc8_url = url_part
+        elif seq in ("\033[0m", "\033[m"):
+            active_sgr.clear()
+        elif seq.endswith("m"):
+            active_sgr.append(seq)
+        pos = match.end()
+    _emit_plain(raw[pos:])
+
+    lines: list[str] = []
+    cur: list[str] = []
+    cur_w = 0
+    for kind, chunk in items:
+        if kind == "space":
+            if not cur:
+                continue
+            if cur_w + 1 <= budget:
+                cur.append(" ")
+                cur_w += 1
+            else:
+                lines.append("".join(cur).rstrip())
+                cur = []
+                cur_w = 0
+            continue
+
+        cw = _display_width(chunk)
+        if cur_w + cw <= budget:
+            cur.append(chunk)
+            cur_w += cw
+            continue
+
+        if cur:
+            lines.append("".join(cur).rstrip())
+            cur = []
+            cur_w = 0
+
+        if cw <= budget:
+            cur.append(chunk)
+            cur_w = cw
+        else:
+            # Break overlong styled word (strip to plain and re-apply leading SGR if any)
+            plain_word = strip_ansi(chunk)
+            lead_m = re.match(r"^(?:\x1b\[[0-9;]*m)+", chunk)
+            lead = lead_m.group(0) if lead_m else ""
+            tail = "\033[0m" if lead else ""
+            piece: list[str] = []
+            pw = 0
+            for ch in plain_word:
+                w = _char_display_width(ch)
+                if piece and pw + w > budget:
+                    lines.append(f"{lead}{''.join(piece)}{tail}")
+                    piece = [ch]
+                    pw = w
+                else:
+                    piece.append(ch)
+                    pw += w
+            if piece:
+                cur = [f"{lead}{''.join(piece)}{tail}"]
+                cur_w = pw
+
+    if cur:
+        lines.append("".join(cur).rstrip())
+    return lines or [""]
 
 
 def _coerce_retention_days(raw: Any, default: int = 7) -> int:
@@ -201,6 +422,37 @@ def supports_color(stream: Any, env: Mapping[str, str] | None = None) -> bool:
     return True
 
 
+def supports_osc8(env: Mapping[str, str] | None = None) -> bool:
+    """Return True when the active terminal emulator reliably supports OSC-8 hyperlinks.
+
+    Explicitly disables OSC-8 on macOS built-in ``Apple_Terminal`` (which lacks
+    OSC-8 click support and can render raw escape artifacts) while enabling it
+    on modern macOS/Windows/Linux terminals (iTerm2, Ghostty, Warp, WezTerm,
+    Kitty, VS Code/Cursor, Windows Terminal, GNOME/VTE, Konsole).
+    """
+    env_map = os.environ if env is None else env
+    if (env_map.get("NO_COLOR") or "") != "":
+        return False
+    term = str(env_map.get("TERM") or "").strip().lower()
+    if term == "dumb":
+        return False
+    term_prog = str(env_map.get("TERM_PROGRAM") or "").strip().lower()
+    if term_prog == "apple_terminal":
+        return False
+    if term_prog in {"iterm.app", "ghostty", "wezterm", "warpterminal", "vscode", "hyper", "rio", "tabby"}:
+        return True
+    if any(
+        (env_map.get(k) or "").strip()
+        for k in ("WT_SESSION", "KITTY_WINDOW_ID", "WEZTERM_EXECUTABLE", "GHOSTTY_RESOURCES_DIR", "VTE_VERSION", "KONSOLE_VERSION")
+    ):
+        return True
+    return False
+
+
+def _osc8_wrap(text: str, url: str) -> str:
+    if not url or not text:
+        return text
+    return f"\033]8;;{url}\033\\{text}\033]8;;\033\\"
 def _fg_rgb(rgb: tuple[int, int, int], text: str, *, bold: bool = False) -> str:
     r, g, b = rgb
     prefix = f"\033[1;38;2;{r};{g};{b}m" if bold else f"\033[38;2;{r};{g};{b}m"
@@ -383,6 +635,7 @@ def _build_sectioned_box(
     color: bool = True,
     border_rgb: tuple[int, int, int] = (71, 85, 105),
     title_rgb: tuple[int, int, int] = (56, 189, 248),
+    wrap_keys: frozenset[str] = frozenset({"Note", "Hint", "  Hint", "Tip", "Modes", "Config", "Set Language", "Set Timezone"}),
 ) -> str:
     box_w = max(56, int(width))
     lines = [
@@ -396,7 +649,12 @@ def _build_sectioned_box(
             color=color,
         )
     ]
-    key_col = 18
+    all_keys = [k for _, sec_rows in sections for k, _ in sec_rows]
+    max_key_w = max((_display_width(k) for k in all_keys), default=18)
+    if box_w >= 86:
+        key_col = min(max(18, max_key_w), 27)
+    else:
+        key_col = 18
     val_budget = max(12, (box_w - 4) - key_col - 1)
     for sec_idx, (sec_name, rows) in enumerate(sections):
         if sec_idx > 0:
@@ -417,11 +675,20 @@ def _build_sectioned_box(
 
         for k, v in rows:
             k_fit = _fit_visible(k, key_col)
-            v_fit = _fit_visible(v, val_budget)
             k_pad = " " * max(0, key_col - _display_width(k_fit))
             k_rendered = _fg_rgb((148, 163, 184), k_fit) if color else k_fit
-            row_content = f"{k_rendered}{k_pad} {v_fit}"
-            lines.append(_format_box_row(row_content, width=box_w, border_rgb=border_rgb, color=color))
+            if k in wrap_keys and _display_width(v) > val_budget:
+                wrapped_vals = _wrap_styled_text(v, val_budget)
+                for w_idx, w_line in enumerate(wrapped_vals):
+                    if w_idx == 0:
+                        row_content = f"{k_rendered}{k_pad} {w_line}"
+                    else:
+                        row_content = f"{' ' * key_col} {w_line}"
+                    lines.append(_format_box_row(row_content, width=box_w, border_rgb=border_rgb, color=color))
+            else:
+                v_fit = _fit_visible(v, val_budget)
+                row_content = f"{k_rendered}{k_pad} {v_fit}"
+                lines.append(_format_box_row(row_content, width=box_w, border_rgb=border_rgb, color=color))
 
     lines.append(
         _format_box_border(
@@ -436,27 +703,73 @@ def _build_sectioned_box(
     return "\n".join(lines)
 
 
+def _render_tagline(*, color: bool = True, framed: bool = False) -> str:
+    """Render the tagline in Hero-matched pixel-accent colors (mirroring README)."""
+    if not color:
+        return f"---  {TAGLINE}  ---" if framed else TAGLINE
+
+    title_text, sep, slogan_text = TAGLINE.partition(" — ")
+    styled_title = _gradient_line(title_text, color=True, bold=True)
+    if sep:
+        before_real, real_tok, after_real = slogan_text.partition("REAL")
+        if real_tok:
+            styled_slogan = (
+                _fg_rgb((56, 189, 248), before_real, bold=True)
+                + _fg_rgb((245, 158, 11), real_tok, bold=True)
+                + _fg_rgb((56, 189, 248), after_real, bold=True)
+            )
+        else:
+            styled_slogan = _fg_rgb((56, 189, 248), slogan_text, bold=True)
+        core = f"{styled_title}{_fg_rgb((100, 116, 139), sep)}{styled_slogan}"
+    else:
+        core = styled_title
+
+    if not framed:
+        return core
+
+    left_bar = _fg_rgb((245, 158, 11), "▪━━", bold=True)
+    right_bar = _fg_rgb((59, 130, 246), "━━▪", bold=True)
+    return f"{left_bar}  {core}  {right_bar}"
+
+
 def render_logo(*, color: bool = True) -> str:
-    """Render the gradient ``BRIEF`` ASCII wordmark and tagline."""
+    """Render the gradient ``BRIEF`` ASCII wordmark and pixel-accent tagline."""
     rendered_logo = [_gradient_line(row, color=color, bold=True) for row in _LOGO_LINES]
-    tagline = _fg_rgb((148, 163, 184), TAGLINE) if color else TAGLINE
+    tagline = _render_tagline(color=color, framed=False)
     return "\n".join(rendered_logo + ["", tagline])
 
 
 def render_home_screen(*, color: bool = True, width: int = 72) -> str:
-    """Render the bare ``brief`` home screen with perched Wall Breaker and 5 commands."""
+    """Render the bare ``brief`` home screen with aligned Wall Breaker lockup and 5 commands."""
     box_w = max(68, int(width))
-    logo_block = render_logo(color=color)
+    logo_rows = [_gradient_line(row, color=color, bold=True) for row in _LOGO_LINES]
+    logo_w = max(_display_width(row) for row in _LOGO_LINES)
 
     mascot_rows = (
         _render_halfblock_grid(_HOME_MASCOT_GRID, color=True)
         if color
         else list(_HOME_MASCOT_ASCII)
     )
-    mascot_w = len(strip_ansi(mascot_rows[0]))
-    right_margin = 2
-    left_pad = " " * max(0, box_w - mascot_w - right_margin)
-    perched_lines = [f"{left_pad}{row}" for row in mascot_rows]
+    mascot_w = _display_width(mascot_rows[0])
+    mascot_offset = max(0, len(logo_rows) - len(mascot_rows))
+
+    # Align BRIEF (35 cols) + gap (6 cols) + Wall Breaker (16 cols) = 57 cols
+    # horizontally so they match the 57-col framed pixel tagline underneath,
+    # centered over the Commands box with a clean breathing row before the frame.
+    hero_gap = 6
+    hero_w = logo_w + hero_gap + mascot_w
+    hero_pad = " " * max(0, (box_w - hero_w) // 2)
+    hero_lines: list[str] = []
+    for idx, logo_row in enumerate(logo_rows):
+        if idx >= mascot_offset:
+            m_row = mascot_rows[idx - mascot_offset]
+            hero_lines.append(f"{hero_pad}{logo_row}{' ' * hero_gap}{m_row}")
+        else:
+            hero_lines.append(f"{hero_pad}{logo_row}")
+
+    tagline_line = _render_tagline(color=color, framed=True)
+    tag_pad = " " * max(0, (box_w - _display_width(tagline_line)) // 2)
+    header_lines = [*hero_lines, "", f"{tag_pad}{tagline_line}", ""]
 
     border_rgb = (71, 85, 105)
     title_rgb = (56, 189, 248)
@@ -499,14 +812,15 @@ def render_home_screen(*, color: bool = True, width: int = 72) -> str:
 
     qs_header = _fg_rgb((56, 189, 248), "Quick Start", bold=True) if color else "Quick Start"
     qs_lines = ["", qs_header]
+    cmd_w = max(len(ex_cmd) for ex_cmd, _ in _QUICK_START)
     for ex_cmd, ex_desc in _QUICK_START:
-        cmd_part = f"  {ex_cmd:<26}"
+        cmd_part = f"  {ex_cmd:<{cmd_w}}"
         if color:
             qs_lines.append(f"{_fg_rgb((59, 130, 246), cmd_part)}  {_fg_rgb((148, 163, 184), ex_desc)}")
         else:
             qs_lines.append(f"{cmd_part}  {ex_desc}")
 
-    return "\n".join([logo_block, *perched_lines, *box_lines, *qs_lines])
+    return "\n".join([*header_lines, *box_lines, *qs_lines])
 
 
 def render_config_panel(cfg: Mapping[str, Any], *, version: str, color: bool = True, width: int = 72) -> str:
@@ -559,9 +873,16 @@ def render_config_panel(cfg: Mapping[str, Any], *, version: str, color: bool = T
             "Delivery",
             [
                 ("Mode", str(deliv_cfg.get("mode") or "in_chat")),
-                ("Local Archive", str(deliv_cfg.get("local_dir") or "~/.awesome-builder-brief/digests")),
+                ("Local Archive", _collapse_home_display(str(deliv_cfg.get("local_dir") or "~/.awesome-builder-brief/digests"))),
                 ("Retention", f"{ret_days}d" if ret_days > 0 else "off"),
                 ("Hook Command", cmd_set),
+            ],
+        ),
+        (
+            "Customize",
+            [
+                ("Set Language", "brief config set language <en|zh|ja|fr|bilingual:lang>"),
+                ("Set Timezone", "brief config set timezone <IANA>  (e.g. Asia/Tokyo)"),
             ],
         ),
     ]
@@ -593,8 +914,8 @@ def render_doctor_panel(report: Mapping[str, Any], *, version: str, color: bool 
     env_rows: list[tuple[str, str]] = [
         ("Version", f"v{version}"),
         ("Python", _format_status_badge(py_ok, py_ver or "unknown", color=color)),
-        ("User Dir", str(report.get("user_dir") or "~/.awesome-builder-brief")),
-        ("Config", _format_status_badge(cfg_ok, cfg_status, color=color)),
+        ("User Dir", _collapse_home_display(str(report.get("user_dir") or "~/.awesome-builder-brief"))),
+        ("Config", _format_status_badge(cfg_ok, _collapse_home_display(cfg_status), color=color)),
         ("Timezone / Lang", f"{tz_label} | {report.get('language', 'en')}"),
         ("Modes", mode_summary),
         ("Retention", str(report.get("retention_label") or "7d")),
@@ -914,6 +1235,427 @@ class WallBreakerProgress:
                 pass
 
 
+_MD_LINK_RE = re.compile(r"\[((?:[^\[\]`]|`[^`]*`)+)\]\((https?://[^\s)]+)\)")
+_MD_CODE_RE = re.compile(r"`([^`]+)`")
+_MD_BOLD_RE = re.compile(r"\*\*([^*]+)\*\*")
+_MD_ITALIC_RE = re.compile(r"(?<!\*)\*([^*\n]+)\*(?!\*)")
+_MD_TABLE_SEP_RE = re.compile(r"^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$")
+_MD_SUBLABEL_RE = re.compile(r"^\*\*([^*]{1,48}?)\*\*\s*[:：]\s*(.*)$")
+_MD_SUBLABEL_INSIDE_COLON_RE = re.compile(r"^\*\*([^*]{1,48}?)[:：]\*\*\s*(.*)$")
+
+
+def _normalize_md_chars(text: str) -> str:
+    return (
+        str(text or "")
+        .replace("\u00a0", " ")
+        .replace("\u2011", "-")
+        .replace("\\|", "|")
+    )
+
+
+def _style_inline_md(text: str, *, color: bool = True, osc8: bool = False) -> str:
+    """Style inline Markdown (`code`, **bold**, *italic*, [label](url)) for TTY display."""
+    raw = _normalize_md_chars(text)
+    tokens: list[str] = []
+
+    def _stash(styled: str) -> str:
+        idx = len(tokens)
+        tokens.append(styled)
+        return f"\x00MDTOK{idx}\x00"
+
+    def _repl_link(match: re.Match[str]) -> str:
+        lbl_raw = match.group(1)
+        url = match.group(2)
+        lbl_clean = _MD_ITALIC_RE.sub(r"\1", lbl_raw.replace("`", "")).replace("**", "")
+        if color:
+            styled_lbl = _fg_rgb((56, 189, 248), lbl_clean)
+            return _stash(_osc8_wrap(styled_lbl, url) if osc8 else styled_lbl)
+        return _stash(lbl_clean)
+
+    def _repl_code(match: re.Match[str]) -> str:
+        code_txt = match.group(1)
+        if color:
+            return _stash(_fg_rgb((251, 191, 36), code_txt))
+        return _stash(f"`{code_txt}`")
+
+    def _repl_bold(match: re.Match[str]) -> str:
+        b_txt = match.group(1)
+        if color:
+            return _stash(_fg_rgb((248, 250, 252), b_txt, bold=True))
+        return _stash(b_txt)
+
+    def _repl_italic(match: re.Match[str]) -> str:
+        i_txt = match.group(1)
+        if color:
+            return _stash(f"\033[3;38;2;203;213;225m{i_txt}\033[0m")
+        return _stash(i_txt)
+
+    work = _MD_LINK_RE.sub(_repl_link, raw)
+    work = _MD_CODE_RE.sub(_repl_code, work)
+    work = _MD_BOLD_RE.sub(_repl_bold, work)
+    work = _MD_ITALIC_RE.sub(_repl_italic, work)
+    for idx, styled in enumerate(tokens):
+        work = work.replace(f"\x00MDTOK{idx}\x00", styled)
+    return work
+
+
+def _split_md_table_row(line: str) -> list[str]:
+    stripped = line.strip()
+    if stripped.startswith("|"):
+        stripped = stripped[1:]
+    if stripped.endswith("|") and not stripped.endswith("\\|"):
+        stripped = stripped[:-1]
+    return [_normalize_md_chars(c.strip()) for c in re.split(r"(?<!\\)\|", stripped)]
+
+
+def _render_md_table(table_lines: Sequence[str], *, width: int, color: bool, osc8: bool = False) -> list[str]:
+    """Render a GFM pipe table as a CJK-safe aligned Unicode grid with row dividers."""
+    parsed_rows: list[list[str]] = []
+    for idx, ln in enumerate(table_lines):
+        if idx == 1 and _MD_TABLE_SEP_RE.match(ln):
+            continue
+        parsed_rows.append(_split_md_table_row(ln))
+    if not parsed_rows:
+        return []
+
+    ncols = max(len(r) for r in parsed_rows)
+    norm_rows = [r + [""] * (ncols - len(r)) for r in parsed_rows]
+
+    # Plain visual text for width calculation (strip link URLs inside table cells; attach OSC-8 when supported)
+    styled_rows: list[list[str]] = []
+    plain_widths: list[int] = [1] * ncols
+    for r_idx, row in enumerate(norm_rows):
+        s_row: list[str] = []
+        for c_idx, cell in enumerate(row):
+            if r_idx == 0:
+                cell_plain = _MD_LINK_RE.sub(lambda m: m.group(1).replace("`", ""), cell)
+                s_cell = _fg_rgb((56, 189, 248), cell_plain, bold=True) if color else cell_plain
+            elif c_idx == 0 and re.fullmatch(r"#?\d+", cell.strip()):
+                s_cell = _fg_rgb((245, 158, 11), cell.strip(), bold=True) if color else cell.strip()
+            else:
+                s_cell = _style_inline_md(cell, color=color, osc8=osc8)
+            s_row.append(s_cell)
+            plain_widths[c_idx] = max(plain_widths[c_idx], _display_width(s_cell))
+        styled_rows.append(s_row)
+
+    # Budget: indent (2) + borders (ncols + 1) + cell padding (2 * ncols)
+    indent = "  "
+    avail = max(ncols * 4, (width - len(indent)) - (3 * ncols + 1))
+    col_widths = list(plain_widths)
+
+    if sum(col_widths) > avail:
+        # Preserve compact columns (like #, Duration, Date) and shrink widest columns first
+        min_cols = [min(w, 4 if i == 0 else (12 if w <= 16 else 18)) for i, w in enumerate(col_widths)]
+        while sum(col_widths) > avail:
+            # Find widest column still above its minimum
+            candidates = [i for i in range(ncols) if col_widths[i] > min_cols[i]]
+            if not candidates:
+                candidates = [i for i in range(ncols) if col_widths[i] > 3]
+            if not candidates:
+                break
+            widest = max(candidates, key=lambda i: col_widths[i])
+            col_widths[widest] -= 1
+
+    border_rgb = (71, 85, 105)
+
+    def _b(ch: str) -> str:
+        return _fg_rgb(border_rgb, ch) if color else ch
+
+    def _rule(left: str, mid: str, right: str) -> str:
+        segs = ["─" * (w + 2) for w in col_widths]
+        return indent + _b(left + mid.join(segs) + right)
+
+    out: list[str] = [_rule("┌", "┬", "┐")]
+    for r_idx, s_row in enumerate(styled_rows):
+        wrapped_cells = [_wrap_styled_text(s_row[c], col_widths[c]) for c in range(ncols)]
+        row_h = max(len(wc) for wc in wrapped_cells)
+        for line_i in range(row_h):
+            pieces: list[str] = []
+            for c in range(ncols):
+                seg = wrapped_cells[c][line_i] if line_i < len(wrapped_cells[c]) else ""
+                pad = " " * max(0, col_widths[c] - _display_width(seg))
+                pieces.append(f" {seg}{pad} ")
+            out.append(indent + _b("│") + _b("│").join(pieces) + _b("│"))
+        if r_idx < len(styled_rows) - 1:
+            out.append(_rule("├", "┼", "┤"))
+    out.append(_rule("└", "┴", "┘"))
+    return out
+
+
+def render_markdown_for_terminal(
+    markdown_text: str,
+    *,
+    width: int = 92,
+    color: bool = True,
+    osc8: bool | None = None,
+) -> str:
+    """Render standard Markdown digests cleanly for interactive TTY reading.
+
+    Language-agnostic and CJK-width-safe: creates unmistakable visual sections
+    for H1/H2/H3, aligns GFM tables in Unicode grids with per-row dividers,
+    highlights labeled sub-blocks (e.g. ``**30-Second Summary**``,
+    ``**Key Takeaways**``, or localized equivalents in any language), attaches
+    OSC-8 clickable hyperlinks on supporting terminals, and puts primary URLs
+    on dedicated dimmed lines so links stay clickable everywhere.
+    """
+    w = max(56, int(width))
+    use_osc8 = bool(color and (supports_osc8() if osc8 is None else osc8))
+    raw_lines = str(markdown_text or "").replace("\r\n", "\n").splitlines()
+    out: list[str] = []
+
+    def _ensure_blank() -> None:
+        if out and out[-1] != "":
+            out.append("")
+
+    def _dim(txt: str) -> str:
+        return _fg_rgb((100, 116, 139), txt) if color else txt
+
+    def _cyan(txt: str, *, bold: bool = False) -> str:
+        return _fg_rgb((56, 189, 248), txt, bold=bold) if color else txt
+
+    def _amber(txt: str, *, bold: bool = False) -> str:
+        return _fg_rgb((245, 158, 11), txt, bold=bold) if color else txt
+
+    def _white(txt: str, *, bold: bool = False) -> str:
+        return _fg_rgb((248, 250, 252), txt, bold=bold) if color else txt
+
+    def _body_color(txt: str) -> str:
+        return _fg_rgb((226, 232, 240), txt) if color else txt
+
+    def _rule_grad() -> str:
+        bar = "━" * w
+        return _gradient_line(bar, color=color, bold=False) if color else bar
+
+    def _rule_thin() -> str:
+        bar = "─" * w
+        return _fg_rgb((51, 65, 85), bar) if color else bar
+
+    in_subblock_list = False
+    i = 0
+    n = len(raw_lines)
+    while i < n:
+        line = raw_lines[i]
+        stripped = line.strip()
+
+        if not stripped:
+            i += 1
+            continue
+
+        # Horizontal rule
+        if re.fullmatch(r"(?:-{3,}|\*{3,}|_{3,})", stripped):
+            in_subblock_list = False
+            _ensure_blank()
+            out.append(_rule_thin())
+            out.append("")
+            i += 1
+            continue
+
+        # Fenced code block
+        if stripped.startswith(("```", "~~~")):
+            fence = stripped[:3]
+            i += 1
+            code_lines: list[str] = []
+            while i < n and not raw_lines[i].strip().startswith(fence):
+                code_lines.append(raw_lines[i])
+                i += 1
+            if i < n:
+                i += 1
+            _ensure_blank()
+            bar = _fg_rgb((71, 85, 105), "│") if color else "│"
+            for cl in code_lines:
+                styled_cl = _fg_rgb((251, 191, 36), cl) if color else cl
+                out.append(f"  {bar} {styled_cl}")
+            out.append("")
+            continue
+
+        # GFM pipe table
+        if (
+            "|" in stripped
+            and i + 1 < n
+            and _MD_TABLE_SEP_RE.match(raw_lines[i + 1])
+        ):
+            in_subblock_list = False
+            tbl_lines = [raw_lines[i], raw_lines[i + 1]]
+            i += 2
+            while i < n and raw_lines[i].strip() and "|" in raw_lines[i]:
+                tbl_lines.append(raw_lines[i])
+                i += 1
+            _ensure_blank()
+            out.extend(_render_md_table(tbl_lines, width=w, color=color, osc8=use_osc8))
+            out.append("")
+            continue
+
+        # H1 heading
+        if stripped.startswith("# ") and not stripped.startswith("## "):
+            in_subblock_list = False
+            h1_raw = _normalize_md_chars(stripped[2:].strip())
+            h1_url = ""
+            m_link = _MD_LINK_RE.fullmatch(h1_raw)
+            if m_link:
+                h1_title = m_link.group(1).replace("`", "")
+                h1_url = m_link.group(2)
+            else:
+                h1_title = _MD_LINK_RE.sub(lambda m: m.group(1).replace("`", ""), h1_raw)
+            _ensure_blank()
+            out.append(_rule_grad())
+            for wl in _wrap_plain_text(h1_title, w - 4):
+                out.append(f"  {_white(wl, bold=True)}")
+            if h1_url:
+                out.append(f"  {_dim('↳ ' + h1_url)}")
+            out.append(_rule_grad())
+            out.append("")
+            i += 1
+            continue
+
+        # H2 major section heading
+        if stripped.startswith("## ") and not stripped.startswith("### "):
+            in_subblock_list = False
+            h2_raw = _normalize_md_chars(stripped[3:].strip())
+            _ensure_blank()
+            # Check timestamp chapter heading: `## [04:47](https://youtu.be/...?t=287) Chapter Title`
+            m_chap = re.match(r"^\[((?:\d+:)?\d{2}:\d{2})\]\((https?://[^\s)]+)\)\s*(.+)$", h2_raw)
+            if m_chap:
+                ts_lbl, chap_url, chap_title = m_chap.group(1), m_chap.group(2), m_chap.group(3)
+                prefix = f"{_amber('▌', bold=True)} {_amber(f'[{ts_lbl}]', bold=True)} "
+                wrapped = _wrap_plain_text(chap_title, max(20, w - _display_width(prefix)))
+                out.append(f"{prefix}{_cyan(wrapped[0], bold=True)}")
+                for cont in wrapped[1:]:
+                    out.append(f"  {_cyan(cont, bold=True)}")
+                out.append(f"  {_dim('↳ ' + chap_url)}")
+            else:
+                h2_clean = _MD_LINK_RE.sub(lambda m: m.group(1).replace("`", ""), h2_raw)
+                out.append(f"{_amber('▌', bold=True)} {_cyan(h2_clean, bold=True)}")
+            out.append(_rule_thin())
+            out.append("")
+            i += 1
+            continue
+
+        # H3 story / item heading
+        if stripped.startswith("### "):
+            in_subblock_list = False
+            h3_raw = _normalize_md_chars(stripped[4:].strip())
+            _ensure_blank()
+            item_url = ""
+            m_num_link = re.match(r"^(\d+\.\s*)\[((?:[^\[\]`]|`[^`]*`)+)\]\((https?://[^\s)]+)\)(.*)$", h3_raw)
+            if m_num_link:
+                num_tok = m_num_link.group(1).strip()
+                title_txt = m_num_link.group(2).replace("`", "").strip()
+                item_url = m_num_link.group(3).strip()
+                tail_meta = m_num_link.group(4).strip()
+                head_prefix = f"{_amber(num_tok, bold=True)} "
+                styled_title = _white(title_txt, bold=True)
+                if tail_meta:
+                    styled_title = f"{styled_title} {_dim(tail_meta)}"
+                wrapped = _wrap_styled_text(styled_title, max(20, w - _display_width(head_prefix)))
+                out.append(f"{head_prefix}{wrapped[0]}")
+                indent_sp = " " * _display_width(head_prefix)
+                for cont in wrapped[1:]:
+                    out.append(f"{indent_sp}{cont}")
+                out.append(f"{indent_sp}{_dim('↳ ' + item_url)}")
+            else:
+                first_link = _MD_LINK_RE.search(h3_raw)
+                if first_link:
+                    item_url = first_link.group(2)
+                h3_clean = _MD_LINK_RE.sub(lambda m: m.group(1).replace("`", ""), h3_raw)
+                for wl in _wrap_plain_text(h3_clean, w - 2):
+                    out.append(_white(wl, bold=True))
+                if item_url:
+                    out.append(f"  {_dim('↳ ' + item_url)}")
+            out.append("")
+            i += 1
+            continue
+
+        # Blockquote
+        if stripped.startswith(">"):
+            in_subblock_list = False
+            bq_lines: list[str] = []
+            while i < n and raw_lines[i].strip().startswith(">"):
+                bq_lines.append(raw_lines[i].strip()[1:].strip())
+                i += 1
+            _ensure_blank()
+            bq_bar = _cyan("│")
+            bq_body = _style_inline_md(" ".join(bq_lines), color=color, osc8=use_osc8)
+            for wl in _wrap_styled_text(bq_body, w - 6):
+                out.append(f"  {bq_bar} {wl}")
+            out.append("")
+            continue
+
+        # Language-agnostic labeled sub-blocks (`**30-Second Summary**: ...`, `**Key Takeaways**:`, `**核心要点**：`, etc.)
+        m_sub = _MD_SUBLABEL_RE.match(stripped) or _MD_SUBLABEL_INSIDE_COLON_RE.match(stripped)
+        if m_sub:
+            label_txt = _normalize_md_chars(m_sub.group(1).strip())
+            rest_txt = m_sub.group(2).strip()
+            _ensure_blank()
+            out.append(f"  {_amber('▸ ' + label_txt, bold=True)}")
+            if rest_txt:
+                in_subblock_list = False
+                styled_rest = _style_inline_md(rest_txt, color=color, osc8=use_osc8)
+                for wl in _wrap_styled_text(styled_rest, w - 4):
+                    out.append(f"    {_body_color(wl)}")
+                out.append("")
+            else:
+                in_subblock_list = True
+            i += 1
+            continue
+
+        # Bullet list item
+        m_bul = re.match(r"^[-*]\s+(.+)$", stripped)
+        if m_bul:
+            bul_raw = m_bul.group(1).strip()
+            base_indent = "    " if in_subblock_list else "  "
+            cont_indent = base_indent + "  "
+            bullet_mark = _amber("•")
+
+            # Extract leading link for clean Quick Radar / link-list rendering
+            lead_url = ""
+            m_lead_link = re.match(r"^\[((?:[^\[\]`]|`[^`]*`)+)\]\((https?://[^\s)]+)\)(.*)$", bul_raw)
+            if m_lead_link:
+                l_title = m_lead_link.group(1).replace("`", "").strip()
+                lead_url = m_lead_link.group(2).strip()
+                l_tail = m_lead_link.group(3)
+                styled_lead = _cyan(l_title, bold=True)
+                if use_osc8:
+                    styled_lead = _osc8_wrap(styled_lead, lead_url)
+                styled_bul = f"{styled_lead}{_style_inline_md(l_tail, color=color, osc8=use_osc8)}"
+            else:
+                styled_bul = _style_inline_md(bul_raw, color=color, osc8=use_osc8)
+
+            wrapped = _wrap_styled_text(styled_bul, max(20, w - len(cont_indent)))
+            out.append(f"{base_indent}{bullet_mark} {_body_color(wrapped[0])}")
+            for cont in wrapped[1:]:
+                out.append(f"{cont_indent}{_body_color(cont)}")
+            if lead_url:
+                out.append(f"{cont_indent}{_dim('↳ ' + lead_url)}")
+            i += 1
+            continue
+
+        # Regular paragraph (merge consecutive plain lines until blank or block marker)
+        in_subblock_list = False
+        para_parts = [stripped]
+        i += 1
+        while i < n:
+            nxt = raw_lines[i].strip()
+            if (
+                not nxt
+                or nxt.startswith(("# ", "## ", "### ", ">", "- ", "* ", "```", "~~~", "|"))
+                or re.fullmatch(r"(?:-{3,}|\*{3,}|_{3,})", nxt)
+                or _MD_SUBLABEL_RE.match(nxt)
+                or _MD_SUBLABEL_INSIDE_COLON_RE.match(nxt)
+            ):
+                break
+            para_parts.append(nxt)
+            i += 1
+        para_text = " ".join(para_parts)
+        styled_para = _style_inline_md(para_text, color=color, osc8=use_osc8)
+        for wl in _wrap_styled_text(styled_para, w - 2):
+            out.append(f"  {_body_color(wl)}")
+        out.append("")
+
+    while out and out[-1] == "":
+        out.pop()
+    return "\n".join(out)
+
+
 __all__ = [
     "TAGLINE",
     "WallBreakerProgress",
@@ -922,7 +1664,10 @@ __all__ = [
     "render_doctor_panel",
     "render_home_screen",
     "render_logo",
+    "render_markdown_for_terminal",
     "render_wall_breaker_frame",
+    "resolve_terminal_width",
     "strip_ansi",
     "supports_color",
+    "supports_osc8",
 ]
