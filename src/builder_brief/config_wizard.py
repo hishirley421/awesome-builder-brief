@@ -17,16 +17,20 @@ from urllib.parse import urlsplit
 from builder_brief.ai_discovery import (
     PROVIDER_CATALOG,
     DetectedEngine,
+    ModelProbeResult,
     ProviderPreset,
     build_cli_agent_cmd,
     discover_local_engines,
     fetch_cli_models,
     fetch_rest_models,
     normalize_effort,
+    probe_rest_models,
 )
 from builder_brief.config import _coerce_config_value, load_config, load_env_file, save_config
 from builder_brief.io_utils import _OFFSET_TZ_RE, _SHANGHAI_ALIASES, atomic_write_text
-from builder_brief.terminal_ui import _fit_visible, supports_color
+from builder_brief.terminal_ui import _collapse_home_display, _fit_visible, supports_color
+
+_ORIG_FETCH_REST_MODELS = fetch_rest_models
 
 try:
     from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -452,15 +456,107 @@ def _prompt_required_secret(
         out_stream.flush()
 
 
+def _read_masked_secret_posix(fd: int, out_stream: Any) -> str:
+    """Read secret characters in cbreak mode echoing '*' per char and stripping bracketed-paste ANSI escapes."""
+    chars: list[str] = []
+    while True:
+        raw = os.read(fd, 1)
+        if not raw:
+            break
+        b = raw[0]
+        if b in (10, 13):  # \n or \r
+            out_stream.write("\n")
+            out_stream.flush()
+            break
+        if b == 3:  # Ctrl+C
+            out_stream.write("\n")
+            out_stream.flush()
+            raise KeyboardInterrupt
+        if b == 4:  # Ctrl+D
+            out_stream.write("\n")
+            out_stream.flush()
+            break
+        if b in (8, 127):  # Backspace / Delete
+            if chars:
+                chars.pop()
+                out_stream.write("\b \b")
+                out_stream.flush()
+            continue
+        if b == 21:  # Ctrl+U clear line
+            if chars:
+                out_stream.write("\b \b" * len(chars))
+                out_stream.flush()
+                chars.clear()
+            continue
+        if b == 27:  # ESC (e.g., bracketed paste \x1b[200~ / \x1b[201~ or arrow keys)
+            ready, _, _ = select.select([fd], [], [], 0.05)
+            if ready:
+                b2 = os.read(fd, 1)
+                if b2 in (b"[", b"O"):
+                    ready2, _, _ = select.select([fd], [], [], 0.05)
+                    if ready2:
+                        b3 = os.read(fd, 1)
+                        _drain_csi_tail(fd, b3)
+            continue
+        ch = raw.decode("utf-8", errors="ignore")
+        if ch and ord(ch) >= 32:
+            chars.append(ch)
+            out_stream.write("*")
+            out_stream.flush()
+    return "".join(chars).strip()
+
+
+def _read_masked_secret_windows(out_stream: Any) -> str:  # pragma: no cover - Windows TTY only
+    assert msvcrt is not None
+    chars: list[str] = []
+    while True:
+        ch = msvcrt.getwch()
+        if ch in ("\r", "\n"):
+            out_stream.write("\n")
+            out_stream.flush()
+            break
+        if ch == "\x03":
+            out_stream.write("\n")
+            out_stream.flush()
+            raise KeyboardInterrupt
+        if ch in ("\x08", "\x7f"):
+            if chars:
+                chars.pop()
+                out_stream.write("\b \b")
+                out_stream.flush()
+            continue
+        if ch in ("\x00", "\xe0"):
+            msvcrt.getwch()
+            continue
+        if ch and ord(ch) >= 32:
+            chars.append(ch)
+            out_stream.write("*")
+            out_stream.flush()
+    return "".join(chars).strip()
+
+
 def prompt_secret(
     prompt: str,
     *,
     input_stream: Any = None,
     output_stream: Any = None,
 ) -> str:
-    """Read a secret string with echo disabled on TTY, or line read on non-TTY streams."""
+    """Read a secret string echoing '*' on TTY (preventing blind double-paste), or line read on non-TTY."""
     in_stream = sys.stdin if input_stream is None else input_stream
     out_stream = sys.stdout if output_stream is None else output_stream
+    if _can_use_raw_keyboard(in_stream, out_stream):
+        out_stream.write(f"{prompt}: ")
+        out_stream.flush()
+        if os.name == "nt":
+            return _read_masked_secret_windows(out_stream)
+        assert termios is not None and tty is not None
+        fd = int(in_stream.fileno())
+        old_settings = termios.tcgetattr(fd)
+        try:
+            tty.setcbreak(fd)
+            return _read_masked_secret_posix(fd, out_stream)
+        finally:
+            termios.tcsetattr(fd, termios.TCSADRAIN, old_settings)
     if in_stream is sys.stdin and _is_tty(sys.stdin) and out_stream in (sys.stdout, sys.stderr):
         try:
             return getpass.getpass(f"{prompt}: ", stream=out_stream).strip()
@@ -588,6 +684,34 @@ def _choose_thinking_effort(
     return normalize_effort(opts[picked].value)
 
 
+def _looks_doubled_key(api_key: str) -> bool:
+    clean = (api_key or "").strip()
+    if len(clean) < 32 or len(clean) % 2 != 0:
+        return False
+    half = len(clean) // 2
+    return clean[:half] == clean[half:]
+
+
+def _probe_provider_models(
+    rest_provider: str,
+    api_key: str,
+    base_url: str,
+    *,
+    alt_base_urls: Sequence[str] = (),
+) -> ModelProbeResult:
+    if fetch_rest_models is not _ORIG_FETCH_REST_MODELS:
+        models = fetch_rest_models(rest_provider, api_key, base_url)
+        return ModelProbeResult(
+            ok=bool(models),
+            models=tuple(models),
+            resolved_base_url=base_url,
+            status_code=200 if models else 0,
+            auth_error=False,
+            error="",
+        )
+    return probe_rest_models(rest_provider, api_key, base_url, alt_base_urls=alt_base_urls)
+
+
 def _choose_rest_model(
     *,
     rest_provider: str,
@@ -597,8 +721,12 @@ def _choose_rest_model(
     input_stream: Any,
     output_stream: Any,
     color: bool,
+    preloaded_models: Sequence[str] | None = None,
 ) -> str | None:
-    live_models = fetch_rest_models(rest_provider, api_key, base_url)
+    if preloaded_models is not None:
+        live_models = list(preloaded_models)
+    else:
+        live_models = list(_probe_provider_models(rest_provider, api_key, base_url).models)
     candidates = live_models if live_models else list(fallback_models)
 
     if not candidates:
@@ -641,29 +769,18 @@ def _configure_api_provider(
     output_stream: Any,
     color: bool,
 ) -> tuple[dict[str, str | None], str] | None:
+    alt_base_urls: tuple[str, ...] = ()
+    existing_key = ""
     if preset is not None:
         rest_provider = preset.rest_provider
         base_url = preset.base_url
+        alt_base_urls = preset.alt_base_urls
         fallback_models = preset.fallback_models
         effort_levels = preset.effort_levels
-        existing_key = ""
         for var_name in preset.env_vars:
             if (eff_env.get(var_name) or "").strip():
                 existing_key = (eff_env.get(var_name) or "").strip()
                 break
-        prompt_label = f"Paste {preset.label} API Key"
-        if existing_key:
-            prompt_label += " (Enter to reuse detected env key, q=cancel)"
-        else:
-            prompt_label += " (q=cancel)"
-        api_key = _prompt_required_secret(
-            prompt_label,
-            existing_key=existing_key,
-            input_stream=input_stream,
-            output_stream=output_stream,
-        )
-        if not api_key:
-            return None
         display_label = preset.label
     else:
         proto_opts = [MenuOption(value=v, label=lbl, hint=hint) for v, lbl, hint in _CUSTOM_PROTOCOLS]
@@ -687,16 +804,59 @@ def _configure_api_provider(
         if not base_url_val:
             return None
         base_url = base_url_val
-        api_key = _prompt_required_secret(
-            "Paste API Key (q=cancel)",
-            input_stream=input_stream,
-            output_stream=output_stream,
-        )
-        if not api_key:
-            return None
         fallback_models = ()
         effort_levels = _DEFAULT_CUSTOM_EFFORTS
         display_label = f"Custom ({rest_provider})"
+
+    live_models: list[str] = []
+    api_key = ""
+    while True:
+        if preset is not None:
+            prompt_label = f"Paste {preset.label} API Key"
+            if existing_key:
+                prompt_label += " (Enter to reuse detected env key, q=cancel)"
+            else:
+                prompt_label += " (q=cancel)"
+        else:
+            prompt_label = "Paste API Key (q=cancel)"
+        entered_key = _prompt_required_secret(
+            prompt_label,
+            existing_key=existing_key,
+            input_stream=input_stream,
+            output_stream=output_stream,
+        )
+        if not entered_key:
+            return None
+
+        output_stream.write(_style("Verifying API key & loading live models...\n", "2", color=color))
+        output_stream.flush()
+        probe = _probe_provider_models(rest_provider, entered_key, base_url, alt_base_urls=alt_base_urls)
+        if probe.auth_error:
+            host = (urlsplit(base_url).hostname or base_url).lower()
+            err_badge = _style("✗", "1;31", color=color)
+            output_stream.write(f"  {err_badge} API key rejected by {host} ({probe.error}).\n")
+            if _looks_doubled_key(entered_key):
+                output_stream.write(
+                    f"  Hint: Your pasted key ({len(entered_key)} chars) appears to be pasted twice.\n"
+                )
+            output_stream.flush()
+            existing_key = ""
+            continue
+        api_key = entered_key
+        if probe.ok:
+            if probe.resolved_base_url and probe.resolved_base_url != base_url:
+                base_url = probe.resolved_base_url
+                ok_mark = _style("✓", "1;32", color=color)
+                output_stream.write(f"  {ok_mark} Verified endpoint: {base_url}\n")
+                output_stream.flush()
+            live_models = list(probe.models)
+        elif probe.error:
+            warn_mark = _style("⚠", "1;33", color=color)
+            output_stream.write(
+                f"  {warn_mark} Live /models lookup unavailable ({probe.error}); using preset/manual models.\n"
+            )
+            output_stream.flush()
+        break
 
     chosen_model = _choose_rest_model(
         rest_provider=rest_provider,
@@ -706,6 +866,7 @@ def _configure_api_provider(
         input_stream=input_stream,
         output_stream=output_stream,
         color=color,
+        preloaded_models=live_models,
     )
     if not chosen_model:
         return None
@@ -742,6 +903,9 @@ def _configure_detected_engine(
     color: bool,
 ) -> tuple[dict[str, str | None], str] | None:
     if engine.kind == "cli":
+        if engine.id == "agy":
+            output_stream.write(_style("Loading live models from agy...\n", "2", color=color))
+            output_stream.flush()
         cli_models = fetch_cli_models(engine.id, env=eff_env)
         model_opts: list[MenuOption] = [
             MenuOption(
@@ -921,6 +1085,8 @@ def run_config_wizard(
         out_stream.flush()
 
         # Step 2/4: AI Drafting Engine Discovery
+        out_stream.write(_style("Scanning local AI engines...\n", "2", color=use_color))
+        out_stream.flush()
         engines = discover_local_engines(eff_env, check_auth=True)
         ready_engines = [e for e in engines if e.status == "ready"]
         inactive_engines = [e for e in engines if e.status != "ready"]
@@ -1086,12 +1252,14 @@ def run_config_wizard(
         env_path = update_env_file(base_dir, env_updates)
 
         ok_badge = _style("[OK]", "1;32", color=use_color)
+        cfg_display = _collapse_home_display(str(cfg_path))
+        env_display = _collapse_home_display(str(env_path))
         out_stream.write(
             f"\n{ok_badge} Saved configuration:\n"
             f"  Language : {chosen_lang}\n"
             f"  Timezone : {chosen_tz}\n"
             f"  AI Engine: {engine_summary}\n"
-            f"  Files    : {cfg_path} & {env_path}\n"
+            f"  Files    : {cfg_display} & {env_display}\n"
             "\nNext: run `brief doctor` to verify live health & connectivity.\n"
         )
         out_stream.flush()

@@ -13,6 +13,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Mapping, Sequence
+from urllib.parse import urlsplit
 
 import requests
 
@@ -728,6 +729,11 @@ def _is_effort_rejected_400(status: int, raw_detail: str) -> bool:
     )
 
 
+def _format_rest_target(provider: str, base_url: str) -> str:
+    host = (urlsplit(base_url).hostname or "").strip().lower()
+    return f"{provider} @ {host}" if host else provider
+
+
 def _draft_via_rest(
     cfg_env: Mapping[str, str],
     system_prompt: str,
@@ -743,6 +749,7 @@ def _draft_via_rest(
     model_raw = (cfg_env.get("LLM_MODEL") or "").strip()
     provider = _infer_provider(cfg_env.get("LLM_PROVIDER") or "", base_raw, model_raw)
     base_url = base_raw.rstrip("/") or _DEFAULT_BASE_URLS[provider]
+    target_label = _format_rest_target(provider, base_url)
     model = model_raw or _DEFAULT_MODELS[provider]
     temperature = _resolve_rest_temperature(cfg_env, model)
     effort_raw = (cfg_env.get("LLM_REASONING_EFFORT") or "").strip()
@@ -794,8 +801,20 @@ def _draft_via_rest(
     def _post(req_body: dict[str, Any]) -> Any:
         try:
             return session.post(endpoint, headers=headers, json=req_body, timeout=timeout)
+        except requests.exceptions.ConnectionError:
+            retry_headers = {**headers, "Connection": "close"}
+            try:
+                return session.post(endpoint, headers=retry_headers, json=req_body, timeout=timeout)
+            except requests.RequestException as exc2:
+                raise RuntimeError(
+                    f"LLM REST request error ({target_label}): {redact_with_secrets(exc2, *secrets)}. "
+                    "Verify LLM_API_KEY and LLM_BASE_URL with `brief doctor` or re-run `brief config`."
+                ) from exc2
         except requests.RequestException as exc:
-            raise RuntimeError(f"LLM REST request error ({provider}): {redact_with_secrets(exc, *secrets)}") from exc
+            raise RuntimeError(
+                f"LLM REST request error ({target_label}): {redact_with_secrets(exc, *secrets)}. "
+                "Verify LLM_API_KEY and LLM_BASE_URL with `brief doctor` or re-run `brief config`."
+            ) from exc
 
     resp = _post(body)
     status = int(getattr(resp, "status_code", 0) or 0)
@@ -809,16 +828,16 @@ def _draft_via_rest(
 
     if status >= 400:
         detail = redact_with_secrets(raw_detail[:4000], *secrets)[:400]
-        raise RuntimeError(f"LLM REST HTTP {status} ({provider}): {detail}")
+        raise RuntimeError(f"LLM REST HTTP {status} ({target_label}): {detail}")
 
     try:
         data = resp.json()
     except ValueError as exc:
-        raise RuntimeError(f"LLM REST invalid JSON ({provider}): {redact_with_secrets(exc, *secrets)}") from exc
+        raise RuntimeError(f"LLM REST invalid JSON ({target_label}): {redact_with_secrets(exc, *secrets)}") from exc
 
     text = _extract_rest_text(provider, data)
     if not text:
-        raise RuntimeError(f"LLM REST response contained no text content ({provider})")
+        raise RuntimeError(f"LLM REST response contained no text content ({target_label})")
     return text
 
 

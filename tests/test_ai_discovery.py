@@ -319,6 +319,65 @@ class TestAiDiscovery(unittest.TestCase):
             ],
         )
 
+    def test_probe_rest_models_auto_switches_to_china_alt_endpoint_and_reports_auth_errors(self) -> None:
+        calls: list[str] = []
+
+        class _Resp:
+            def __init__(self, status_code: int, payload: dict, text: str = "") -> None:
+                self.status_code = status_code
+                self._payload = payload
+                self.text = text
+
+            def json(self) -> dict:
+                return self._payload
+
+        class _Sess:
+            def get(self, url, *, headers=None, timeout=None):
+                calls.append(url)
+                if "api.moonshot.ai" in url:
+                    return _Resp(401, {"error": {"message": "Invalid Authentication"}}, '{"error":{"message":"Invalid Authentication"}}')
+                if "api.moonshot.cn" in url:
+                    return _Resp(200, {"data": [{"id": "kimi-k2.5"}, {"id": "moonshot-v1-8k"}]})
+                return _Resp(401, {"error": {"message": "Bad key"}}, '{"error":{"message":"Bad key"}}')
+
+        kimi_preset = next(p for p in ai_discovery.PROVIDER_CATALOG if p.id == "kimi")
+        self.assertIn("https://api.moonshot.cn/v1", kimi_preset.alt_base_urls)
+        zai_preset = next(p for p in ai_discovery.PROVIDER_CATALOG if p.id == "zai")
+        self.assertIn("https://open.bigmodel.cn/api/paas/v4", zai_preset.alt_base_urls)
+        mm_preset = next(p for p in ai_discovery.PROVIDER_CATALOG if p.id == "minimax")
+        self.assertIn("https://api.minimaxi.com/v1", mm_preset.alt_base_urls)
+
+        with mock.patch("builder_brief.ai_discovery.get_thread_session", return_value=_Sess()):
+            res_ok = ai_discovery.probe_rest_models(
+                "openai",
+                "kimi-cn-secret-key-123",
+                kimi_preset.base_url,
+                alt_base_urls=kimi_preset.alt_base_urls,
+            )
+            res_fail = ai_discovery.probe_rest_models(
+                "openai",
+                "bad-secret-value-999",
+                "https://api.deepseek.com/v1",
+            )
+
+        self.assertTrue(res_ok.ok)
+        self.assertFalse(res_ok.auth_error)
+        self.assertEqual(res_ok.resolved_base_url, "https://api.moonshot.cn/v1")
+        self.assertEqual(list(res_ok.models), ["kimi-k2.5", "moonshot-v1-8k"])
+        self.assertEqual(calls[:2], ["https://api.moonshot.ai/v1/models", "https://api.moonshot.cn/v1/models"])
+
+        self.assertFalse(res_fail.ok)
+        self.assertTrue(res_fail.auth_error)
+        self.assertEqual(res_fail.status_code, 401)
+        self.assertNotIn("bad-secret-value-999", res_fail.error)
+
+    def test_default_timeouts_cover_real_world_agy_and_rest_latencies(self) -> None:
+        import inspect
+
+        self.assertGreaterEqual(inspect.signature(ai_discovery.discover_local_engines).parameters["timeout"].default, 10.0)
+        self.assertGreaterEqual(inspect.signature(ai_discovery.fetch_cli_models).parameters["timeout"].default, 20.0)
+        self.assertGreaterEqual(inspect.signature(ai_discovery.fetch_rest_models).parameters["timeout"].default, 15.0)
+
 
 if __name__ == "__main__":
     unittest.main()

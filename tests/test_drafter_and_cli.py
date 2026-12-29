@@ -2257,6 +2257,119 @@ class DrafterAndCliTests(unittest.TestCase):
             self.assertIn("delivery.command exited with code 1", err_deliv.getvalue())
             self.assertNotIn("falling back to 0-key live cloud radar", err_deliv.getvalue())
 
+    def test_rest_error_names_target_host_retries_remote_disconnected_and_doctor_checks_llm_endpoint(self) -> None:
+        import requests as req_mod
+
+        from builder_brief import ai_discovery, cli, drafter
+
+        ds_key = "sk-" + "deepseek_host_retry_123456789"
+        calls: list[dict] = []
+
+        def _flaky_post(url: str, *, headers=None, json=None, timeout=None, **kwargs):
+            calls.append({"url": url, "headers": dict(headers or {})})
+            if len(calls) == 1:
+                raise req_mod.exceptions.ConnectionError(
+                    "('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))"
+                )
+            resp = MagicMock(status_code=200)
+            resp.json.return_value = {"choices": [{"message": {"content": "# Recovered Draft"}}]}
+            return resp
+
+        with patch("requests.Session.post", side_effect=_flaky_post):
+            recovered = drafter._draft_via_rest(
+                {
+                    "LLM_PROVIDER": "openai",
+                    "LLM_BASE_URL": "https://api.deepseek.com/v1",
+                    "LLM_API_KEY": ds_key,
+                    "LLM_MODEL": "deepseek-v4-pro",
+                },
+                "sys",
+                "usr",
+            )
+        self.assertEqual(recovered, "# Recovered Draft")
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[1]["headers"].get("Connection"), "close")
+
+        # Persistent failure includes exact target host (api.deepseek.com) and never leaks key
+        def _always_drop(url: str, *, headers=None, json=None, timeout=None, **kwargs):
+            raise req_mod.exceptions.ConnectionError(f"RemoteDisconnected while using {ds_key}")
+
+        with patch("requests.Session.post", side_effect=_always_drop):
+            with self.assertRaises(RuntimeError) as drop_ctx:
+                drafter._draft_via_rest(
+                    {
+                        "LLM_PROVIDER": "openai",
+                        "LLM_BASE_URL": "https://api.deepseek.com/v1",
+                        "LLM_API_KEY": ds_key,
+                        "LLM_MODEL": "deepseek-v4-pro",
+                    },
+                    "sys",
+                    "usr",
+                )
+        err_msg = str(drop_ctx.exception)
+        self.assertIn("api.deepseek.com", err_msg)
+        self.assertIn("brief doctor", err_msg)
+        self.assertNotIn(ds_key, err_msg)
+
+        # Live `brief doctor` probes configured LLM_API_KEY + LLM_BASE_URL and flags HTTP 401
+        with tempfile.TemporaryDirectory() as tmp:
+            u_dir = _seed_user_dir(Path(tmp))
+            (u_dir / ".env").write_text(
+                f"LLM_PROVIDER=openai\nLLM_BASE_URL=https://api.deepseek.com/v1\nLLM_API_KEY={ds_key}\nLLM_MODEL=deepseek-reasoner\n",
+                encoding="utf-8",
+            )
+            ok_resp = MagicMock(status_code=200)
+            sess = MagicMock()
+            sess.get.return_value = ok_resp
+
+            out_401 = io.StringIO()
+            with patch.dict(os.environ, {}, clear=True), patch(
+                "builder_brief.cli.get_thread_session", return_value=sess
+            ), patch("builder_brief.cli._probe_youtube_free", return_value="en"), patch(
+                "builder_brief.cli.probe_rest_models",
+                return_value=ai_discovery.ModelProbeResult(
+                    ok=False,
+                    models=(),
+                    resolved_base_url="https://api.deepseek.com/v1",
+                    status_code=401,
+                    auth_error=True,
+                    error="HTTP 401: Authentication Fails",
+                ),
+            ):
+                with contextlib.redirect_stdout(out_401):
+                    rc_401 = cli.main(["doctor", "--json", "--user-dir", str(u_dir)])
+
+            self.assertEqual(rc_401, 1)
+            rep_401 = json.loads(out_401.getvalue())
+            llm_checks = [c for c in rep_401["connectivity"] if c["label"] == "llm_endpoint"]
+            self.assertEqual(len(llm_checks), 1)
+            self.assertFalse(llm_checks[0]["ok"])
+            self.assertIn("api.deepseek.com", llm_checks[0]["detail"])
+            self.assertIn("brief config", llm_checks[0]["remediation"])
+            self.assertNotIn(ds_key, out_401.getvalue())
+
+            out_ok = io.StringIO()
+            with patch.dict(os.environ, {}, clear=True), patch(
+                "builder_brief.cli.get_thread_session", return_value=sess
+            ), patch("builder_brief.cli._probe_youtube_free", return_value="en"), patch(
+                "builder_brief.cli.probe_rest_models",
+                return_value=ai_discovery.ModelProbeResult(
+                    ok=True,
+                    models=("deepseek-flash", "deepseek-v4-pro"),
+                    resolved_base_url="https://api.deepseek.com/v1",
+                    status_code=200,
+                    auth_error=False,
+                    error="",
+                ),
+            ):
+                with contextlib.redirect_stdout(out_ok):
+                    rc_ok = cli.main(["doctor", "--json", "--user-dir", str(u_dir)])
+            self.assertEqual(rc_ok, 0)
+            rep_ok = json.loads(out_ok.getvalue())
+            llm_ok = [c for c in rep_ok["connectivity"] if c["label"] == "llm_endpoint"][0]
+            self.assertTrue(llm_ok["ok"])
+            self.assertIn("api.deepseek.com", llm_ok["detail"])
+
 
 if __name__ == "__main__":
     unittest.main()

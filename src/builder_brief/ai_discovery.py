@@ -10,7 +10,7 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 import requests
 
@@ -81,6 +81,17 @@ class ProviderPreset:
     base_url: str
     fallback_models: tuple[str, ...]
     effort_levels: tuple[str, ...]
+    alt_base_urls: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class ModelProbeResult:
+    ok: bool
+    models: tuple[str, ...]
+    resolved_base_url: str
+    status_code: int
+    auth_error: bool
+    error: str
 
 
 @dataclass(frozen=True)
@@ -161,6 +172,7 @@ PROVIDER_CATALOG: tuple[ProviderPreset, ...] = (
         base_url="https://api.moonshot.ai/v1",
         fallback_models=("kimi-k2.5", "kimi-k2-thinking"),
         effort_levels=("low", "medium", "high"),
+        alt_base_urls=("https://api.moonshot.cn/v1",),
     ),
     ProviderPreset(
         id="zai",
@@ -171,6 +183,7 @@ PROVIDER_CATALOG: tuple[ProviderPreset, ...] = (
         base_url="https://api.z.ai/api/paas/v4",
         fallback_models=("glm-4.7", "glm-4.5"),
         effort_levels=("low", "medium", "high"),
+        alt_base_urls=("https://open.bigmodel.cn/api/paas/v4",),
     ),
     ProviderPreset(
         id="deepseek",
@@ -179,7 +192,7 @@ PROVIDER_CATALOG: tuple[ProviderPreset, ...] = (
         env_vars=("DEEPSEEK_API_KEY",),
         rest_provider="openai",
         base_url="https://api.deepseek.com/v1",
-        fallback_models=("deepseek-chat", "deepseek-reasoner"),
+        fallback_models=("deepseek-chat", "deepseek-reasoner", "deepseek-v4-pro", "deepseek-flash"),
         effort_levels=("low", "medium", "high"),
     ),
     ProviderPreset(
@@ -191,6 +204,7 @@ PROVIDER_CATALOG: tuple[ProviderPreset, ...] = (
         base_url="https://api.minimax.io/v1",
         fallback_models=("MiniMax-M2.5", "MiniMax-M1"),
         effort_levels=("low", "medium", "high"),
+        alt_base_urls=("https://api.minimaxi.com/v1",),
     ),
 )
 
@@ -466,7 +480,7 @@ def discover_local_engines(
     env: Mapping[str, str] | None = None,
     *,
     check_auth: bool = True,
-    timeout: float = 4.0,
+    timeout: float = 10.0,
 ) -> list[DetectedEngine]:
     """Scan local PATH CLIs and mainstream provider env keys without reading keychains/cookies."""
     env_map = os.environ if env is None else env
@@ -610,7 +624,7 @@ def fetch_cli_models(
     cli_id: str,
     *,
     env: Mapping[str, str] | None = None,
-    timeout: float = 8.0,
+    timeout: float = 20.0,
 ) -> list[tuple[str, str]]:
     """Query live available models from a local CLI (currently supported for `agy models`)."""
     clean_id = (cli_id or "").strip().lower()
@@ -632,21 +646,77 @@ def _is_text_model_id(model_id: str) -> bool:
     return not any(tok in low for tok in _NON_TEXT_MODEL_TOKENS)
 
 
-def fetch_rest_models(
+_REST_AUTH_ERROR_HINTS = (
+    "api key",
+    "api_key",
+    "invalid key",
+    "incorrect api key",
+    "authentication",
+    "unauthorized",
+    "invalid x-api-key",
+    "login fail",
+    "token expired",
+    "authorized_error",
+)
+
+
+def _extract_rest_error_summary(resp: Any, api_key: str) -> str:
+    raw = str(getattr(resp, "text", "") or "").strip()
+    msg = ""
+    if raw.startswith("{"):
+        try:
+            parsed = json.loads(raw)
+        except ValueError:
+            parsed = None
+        if isinstance(parsed, dict):
+            err = parsed.get("error")
+            if isinstance(err, dict):
+                msg = str(err.get("message") or err.get("error") or "").strip()
+            elif isinstance(err, str):
+                msg = err.strip()
+            if not msg:
+                msg = str(parsed.get("message") or "").strip()
+    summary = msg or " ".join(raw.split())[:180]
+    return redact_secret_values(summary, api_key)[:200]
+
+
+def _is_rest_auth_error(status: int, summary: str) -> bool:
+    if status in (401, 403):
+        return True
+    if status == 400:
+        low = (summary or "").lower()
+        return any(tok in low for tok in _REST_AUTH_ERROR_HINTS)
+    return False
+
+
+def probe_rest_models(
     rest_provider: str,
     api_key: str,
     base_url: str,
     *,
-    timeout: float = 8.0,
-) -> list[str]:
-    """Query GET <base_url>/models using header-only auth, filtering out non-text models."""
+    alt_base_urls: Sequence[str] = (),
+    timeout: float = 15.0,
+) -> ModelProbeResult:
+    """Probe GET <base_url>/models (and optional alternate regional URLs) with header-only auth."""
     provider = (rest_provider or "openai").strip().lower()
     clean_key = (api_key or "").strip()
     clean_base = (base_url or "").strip().rstrip("/")
     if not clean_key or not clean_base:
-        return []
+        return ModelProbeResult(
+            ok=False,
+            models=(),
+            resolved_base_url=clean_base,
+            status_code=0,
+            auth_error=False,
+            error="Missing API key or base URL",
+        )
 
-    endpoint = f"{clean_base}/models"
+    candidates: list[str] = []
+    for raw_u in (clean_base, *alt_base_urls):
+        norm_u = (raw_u or "").strip().rstrip("/")
+        if norm_u and norm_u not in candidates:
+            candidates.append(norm_u)
+
     if provider == "gemini":
         headers = {"x-goog-api-key": clean_key}
     elif provider == "anthropic":
@@ -657,44 +727,115 @@ def fetch_rest_models(
     else:
         headers = {"Authorization": f"Bearer {clean_key}"}
 
-    try:
-        resp = get_thread_session().get(endpoint, headers=headers, timeout=timeout)
-    except requests.RequestException:
-        return []
+    session = get_thread_session()
+    first_failure: ModelProbeResult | None = None
 
-    status = int(getattr(resp, "status_code", 0) or 0)
-    if status >= 400 or status <= 0:
-        return []
-
-    try:
-        data: Any = resp.json()
-    except ValueError:
-        return []
-
-    if not isinstance(data, dict):
-        return []
-
-    raw_items = data.get("models") if provider == "gemini" else (data.get("data") or data.get("models"))
-    if not isinstance(raw_items, list):
-        return []
-
-    models: list[str] = []
-    seen: set[str] = set()
-    for item in raw_items:
-        if not isinstance(item, dict):
+    for cand_base in candidates:
+        endpoint = f"{cand_base}/models"
+        try:
+            resp = session.get(endpoint, headers=headers, timeout=timeout)
+        except requests.RequestException as exc:
+            err_txt = redact_secret_values(str(exc), clean_key)[:200]
+            fail = ModelProbeResult(
+                ok=False,
+                models=(),
+                resolved_base_url=cand_base,
+                status_code=0,
+                auth_error=False,
+                error=err_txt or "Connection failed",
+            )
+            if first_failure is None:
+                first_failure = fail
             continue
-        if provider == "gemini":
-            methods = item.get("supportedGenerationMethods")
-            if isinstance(methods, list) and methods and "generateContent" not in methods:
+
+        status = int(getattr(resp, "status_code", 0) or 0)
+        if status >= 400 or status <= 0:
+            summary = _extract_rest_error_summary(resp, clean_key)
+            err_msg = f"HTTP {status}: {summary}" if summary else f"HTTP {status}"
+            fail = ModelProbeResult(
+                ok=False,
+                models=(),
+                resolved_base_url=cand_base,
+                status_code=status,
+                auth_error=_is_rest_auth_error(status, summary),
+                error=err_msg,
+            )
+            if first_failure is None:
+                first_failure = fail
+            continue
+
+        try:
+            data: Any = resp.json()
+        except ValueError:
+            fail = ModelProbeResult(
+                ok=False,
+                models=(),
+                resolved_base_url=cand_base,
+                status_code=status,
+                auth_error=False,
+                error="Invalid JSON from /models",
+            )
+            if first_failure is None:
+                first_failure = fail
+            continue
+
+        if not isinstance(data, dict):
+            fail = ModelProbeResult(
+                ok=False,
+                models=(),
+                resolved_base_url=cand_base,
+                status_code=status,
+                auth_error=False,
+                error="Unexpected /models response format",
+            )
+            if first_failure is None:
+                first_failure = fail
+            continue
+
+        raw_items = data.get("models") if provider == "gemini" else (data.get("data") or data.get("models"))
+        if not isinstance(raw_items, list):
+            raw_items = []
+
+        models: list[str] = []
+        seen: set[str] = set()
+        for item in raw_items:
+            if not isinstance(item, dict):
                 continue
-            raw_id = str(item.get("name") or item.get("id") or "").strip()
-            if raw_id.startswith("models/"):
-                raw_id = raw_id[len("models/") :]
-        else:
-            raw_id = str(item.get("id") or item.get("name") or "").strip()
-        if not raw_id or not _is_text_model_id(raw_id):
-            continue
-        if raw_id not in seen:
-            seen.add(raw_id)
-            models.append(raw_id)
-    return models
+            if provider == "gemini":
+                methods = item.get("supportedGenerationMethods")
+                if isinstance(methods, list) and methods and "generateContent" not in methods:
+                    continue
+                raw_id = str(item.get("name") or item.get("id") or "").strip()
+                if raw_id.startswith("models/"):
+                    raw_id = raw_id[len("models/") :]
+            else:
+                raw_id = str(item.get("id") or item.get("name") or "").strip()
+            if not raw_id or not _is_text_model_id(raw_id):
+                continue
+            if raw_id not in seen:
+                seen.add(raw_id)
+                models.append(raw_id)
+
+        return ModelProbeResult(
+            ok=True,
+            models=tuple(models),
+            resolved_base_url=cand_base,
+            status_code=status,
+            auth_error=False,
+            error="",
+        )
+
+    assert first_failure is not None
+    return first_failure
+
+
+def fetch_rest_models(
+    rest_provider: str,
+    api_key: str,
+    base_url: str,
+    *,
+    timeout: float = 15.0,
+) -> list[str]:
+    """Query GET <base_url>/models using header-only auth, filtering out non-text models."""
+    res = probe_rest_models(rest_provider, api_key, base_url, timeout=timeout)
+    return list(res.models) if res.ok else []

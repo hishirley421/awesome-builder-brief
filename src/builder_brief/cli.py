@@ -15,7 +15,7 @@ from typing import Any, Mapping
 from urllib.parse import urlsplit
 
 from builder_brief import __version__
-from builder_brief.ai_discovery import PROVIDER_ENV_KEYS, discover_local_engines
+from builder_brief.ai_discovery import PROVIDER_ENV_KEYS, discover_local_engines, probe_rest_models
 from builder_brief.blog_fetcher import fetch_blog_feed, record_blog_digest
 from builder_brief.config import (
     CENTRAL_FEED_BASE,
@@ -36,7 +36,9 @@ from builder_brief.config import (
 )
 from builder_brief.config_wizard import run_config_wizard
 from builder_brief.drafter import (
+    _DEFAULT_BASE_URLS,
     _collect_env_secrets,
+    _infer_provider,
     draft_from_payload,
     prepare_blog_deep_payload,
     prepare_yt_payload,
@@ -1087,6 +1089,34 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
                     "remediation": rem,
                 }
             )
+
+        # Verify configured REST LLM endpoint & API key live so bad/doubled keys are caught immediately.
+        llm_key = (eff_env.get("LLM_API_KEY") or "").strip()
+        if llm_key:
+            try:
+                llm_prov = _infer_provider(
+                    eff_env.get("LLM_PROVIDER") or "",
+                    eff_env.get("LLM_BASE_URL") or "",
+                    eff_env.get("LLM_MODEL") or "",
+                )
+            except ValueError:
+                llm_prov = "openai"
+            llm_base = (eff_env.get("LLM_BASE_URL") or "").strip().rstrip("/") or _DEFAULT_BASE_URLS[llm_prov]
+            llm_host = (urlsplit(llm_base).hostname or llm_base).lower()
+            probe = probe_rest_models(llm_prov, llm_key, llm_base, timeout=15.0)
+            if probe.ok:
+                count_note = f"{len(probe.models)} models" if probe.models else "HTTP 200"
+                connectivity.append({"label": "llm_endpoint", "ok": True, "detail": f"{llm_host} ({count_note})"})
+            else:
+                online_ok = False
+                connectivity.append(
+                    {
+                        "label": "llm_endpoint",
+                        "ok": False,
+                        "detail": f"{llm_host} {_scrub_doctor_text(probe.error, secret_values)}",
+                        "remediation": "Verify LLM_API_KEY and LLM_BASE_URL by re-running `brief config`.",
+                    }
+                )
 
     overall_ok = py_ok and cfg_ok and online_ok
     report: dict[str, Any] = {

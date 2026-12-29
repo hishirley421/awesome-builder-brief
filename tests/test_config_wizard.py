@@ -347,6 +347,87 @@ class TestConfigWizard(unittest.TestCase):
             self.assertEqual(env_saved["LLM_BASE_URL"], "https://api.example.com/v1")
             self.assertEqual(env_saved["LLM_API_KEY"], key_ok)
 
+    def test_read_masked_secret_posix_echoes_stars_handles_backspace_and_strips_bracketed_paste(self) -> None:
+        r_fd, w_fd = os.pipe()
+        out = io.StringIO()
+        try:
+            # Bracketed paste around "ds_abcX" + Backspace (\x7f) + "123" + Enter
+            os.write(w_fd, b"\x1b[200~ds_abcX\x7f123\x1b[201~\r")
+            result = config_wizard._read_masked_secret_posix(r_fd, out)
+        finally:
+            os.close(r_fd)
+            os.close(w_fd)
+        self.assertEqual(result, "ds_abc123")
+        rendered = out.getvalue()
+        self.assertIn("*", rendered)
+        self.assertNotIn("ds_abc", rendered)
+        self.assertNotIn("123", rendered)
+
+    def test_wizard_rejects_doubled_invalid_key_reprompts_and_uses_resolved_alt_base_url(self) -> None:
+        good_half = "sk-" + ("a" * 32)
+        doubled_bad = good_half + good_half
+        with tempfile.TemporaryDirectory() as tmp:
+            u_dir = Path(tmp) / "user"
+
+            def _fake_probe(rest_provider, api_key, base_url, *, alt_base_urls=(), timeout=15.0):
+                if api_key == doubled_bad:
+                    return ai_discovery.ModelProbeResult(
+                        ok=False,
+                        models=(),
+                        resolved_base_url=base_url,
+                        status_code=401,
+                        auth_error=True,
+                        error="HTTP 401: Authentication Fails",
+                    )
+                if "moonshot" in base_url:
+                    return ai_discovery.ModelProbeResult(
+                        ok=True,
+                        models=("kimi-k2.5",),
+                        resolved_base_url="https://api.moonshot.cn/v1",
+                        status_code=200,
+                        auth_error=False,
+                        error="",
+                    )
+                return ai_discovery.ModelProbeResult(
+                    ok=True,
+                    models=("deepseek-flash", "deepseek-v4-pro"),
+                    resolved_base_url=base_url,
+                    status_code=200,
+                    auth_error=False,
+                    error="",
+                )
+
+            # 1. DeepSeek with doubled 70-char key -> rejected with "pasted twice" hint -> valid key succeeds
+            inp_ds = io.StringIO(f"1\nUTC\n7\n{doubled_bad}\n{good_half}\n2\n1\n")
+            out_ds = io.StringIO()
+            with mock.patch("builder_brief.config_wizard.discover_local_engines", return_value=[]), mock.patch(
+                "builder_brief.config_wizard.probe_rest_models", side_effect=_fake_probe
+            ):
+                rc_ds = config_wizard.run_config_wizard(u_dir, input_stream=inp_ds, output_stream=out_ds, env={"PATH": ""})
+
+            self.assertEqual(rc_ds, 0, msg=out_ds.getvalue())
+            out_text = out_ds.getvalue()
+            self.assertIn("pasted twice", out_text.lower())
+            self.assertIn("rejected", out_text.lower())
+            self.assertNotIn(doubled_bad, out_text)
+            self.assertNotIn(good_half, out_text)
+            env_ds = config.load_env_file(u_dir / ".env")
+            self.assertEqual(env_ds["LLM_API_KEY"], good_half)
+            self.assertEqual(env_ds["LLM_MODEL"], "deepseek-v4-pro")
+
+            # 2. Kimi CN key auto-resolves LLM_BASE_URL to https://api.moonshot.cn/v1
+            kimi_key = "sk-" + ("b" * 32)
+            inp_km = io.StringIO(f"1\n\n5\n{kimi_key}\n1\n1\n")
+            out_km = io.StringIO()
+            with mock.patch("builder_brief.config_wizard.discover_local_engines", return_value=[]), mock.patch(
+                "builder_brief.config_wizard.probe_rest_models", side_effect=_fake_probe
+            ):
+                rc_km = config_wizard.run_config_wizard(u_dir, input_stream=inp_km, output_stream=out_km, env={"PATH": ""})
+            self.assertEqual(rc_km, 0, msg=out_km.getvalue())
+            env_km = config.load_env_file(u_dir / ".env")
+            self.assertEqual(env_km["LLM_BASE_URL"], "https://api.moonshot.cn/v1")
+            self.assertEqual(env_km["LLM_MODEL"], "kimi-k2.5")
+
 
 if __name__ == "__main__":
     unittest.main()
