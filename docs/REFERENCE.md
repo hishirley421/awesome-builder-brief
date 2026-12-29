@@ -41,7 +41,7 @@ This reference documents the 5-command `brief` CLI, `builder_brief.maintainer` t
 
 ### Step 1 — Weekly Curated Shortlist (`brief morning podcast --prepare`)
 
-1. **Silent RSS Polling (`brief source poll`)**: zero-key daily RSS sampling into local SQLite (`podcast_radar.db`) or maintainer cloud pool (`feed-podcasts-pool.json`).
+1. **Silent RSS Polling**: zero-key RSS sampling into local SQLite (`podcast_radar.db` via `brief morning podcast --prepare --live`) or maintainer cloud pool (`feed-podcasts-pool.json`).
 2. **Pre-Transcript 3-Stage Funnel**:
    - Duration floors (`>= 15 min` for podcasts; `>= 3 min` Shorts floor for talk channels like `AI Engineer`, `Welch Labs`, `Andrej Karpathy`).
    - Topic / vendor gates for `mixed` and `vendor_filtered` channels (including `@syntaxfm` among the 17 curated starter channels).
@@ -88,11 +88,11 @@ Reply `#N` from Step 1 / Morning Shortlist or paste **any** engineering blog URL
 
 ## 6. Architecture, Security & Terminal UI (`terminal_ui.py` & `io_utils.py`)
 
-- **Wall Breaker Terminal UI (`terminal_ui.py`)**: running bare `brief` prints a TrueColor/256-color gradient `BRIEF` wordmark alongside the **Wall Breaker (破墙者)** pixel mascot and 5-command menu (`NO_COLOR` / `TERM=dumb` / ASCII fallbacks included). `brief config show` and `brief doctor` render structured boxed panels (or `--json`), and headless `brief morning` / `brief deep` animate `WallBreakerProgress` strictly on `stderr` so piped `stdout` remains pure Markdown/JSON without ANSI leaks.
+- **Wall Breaker Terminal UI (`terminal_ui.py` & `config_wizard.py`)**: running bare `brief` prints a TrueColor/256-color gradient `BRIEF` wordmark alongside the **Wall Breaker (破墙者)** pixel mascot and 5-command menu (`NO_COLOR` / `TERM=dumb` / ASCII fallbacks included). `brief config` launches a zero-dependency `↑/↓` keyboard setup wizard (with non-TTY numbered fallback and atomic `chmod 600` `.env` writes), `brief config show` and `brief doctor` render structured boxed panels (including local `AI Engines` auth status, or `--json`), and headless `brief morning` / `brief deep` animate `WallBreakerProgress` strictly on `stderr` so piped `stdout` remains pure Markdown/JSON without ANSI leaks.
 - **SSRF-Safe External Fetching (`io_utils.py`)**: `fetch_public_article_text` and `fetch_public_xml` validate both initial hosts and every HTTP redirect hop against loopback, private, link-local, multicast, and reserved IP ranges with bounded response sizes (`<= 4 MB` XML) and `DOCTYPE`/`ENTITY` rejection.
 - **Atomic Locked State Writes (`io_utils.py`)**: all shared JSON state mutations use `atomic_json_write` / `atomic_json_update` (`fcntl.flock` on POSIX / `msvcrt.locking` on Windows + `os.replace`).
 - **Single-Commit Orphan `feeds` Branch (`generate-feeds.yml`)**: daily GitHub Actions builds rolling central snapshots (`feed-x.json`, `feed-x-weekly.json`, `feed-podcast-state.json`, `feed-podcasts-pool.json`, `feed-blogs.json`, `feed-gh-hn.json`) onto an orphan `feeds` branch (`git init -b feeds` + force-push), keeping `main` clean of daily feed commits while isolating X failures via `--allow-partial-x`.
-- **Zero LLM SDK Lock-In & Secret Redaction**: `scripts/check_repo_hygiene.py` enforces an AST guard barring `openai`, `anthropic`, `google.genai`, `google.generativeai`, and `litellm` across `src/`, `scripts/`, and `examples/`. All error paths scrub keys (`SOCIALDATA_API_KEY`, `X_BEARER_TOKEN`, `YOUTUBE_DATA_API_KEY`, `YOUTUBE_TRANSCRIPT_API_KEY`, `LLM_API_KEY`) via `redact_secret_values`.
+- **Zero LLM SDK Lock-In & Secret Redaction**: `scripts/check_repo_hygiene.py` enforces an AST guard barring `openai`, `anthropic`, `google.genai`, `google.generativeai`, and `litellm` across `src/`, `scripts/`, and `examples/`. All error paths scrub keys (`SOCIALDATA_API_KEY`, `X_BEARER_TOKEN`, `YOUTUBE_DATA_API_KEY`, `YOUTUBE_TRANSCRIPT_API_KEY`, `LLM_API_KEY`, and all 8 vendor env keys) via `redact_secret_values`.
 
 ---
 
@@ -107,8 +107,9 @@ Reply `#N` from Step 1 / Morning Shortlist or paste **any** engineering blog URL
 
 When running on `crontab`, `launchd`, or CI without an interactive agent session, `brief morning` and `brief deep` draft pure standard Markdown with zero LLM SDK imports (`subprocess` or pure `requests` only):
 
-- **Backend A (`AGENT_CMD`)**: pipe the prompt to any local CLI agent (e.g. `AGENT_CMD="claude -p"` or `AGENT_CMD="my-agent --prompt {prompt}"`).
-- **Backend B (Pure-`requests` REST)**: set `LLM_API_KEY` plus optional `LLM_PROVIDER` (`openai` | `gemini` | `anthropic`), `LLM_BASE_URL`, and `LLM_MODEL` (Anthropic REST defaults `LLM_MAX_TOKENS` to `8192`).
+- **Interactive Setup (`brief config`) & Multi-Engine Discovery (`ai_discovery.py`)**: scans signed-in local CLIs (`agy`, `claude`, `codex`, `gemini`, `kimi` — verifying live auth status so expired CLIs are skipped) and 8 mainstream vendor API keys (`Google`, `Anthropic`, `OpenAI`, `xAI`, `Kimi`, `Z.ai`, `DeepSeek`, `MiniMax`, plus Custom API Key / Base URL), fetches live models (`agy models` / header-only `GET <base_url>/models`), and configures optional Thinking Effort.
+- **Backend A (`AGENT_CMD`)**: pipe the prompt to any local CLI agent (e.g. `AGENT_CMD="agy --input-format stream-json --output-format stream-json --disable-slash-commands"`, `AGENT_CMD="claude -p"`, or `AGENT_CMD="codex exec -"`).
+- **Backend B (Pure-`requests` REST)**: set `LLM_API_KEY` plus optional `LLM_PROVIDER` (`openai` | `gemini` | `anthropic`), `LLM_BASE_URL`, `LLM_MODEL`, and `LLM_REASONING_EFFORT` (`low` | `medium` | `high` | `xhigh` | `max`, with 1 automatic strip-and-retry fallback if a model rejects the effort field with HTTP 400; Anthropic REST defaults `LLM_MAX_TOKENS` to `8192`).
 - **Delivery Hooks (`delivery.command`) & Retention (`delivery.retention_days`)**: attach any external hook from [`examples/hooks/`](../examples/hooks/send_telegram.py) (see [`docs/DELIVERY_RECIPES.md`](./DELIVERY_RECIPES.md)) and/or `delivery.local_dir`. Managed archives (`morning/`, `x/`, `podcast-weekly/`, `podcast-deep-nav/`, `blog-weekly/`, `blog-deep-dive/`, `gh-hn/`) and caches (`cache/transcripts/*.json`, `cache/blogs/*.json`) older than `delivery.retention_days` (default `7`; `0` disables) are auto-pruned. Dedup state commits only after verification and `delivery.command` succeed (`exit 0`).
 
 ---
@@ -122,9 +123,9 @@ When running on `crontab`, `launchd`, or CI without an interactive agent session
 | `brief` | Render Wall Breaker landing screen and 5-command menu (`exit 0`) | — |
 | `brief morning [x\|gh-hn\|blog\|podcast]` | Run end-to-end headless Morning Brief (or single scope), prepare read-only JSON, draft from `--input`, record state, or preview demo | `--include-weekly`, `--live`, `--window daily\|weekly`, `--days 1\|3\|7\|14`, `--since auto\|daily\|weekly`, `--demo`, `--prepare`, `--record`, `--archive`, `--input FILE`, `--out FILE`, `--user-dir DIR`, `--repo-root DIR` |
 | `brief deep [<url_or_id>]` | Auto-detect YouTube vs. engineering blog URL for end-to-end deep-dive, `--prepare` JSON, draft from `--input`, `--demo`, or deterministic `--verify` | `--prefer-free`, `--prefer-paid`, `--demo`, `--prepare`, `--verify`, `--meta FILE`, `--input FILE`, `--out FILE`, `--user-dir DIR`, `--repo-root DIR` |
-| `brief source <add\|mute\|resolve\|poll>` | Manage custom YouTube channels & RSS/Atom blogs (auto-detects YouTube vs. Blog), resolve `@handle` → `UC...`, or poll YouTube Atom RSS into `podcast_radar.db` | `add`: `--type yt\|blog`, `--name`, `--category`, `--weight`, `--light-ai-filter`, `--channel-id`, `--site-url`, `--id`, `--prefer-official-path`, `--probe`; `mute`: `--type yt\|blog`, `--unmute` |
-| `brief config <show\|set KEY VALUE>` | Print boxed configuration panel (or `--json`) or atomically update a schema-validated dot-path key (including `language`: `en`/`zh`/`bilingual`, any language, or `bilingual:<lang>`) | `show`: `--json`, `--user-dir`; `set`: `--user-dir` |
-| `brief doctor` | Inspect Python version, config validity, timezone, optional keys, retention window, and `--online` feed/YouTube caption diagnostics | `--online`, `--json`, `--user-dir` |
+| `brief source <add\|delete> <url>` | Add custom YouTube channel or RSS/Atom blog URLs, or delete custom / disable starter sources by URL (re-adding restores a disabled starter) | `add`: `--name`, `--category`, `--probe`; `delete`: `<url>` |
+| `brief config [show\|set KEY VALUE]` | Launch interactive 4-step keyboard setup wizard (default), print boxed configuration panel (`show [--json]`), or atomically update a schema-validated dot-path key (`set`) | `show`: `--json`; `set`: `KEY VALUE` |
+| `brief doctor` | Live health scan: Python version, config validity, local AI engines & auth status, keys, retention window, and live central feed / YouTube caption connectivity (offline only when `CI` or `BUILDER_BRIEF_OFFLINE` is truthy) | `--json` |
 
 ### Maintainer CLI (`python -m builder_brief.maintainer`)
 

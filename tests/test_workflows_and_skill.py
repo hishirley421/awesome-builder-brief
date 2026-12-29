@@ -330,15 +330,23 @@ class WorkflowsAndSkillTests(unittest.TestCase):
             "brief deep",
             "brief deep --verify",
             "brief source add",
-            "brief source mute",
-            "brief source resolve",
-            "brief source poll",
+            "brief source delete",
+            "brief config",
             "brief config show",
             "brief config set",
             "brief doctor",
             "python -m builder_brief.maintainer",
         ):
             self.assertIn(required_cmd, body, f"SKILL.md missing mandatory command {required_cmd!r}")
+
+        for removed_cmd in (
+            "doctor --online",
+            "brief config setup",
+            "brief source mute",
+            "brief source resolve",
+            "brief source poll",
+        ):
+            self.assertNotIn(removed_cmd, body, f"SKILL.md must not instruct removed command {removed_cmd!r}")
 
         # Platform detection + cross-directory SKILL_DIR + .venv bootstrap
         self.assertIn("SKILL_DIR", body)

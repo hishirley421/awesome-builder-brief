@@ -15,7 +15,7 @@ Resolve the skill installation directory (`SKILL_DIR`, the folder containing thi
 
 | Task | Command / Action | Mandatory Gate |
 | :--- | :--- | :--- |
-| Landing Screen / Health | `.venv/bin/brief` or `python3 -m venv .venv && .venv/bin/pip install -e .` then `.venv/bin/brief doctor` | Never install into system Python (PEP 668); pass `--online` to test central feeds & YouTube |
+| Landing Screen / Health | `.venv/bin/brief` or `python3 -m venv .venv && .venv/bin/pip install -e .` then `.venv/bin/brief doctor` | Never install into system Python (PEP 668); runs full live health, AI engine & connectivity check by default |
 | Offline Demo Previews | `.venv/bin/brief morning --demo` (or `x`/`podcast`/`blog`/`gh-hn` before `--demo`) · `.venv/bin/brief deep --demo` (`yt`) / `.venv/bin/brief deep --demo blog` | Zero network or API keys; pure Markdown on `stdout` |
 | Unified Morning Brief | `.venv/bin/brief morning --prepare --out /tmp/morning_payload.json` (`--include-weekly` on any day) | `morning --prepare` is read-only; run `brief morning --record --input /tmp/morning_digest.md` ONLY after delivery succeeds |
 | Mode 1: X Digest | `.venv/bin/brief morning x --prepare --out /tmp/x_payload.json` (`--live`, `--window daily\|weekly`) | Read-only; run `brief morning x --record --input /tmp/x_digest.md` ONLY after delivery succeeds |
@@ -24,9 +24,9 @@ Resolve the skill installation directory (`SKILL_DIR`, the folder containing thi
 | Mode 3 Step 1: Blog RSS Shortlist | `.venv/bin/brief morning blog --prepare --out /tmp/blog_payload.json` (`--live`, `--days 1\|3\|7\|14`) | Read-only; run `brief morning blog --record --input /tmp/blog_digest.md` ONLY after delivery succeeds; never guess paywalled content |
 | Mode 3 Step 2: Blog Deep-Dive | `.venv/bin/brief deep "<url>" --prepare --out /tmp/blog_deep.json` | Disclose `[Paywalled / Excerpt Only]` honestly; optionally pair with `/socratic-tutor` |
 | Mode 4: GitHub Trending & HN | `.venv/bin/brief morning gh-hn --prepare --out /tmp/gh_hn_payload.json` (`--live`, `--since auto\|daily\|weekly`) | Read-only; run `brief morning gh-hn --record --input /tmp/gh_hn_digest.md` ONLY after delivery succeeds; never fabricate comments or print raw points/comment counts |
-| Source Management | `.venv/bin/brief source add <@handle\|url>` · `source mute <target>` · `source resolve <@handle ...>` · `source poll` | Auto-detects YouTube vs. Blog RSS; only schedule `source poll` if user opts in |
-| Safe Config Updates | `.venv/bin/brief config show [--json]` / `.venv/bin/brief config set <key> <val>` | Schema-validated atomic edits to `config.json` |
-| Headless Cron Runner | `.venv/bin/brief morning [x\|podcast\|blog\|gh-hn]` or `.venv/bin/brief deep "<url>"` | Requires `AGENT_CMD` or `LLM_API_KEY`; see [`.env.example`](./.env.example); Wall Breaker progress runs on `stderr` |
+| Source Management | `.venv/bin/brief source add <url>` · `.venv/bin/brief source delete <url>` | Auto-detects YouTube channel vs. Blog URL; deleting a starter disables it and re-adding restores it |
+| Safe Config Updates | `.venv/bin/brief config` · `.venv/bin/brief config show [--json]` · `.venv/bin/brief config set <key> <val>` | Interactive setup wizard (language, TZ, AI engine, model & effort) or schema-validated atomic edits to `config.json` |
+| Headless Cron Runner | `.venv/bin/brief morning [x\|podcast\|blog\|gh-hn]` or `.venv/bin/brief deep "<url>"` | Auto-reuses healthy local AI CLI/key, `AGENT_CMD`, or `LLM_API_KEY`; see [`.env.example`](./.env.example); Wall Breaker progress runs on `stderr` |
 | Maintainer Ops | `.venv/bin/python -m builder_brief.maintainer feed-build --out-dir DIR` / `sync-roster` | Maintainer-only central feed & README roster tooling |
 
 ## 1. Platform Detection, Skill Directory & `.venv` Bootstrap
@@ -44,7 +44,7 @@ Resolve the skill installation directory (`SKILL_DIR`, the folder containing thi
      "$SKILL_DIR/.venv/bin/pip" install -e "$SKILL_DIR"
      ```
    - Windows PowerShell: use `python -m venv "$SKILL_DIR\.venv"`, `"$SKILL_DIR\.venv\Scripts\pip" install -e "$SKILL_DIR"`, and `"$SKILL_DIR\.venv\Scripts\brief" ...`.
-   - Sanity-check the install with `"$SKILL_DIR/.venv/bin/brief" doctor` (or `"$SKILL_DIR/.venv/bin/brief" doctor --online` when testing central feed and YouTube reachability).
+   - Sanity-check the install, local AI engines, and central feed / YouTube reachability with `"$SKILL_DIR/.venv/bin/brief" doctor` (set `BUILDER_BRIEF_OFFLINE=1` to skip live network probes).
 
 ## 2. Five-Step Conversational Onboarding
 
@@ -59,8 +59,8 @@ Run this onboarding whenever `~/.awesome-builder-brief/config.json` is missing o
      - 14 curated starter AI builder & lab RSS/Atom blogs in [`config/starter-sources.json`](./config/starter-sources.json)
    - Ask whether to start with these defaults (`$0` `central_feed`, zero keys) or customize:
      - **Custom X List:** set `x.list_id` and `x.mode = "byok"` (requires `SOCIALDATA_API_KEY` or `X_BEARER_TOKEN` in `~/.awesome-builder-brief/.env`).
-     - **Custom YouTube Channels / Guests:** resolve handles via `.venv/bin/brief source resolve <@handle ...>`, add entries via `.venv/bin/brief source add <@handle>`, mute starters via `.venv/bin/brief source mute <@handle>`, or boost speakers in `podcast.extra_guests` (`0` YouTube key needed; optional `YOUTUBE_DATA_API_KEY` enables 1-unit batch stats).
-     - **Custom RSS/Atom Blogs:** add feeds offline via `.venv/bin/brief source add <feed_url>` (or `--probe` to auto-fill title/site) or mute starters via `.venv/bin/brief source mute <blog_id>` (`0` API key required).
+     - **Custom YouTube Channels / Guests:** add channels via `.venv/bin/brief source add <youtube_channel_url>` (auto-resolves `@handle` to `UC...`), remove/disable channels via `.venv/bin/brief source delete <youtube_channel_url>`, or boost speakers in `podcast.extra_guests` (`0` YouTube key needed; optional `YOUTUBE_DATA_API_KEY` enables 1-unit batch stats).
+     - **Custom RSS/Atom Blogs:** add feeds offline via `.venv/bin/brief source add <feed_url>` (or `--probe` to auto-fill title/site) or delete/disable blogs via `.venv/bin/brief source delete <blog_url>` (`0` API key required).
 2. **Unified Morning Brief & Independent Frequencies + Timezone:**
    - Ask whether they prefer the unified **Morning Brief** (`morning.enabled`, `morning.schedule_time`, `morning.include_weekly_on_weekend`) and/or standalone per-source cadences: **X frequency** (`daily` | `weekly` | `on_demand` | `off`), **Podcast frequency** (`weekly` | `biweekly` | `on_demand` | `off`), **Blog RSS frequency** (`daily` | `every_3_days` | `weekly` | `on_demand` | `off`), **GitHub & HN frequency** (`daily` | `weekly` | `on_demand` | `off`), preferred `schedule_time` (`HH:MM`) / `weekly_day`, and IANA `timezone` (e.g., `America/Los_Angeles`, `Asia/Shanghai`, `UTC`).
 3. **Language:**
@@ -119,8 +119,7 @@ Default daily entrypoint combining X Deep Debates + GitHub Trending & Hacker New
 
 ### Step 1: Weekly / Biweekly Shortlist
 
-1. Run `.venv/bin/brief morning podcast --prepare --out /tmp/podcast_payload.json` (pass `--live` for local BYOK RSS/API polling or `--days 7|14`).
-   - If the user tracks custom BYOK YouTube channels and wants daily view-velocity curves, offer an optional daily `0`-token `brief source poll` cron; do not install it without explicit approval.
+1. Run `.venv/bin/brief morning podcast --prepare --out /tmp/podcast_payload.json` (pass `--live` for local BYOK RSS/API polling into `podcast_radar.db` or `--days 7|14`).
 2. Follow the resolved `prompts["podcast-weekly"]` and `prompts["translate"]` from `/tmp/podcast_payload.json` (defaults in [`prompts/podcast-weekly.md`](./prompts/podcast-weekly.md)):
    - **Never print or fetch creator analytics** (`views`, `likes`, `comments`, `score`, `channel_baseline`, `true_velocity`).
    - Include every qualifying survivor, stay strictly within `<= 5` summary sentences and adaptive bullet density (`3–5` for `< 60 min`, `6–8+` for `>= 60 min`), handle `[Transcript Unavailable: ...]` honestly without guessing spoken content, and keep the Markdown document clean and archival without embedded chat reply prompts.
@@ -193,8 +192,8 @@ Triggered when the user replies `#N` from Step 1 / Morning Radar (map `#N` to it
 
 ## 8. Conversational Customization & Headless Automation
 
-- **Natural-language controls:** users should be able to adjust everything conversationally — e.g., *"Switch to Chinese / bilingual"*, *"Add `https://example.com/feed.xml` blog"*, *"Mute `@channel`"*, *"Deep-dive `#2`"*, *"Set up Telegram / Feishu / Email push"* (via [`docs/DELIVERY_RECIPES.md`](./docs/DELIVERY_RECIPES.md)), or *"Run my Morning Brief"* (`brief morning --prepare`). If the user asks to render a digest as a shareable paper card image, recommend pairing with Tw93's [`kami`](https://github.com/tw93/kami) skill rather than adding rendering bloat here.
-- **Update sources, language, schedule, or delivery:** prefer the schema-validated CLI helpers (`"$SKILL_DIR/.venv/bin/brief" config show`, `brief config set <key> <value>`, `brief source add <@handle|feed_url>`, `brief source mute <@handle|blog_id>`, `brief source resolve <@handle ...>`). Local archived digests (`x/`, `podcast-weekly/`, `podcast-deep-nav/`, `blog-weekly/`, `blog-deep-dive/`, `gh-hn/`, `morning/`) and cached copies (`cache/transcripts/*.json`, `cache/blogs/*.json`) are automatically pruned after `delivery.retention_days` (default `7` days; `0` disables auto-pruning). Remove temporary `/tmp/*_payload.json` / `/tmp/*_draft.md` scratch files once delivery completes.
+- **Natural-language controls:** users should be able to adjust everything conversationally — e.g., *"Switch to Chinese / bilingual"*, *"Add `https://example.com/feed.xml` blog"*, *"Remove `https://www.youtube.com/@channel`"*, *"Deep-dive `#2`"*, *"Set up Telegram / Feishu / Email push"* (via [`docs/DELIVERY_RECIPES.md`](./docs/DELIVERY_RECIPES.md)), or *"Run my Morning Brief"* (`brief morning --prepare`). If the user asks to render a digest as a shareable paper card image, recommend pairing with Tw93's [`kami`](https://github.com/tw93/kami) skill rather than adding rendering bloat here.
+- **Update sources, language, schedule, or delivery:** prefer the schema-validated CLI helpers (`"$SKILL_DIR/.venv/bin/brief" config` for interactive setup, `brief config show`, `brief config set <key> <value>`, `brief source add <url>`, `brief source delete <url>`). Local archived digests (`x/`, `podcast-weekly/`, `podcast-deep-nav/`, `blog-weekly/`, `blog-deep-dive/`, `gh-hn/`, `morning/`) and cached copies (`cache/transcripts/*.json`, `cache/blogs/*.json`) are automatically pruned after `delivery.retention_days` (default `7` days; `0` disables auto-pruning). Remove temporary `/tmp/*_payload.json` / `/tmp/*_draft.md` scratch files once delivery completes.
 - **Customize editorial style persistently:** copy the target file (`morning-brief.md`, `x-digest.md`, `podcast-weekly.md`, `podcast-deep-nav.md`, `blog-weekly.md`, `blog-deep-dive.md`, `gh-hn.md`, or `translate.md`) into `~/.awesome-builder-brief/prompts/` and edit it there so `git pull` upgrades never overwrite user preferences.
 - **Optional headless automation:** run `.venv/bin/brief morning [x|podcast|blog|gh-hn]` or `.venv/bin/brief deep "<url>"` (with `AGENT_CMD` or `LLM_API_KEY` in `~/.awesome-builder-brief/.env` and optional `delivery.local_dir` / `delivery.command`; see [`AGENTS.md`](./AGENTS.md)). You can also draft from an existing prepared payload via `--input <payload.json> --out <draft.md>`.
 
