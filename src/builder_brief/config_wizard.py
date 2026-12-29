@@ -6,11 +6,13 @@ import getpass
 import os
 import re
 import select
+import shutil
 import sys
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
+from urllib.parse import urlsplit
 
 from builder_brief.ai_discovery import (
     PROVIDER_CATALOG,
@@ -22,9 +24,15 @@ from builder_brief.ai_discovery import (
     fetch_rest_models,
     normalize_effort,
 )
-from builder_brief.config import load_config, load_env_file, save_config
-from builder_brief.io_utils import atomic_write_text
-from builder_brief.terminal_ui import supports_color
+from builder_brief.config import _coerce_config_value, load_config, load_env_file, save_config
+from builder_brief.io_utils import _OFFSET_TZ_RE, _SHANGHAI_ALIASES, atomic_write_text
+from builder_brief.terminal_ui import _fit_visible, supports_color
+
+try:
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+except ImportError:  # pragma: no cover
+    ZoneInfo = None  # type: ignore[assignment]
+    ZoneInfoNotFoundError = KeyError  # type: ignore[assignment,misc]
 
 try:
     import termios  # type: ignore[import-not-found]
@@ -121,6 +129,21 @@ def _next_enabled_index(options: Sequence[MenuOption], current: int, delta: int)
     return current
 
 
+def _drain_csi_tail(fd: int, first_byte: bytes) -> None:
+    """Consume remaining ECMA-48 CSI bytes until final byte (0x40..0x7E) without eating next keypress."""
+    if not first_byte:
+        return
+    if 0x40 <= first_byte[0] <= 0x7E:
+        return
+    for _ in range(16):
+        ready, _, _ = select.select([fd], [], [], 0.01)
+        if not ready:
+            break
+        nxt = os.read(fd, 1)
+        if not nxt or (0x40 <= nxt[0] <= 0x7E):
+            break
+
+
 def _read_key_posix(fd: int) -> str:
     raw = os.read(fd, 1)
     if not raw:
@@ -149,6 +172,7 @@ def _read_key_posix(fd: int) -> str:
                     return "up"
                 if b3 == b"B":
                     return "down"
+                _drain_csi_tail(fd, b3)
         return "noop"
     return "noop"
 
@@ -183,23 +207,45 @@ def _render_tty_menu(
     *,
     color: bool,
     redraw_rows: int = 0,
+    terminal_size: tuple[int, int] | None = None,
 ) -> int:
     if redraw_rows > 0:
-        out.write(f"\x1b[{redraw_rows}A")
+        out.write(f"\x1b[{redraw_rows}A\x1b[J")
+
+    if terminal_size is not None:
+        term_cols, term_rows = terminal_size
+    else:
+        sz = shutil.get_terminal_size((80, 24))
+        term_cols, term_rows = sz.columns, sz.lines
+    max_cols = max(20, int(term_cols) - 1)
+    total = len(options)
+    max_visible = max(5, int(term_rows) - 4)
+
+    if total > max_visible:
+        start = max(0, min(cursor - max_visible // 2, total - max_visible))
+        end = min(total, start + max_visible)
+    else:
+        start, end = 0, total
 
     header = f"{_style(title, '1;36', color=color)}  {_style('(↑/↓ move · Enter select · q cancel)', '2', color=color)}"
-    lines = [header]
-    for idx, opt in enumerate(options):
+    lines = [_fit_visible(header, max_cols)]
+    for idx in range(start, end):
+        opt = options[idx]
         hint_suffix = f"  {_style(opt.hint, '2', color=color)}" if opt.hint else ""
         if opt.disabled:
             label = _style(f"    {opt.label}", "2", color=color)
-            lines.append(f"{label}{hint_suffix}")
+            raw_line = f"{label}{hint_suffix}"
         elif idx == cursor:
             pointer = _style("  ❯", "1;33", color=color)
             label = _style(opt.label, "1;36", color=color)
-            lines.append(f"{pointer} {label}{hint_suffix}")
+            raw_line = f"{pointer} {label}{hint_suffix}"
         else:
-            lines.append(f"    {opt.label}{hint_suffix}")
+            raw_line = f"    {opt.label}{hint_suffix}"
+        lines.append(_fit_visible(raw_line, max_cols))
+
+    if total > max_visible:
+        scroll_hint = _style(f"  Showing {start + 1}-{end} of {total} (↑/↓ to scroll)", "2", color=color)
+        lines.append(_fit_visible(scroll_hint, max_cols))
 
     for line in lines:
         out.write(f"\r\x1b[2K{line}\n")
@@ -301,6 +347,45 @@ def select_option(
         out_stream.flush()
 
 
+def _validate_timezone_input(raw: str) -> str:
+    clean = (raw or "").strip()
+    if not clean or any(ord(c) < 32 or ord(c) == 127 for c in clean):
+        raise ValueError("Timezone must be a valid IANA name (e.g. Asia/Shanghai, America/Los_Angeles) or UTC.")
+    upper = clean.upper()
+    if upper in ("UTC", "GMT", "Z"):
+        return clean
+    m_off = _OFFSET_TZ_RE.match(clean)
+    if m_off:
+        hours = int(m_off.group(2))
+        mins = int(m_off.group(3) or "0")
+        if hours < 24 and mins < 60:
+            return clean
+        raise ValueError(f"Invalid UTC offset timezone: {clean!r}")
+    if clean in _SHANGHAI_ALIASES:
+        return clean
+    if ZoneInfo is not None:
+        try:
+            ZoneInfo(clean)
+            return clean
+        except (ZoneInfoNotFoundError, KeyError, ValueError) as exc:
+            raise ValueError(
+                f"Unknown timezone {clean!r} (expected IANA name like Asia/Shanghai, America/Los_Angeles, or UTC)."
+            ) from exc
+    return clean
+
+
+def _validate_base_url_input(raw: str) -> str:
+    clean = (raw or "").strip().rstrip("/")
+    parsed = urlsplit(clean)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+        raise ValueError("Base URL must start with http:// or https:// and include a valid hostname.")
+    return clean
+
+
+def _validate_language_input(raw: str) -> str:
+    return str(_coerce_config_value("language", raw))
+
+
 def _prompt_text(
     prompt: str,
     *,
@@ -308,10 +393,11 @@ def _prompt_text(
     input_stream: Any = None,
     output_stream: Any = None,
     allow_empty: bool = False,
+    validator: Callable[[str], str] | None = None,
 ) -> str | None:
     in_stream = sys.stdin if input_stream is None else input_stream
     out_stream = sys.stdout if output_stream is None else output_stream
-    suffix = f" [{default}]" if default else ""
+    suffix = f" [{default}, q=cancel]" if default else " [q=cancel]"
     while True:
         out_stream.write(f"{prompt}{suffix}: ")
         out_stream.flush()
@@ -324,12 +410,46 @@ def _prompt_text(
                 return default
             if allow_empty:
                 return ""
-            out_stream.write("Value cannot be empty (or press Ctrl+C / type 'q' to cancel).\n")
+            out_stream.write("Value cannot be empty (type 'q' or press Ctrl+C to cancel).\n")
             out_stream.flush()
             continue
-        if val.lower() in ("q", "quit") and not default:
+        if val.lower() in ("q", "quit"):
             return None
+        if validator is not None:
+            try:
+                return validator(val)
+            except ValueError as exc:
+                out_stream.write(f"{exc}\n")
+                out_stream.flush()
+                continue
         return val
+
+
+def _prompt_required_secret(
+    prompt: str,
+    *,
+    existing_key: str = "",
+    input_stream: Any = None,
+    output_stream: Any = None,
+) -> str | None:
+    out_stream = sys.stdout if output_stream is None else output_stream
+    while True:
+        entered = prompt_secret(prompt, input_stream=input_stream, output_stream=output_stream)
+        if entered.lower() in ("q", "quit"):
+            return None
+        if entered:
+            return entered
+        if existing_key:
+            return existing_key
+        in_stream = sys.stdin if input_stream is None else input_stream
+        if not _is_tty(in_stream) and getattr(in_stream, "tell", None) is not None:
+            pos = in_stream.tell()
+            nxt = in_stream.read(1)
+            if not nxt:
+                return None
+            in_stream.seek(pos)
+        out_stream.write("API key cannot be empty (type 'q' or press Ctrl+C to cancel).\n")
+        out_stream.flush()
 
 
 def prompt_secret(
@@ -533,10 +653,15 @@ def _configure_api_provider(
                 break
         prompt_label = f"Paste {preset.label} API Key"
         if existing_key:
-            prompt_label += " (Enter to reuse detected env key)"
-        api_key = prompt_secret(prompt_label, input_stream=input_stream, output_stream=output_stream)
-        if not api_key:
-            api_key = existing_key
+            prompt_label += " (Enter to reuse detected env key, q=cancel)"
+        else:
+            prompt_label += " (q=cancel)"
+        api_key = _prompt_required_secret(
+            prompt_label,
+            existing_key=existing_key,
+            input_stream=input_stream,
+            output_stream=output_stream,
+        )
         if not api_key:
             return None
         display_label = preset.label
@@ -557,11 +682,16 @@ def _configure_api_provider(
             "API Base URL (e.g. https://api.example.com/v1)",
             input_stream=input_stream,
             output_stream=output_stream,
+            validator=_validate_base_url_input,
         )
         if not base_url_val:
             return None
-        base_url = base_url_val.strip().rstrip("/")
-        api_key = prompt_secret("Paste API Key", input_stream=input_stream, output_stream=output_stream)
+        base_url = base_url_val
+        api_key = _prompt_required_secret(
+            "Paste API Key (q=cancel)",
+            input_stream=input_stream,
+            output_stream=output_stream,
+        )
         if not api_key:
             return None
         fallback_models = ()
@@ -766,6 +896,7 @@ def run_config_wizard(
                 "Enter language code (e.g. ko, de, bilingual:ja)",
                 input_stream=in_stream,
                 output_stream=out_stream,
+                validator=_validate_language_input,
             )
             if not custom_lang:
                 return _cancel(0)
@@ -781,6 +912,7 @@ def run_config_wizard(
             default=tz_default,
             input_stream=in_stream,
             output_stream=out_stream,
+            validator=_validate_timezone_input,
         )
         if not chosen_tz:
             return _cancel(0)

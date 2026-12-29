@@ -2141,6 +2141,122 @@ class DrafterAndCliTests(unittest.TestCase):
             self.assertEqual(rc_exp, 1)
             self.assertIn("explicit boom", err_exp.getvalue())
 
+    def test_gemini_snake_case_400_and_422_retry_stream_json_split_and_delivery_error_not_masked(self) -> None:
+        from builder_brief import cli, drafter
+
+        # 1. Gemini 2.5 snake_case thinking_level 400 and OpenAI proxy HTTP 422 both trigger retry
+        gem_calls: list[dict] = []
+
+        def _gem_snake_post(url: str, *, headers=None, json=None, timeout=None, **kwargs):
+            gem_calls.append(dict(json or {}))
+            resp = MagicMock()
+            if len(gem_calls) == 1:
+                resp.status_code = 400
+                resp.text = "Invalid argument: thinking_level is not supported by this model"
+            else:
+                resp.status_code = 200
+                resp.json.return_value = {"candidates": [{"content": {"parts": [{"text": "# Snake Ok"}]}}]}
+            return resp
+
+        with patch("requests.Session.post", side_effect=_gem_snake_post):
+            out_gem = drafter._draft_via_rest(
+                {
+                    "LLM_PROVIDER": "gemini",
+                    "LLM_API_KEY": "AIza" + "SnakeRetryTestKey1234567890123456789",
+                    "LLM_MODEL": "gemini-2.5-flash",
+                    "LLM_REASONING_EFFORT": "high",
+                },
+                "sys",
+                "usr",
+            )
+        self.assertEqual(out_gem, "# Snake Ok")
+        self.assertEqual(len(gem_calls), 2)
+
+        oai_422_calls: list[dict] = []
+
+        def _oai_422_post(url: str, *, headers=None, json=None, timeout=None, **kwargs):
+            oai_422_calls.append(dict(json or {}))
+            resp = MagicMock()
+            if len(oai_422_calls) == 1:
+                resp.status_code = 422
+                resp.text = "Unprocessable Entity: extra field reasoning_effort"
+            else:
+                resp.status_code = 200
+                resp.json.return_value = {"choices": [{"message": {"content": "# 422 Ok"}}]}
+            return resp
+
+        with patch("requests.Session.post", side_effect=_oai_422_post):
+            out_422 = drafter._draft_via_rest(
+                {
+                    "LLM_PROVIDER": "openai",
+                    "LLM_API_KEY": "sk-" + "retry422_test_1234567890",
+                    "LLM_MODEL": "custom-model",
+                    "LLM_REASONING_EFFORT": "medium",
+                },
+                "sys",
+                "usr",
+            )
+        self.assertEqual(out_422, "# 422 Ok")
+        self.assertEqual(len(oai_422_calls), 2)
+
+        # 2. `--output-format stream-json` without `--input-format stream-json` keeps plain stdin & handles string result
+        cmd_out_only = "claude -p --output-format stream-json"
+        fake_claude_res = subprocess.CompletedProcess(
+            cmd_out_only.split(),
+            0,
+            stdout='{"type":"result","is_error":false,"result":"# Plain In Stream Out"}\n',
+            stderr="",
+        )
+        with patch("builder_brief.drafter.subprocess.run", return_value=fake_claude_res) as run_mock:
+            out_stream = drafter._draft_via_agent_cmd(cmd_out_only, "Plain text prompt")
+        self.assertEqual(out_stream, "# Plain In Stream Out")
+        self.assertEqual(run_mock.call_args.kwargs.get("input"), "Plain text prompt")
+
+        fake_is_err = subprocess.CompletedProcess(
+            cmd_out_only.split(),
+            0,
+            stdout='{"type":"result","is_error":true,"result":"Token expired"}\n',
+            stderr="",
+        )
+        with patch("builder_brief.drafter.subprocess.run", return_value=fake_is_err):
+            with self.assertRaises(RuntimeError):
+                drafter._draft_via_agent_cmd(cmd_out_only, "Plain text prompt")
+
+        # 3. delivery.command failure under auto_agent_cmd MUST NOT fall back to 0-key radar (must exit non-zero)
+        with tempfile.TemporaryDirectory() as tmp:
+            u_dir = _seed_user_dir(Path(tmp), cfg={"language": "en", "timezone": "UTC"})
+            radar_payload = {
+                "kind": "morning",
+                "date": "2026-12-29",
+                "included_weekly": False,
+                "language": "en",
+                "source_errors": {},
+                "x": {"items": [], "stats": {}},
+                "gh_hn": {"github": {"fresh_repos": [], "recurring_repos": []}, "hacker_news": {"items": []}},
+                "podcast": {"episodes": []},
+                "blog": {"items": []},
+            }
+            out_deliv = io.StringIO()
+            err_deliv = io.StringIO()
+            with patch.dict(os.environ, {}, clear=True), patch(
+                "builder_brief.cli.resolve_effective_drafter",
+                return_value=("auto_agent_cmd", "agy --input-format stream-json --output-format stream-json --disable-slash-commands"),
+            ), patch(
+                "builder_brief.drafter.prepare_morning_payload",
+                return_value=radar_payload,
+            ), patch(
+                "builder_brief.drafter.draft_from_payload",
+                return_value="# Morning Brief\n\nAll good.\n",
+            ), patch(
+                "builder_brief.drafter.dispatch_delivery_hook",
+                return_value={"saved_path": None, "archives_pruned": 0, "hook_ran": True, "hook_returncode": 1},
+            ):
+                with contextlib.redirect_stdout(out_deliv), contextlib.redirect_stderr(err_deliv):
+                    rc_deliv = cli.main(["morning", "--user-dir", str(u_dir)])
+            self.assertNotEqual(rc_deliv, 0)
+            self.assertIn("delivery.command exited with code 1", err_deliv.getvalue())
+            self.assertNotIn("falling back to 0-key live cloud radar", err_deliv.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

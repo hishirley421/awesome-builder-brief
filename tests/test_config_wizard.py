@@ -252,6 +252,101 @@ class TestConfigWizard(unittest.TestCase):
             self.assertEqual(cfg_path.read_text(encoding="utf-8"), initial_cfg)
             self.assertEqual(env_path.read_text(encoding="utf-8"), initial_env)
 
+    def test_tty_menu_truncates_wide_lines_and_scrolls_large_model_lists(self) -> None:
+        from builder_brief.terminal_ui import _display_width, strip_ansi
+
+        options = [
+            config_wizard.MenuOption(
+                value=f"model-{i}",
+                label=f"★ Follow CLI default / recently used model #{i}",
+                hint="Omits --model so CLI tracks your active choice " + ("x" * 60),
+            )
+            for i in range(40)
+        ]
+        buf = io.StringIO()
+        rows = config_wizard._render_tty_menu(
+            buf,
+            "Step 2/4 — Choose AI Provider (No Signed-In Local CLI Found)",
+            options,
+            cursor=25,
+            color=True,
+            redraw_rows=10,
+            terminal_size=(80, 14),
+        )
+        raw = buf.getvalue()
+        # Redraw clears trailing lines with CSI J
+        self.assertIn("\x1b[10A\x1b[J", raw)
+        # Viewport capped to terminal height (never prints all 40 items)
+        self.assertLessEqual(rows, 13)
+        rendered_lines = [line for line in raw.split("\n") if line]
+        self.assertEqual(len(rendered_lines), rows)
+        for line in rendered_lines:
+            visible = strip_ansi(line).lstrip("\r")
+            self.assertLessEqual(_display_width(visible), 79)
+        self.assertIn("of 40", strip_ansi(raw))
+        self.assertIn("model #25", strip_ansi(raw))
+
+    def test_read_key_posix_drains_extended_csi_sequences(self) -> None:
+        r_fd, w_fd = os.pipe()
+        try:
+            # PageUp (\x1b[5~) followed immediately by 'k' (up); trailing '~' must be drained cleanly
+            os.write(w_fd, b"\x1b[5~k")
+            key1 = config_wizard._read_key_posix(r_fd)
+            key2 = config_wizard._read_key_posix(r_fd)
+            self.assertEqual(key1, "noop")
+            self.assertEqual(key2, "up")
+        finally:
+            os.close(r_fd)
+            os.close(w_fd)
+
+    def test_wizard_validates_timezone_custom_lang_base_url_and_q_cancel_on_default_prompt(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            u_dir = Path(tmp) / "user"
+            # 1. Typing 'q' at Timezone prompt cancels cleanly (never writes timezone='q')
+            inp_q = io.StringIO("1\nq\n")
+            out_q = io.StringIO()
+            with mock.patch("builder_brief.config_wizard.detect_local_timezone", return_value="Asia/Shanghai"):
+                rc_q = config_wizard.run_config_wizard(u_dir, input_stream=inp_q, output_stream=out_q, env={"PATH": ""})
+            self.assertEqual(rc_q, 0)
+            self.assertIn("Configuration cancelled", out_q.getvalue())
+            self.assertFalse((u_dir / "config.json").exists())
+
+            # 2. Invalid custom language ("bilingual:"), invalid timezone ("Asia/Shangai"),
+            #    invalid custom base_url ("api.example.com/v1"), and empty API key re-prompt cleanly
+            key_ok = "custom-" + "valid-key-999"
+            inp_retry = io.StringIO(
+                "7\n"                        # Custom language
+                "bilingual:\n"               # invalid -> re-prompt
+                "ja\n"                       # valid language
+                "Asia/Shangai\n"             # typo timezone -> re-prompt
+                "Asia/Shanghai\n"            # valid timezone
+                "9\n"                        # Custom API Key / Base URL
+                "1\n"                        # openai protocol
+                "api.example.com/v1\n"       # missing scheme -> re-prompt
+                "https://api.example.com/v1\n"  # valid base_url
+                "\n"                         # empty API key -> re-prompt (NOT silent cancel)
+                f"{key_ok}\n"                # valid API key
+                "my-model\n"                 # manual model
+                "1\n"                        # default effort
+            )
+            out_retry = io.StringIO()
+            with mock.patch("builder_brief.config_wizard.discover_local_engines", return_value=[]), mock.patch(
+                "builder_brief.config_wizard.fetch_rest_models", return_value=[]
+            ):
+                rc_retry = config_wizard.run_config_wizard(
+                    u_dir,
+                    input_stream=inp_retry,
+                    output_stream=out_retry,
+                    env={"PATH": ""},
+                )
+            self.assertEqual(rc_retry, 0, msg=out_retry.getvalue())
+            cfg_saved = config.load_config(u_dir)
+            self.assertEqual(cfg_saved["language"], "ja")
+            self.assertEqual(cfg_saved["timezone"], "Asia/Shanghai")
+            env_saved = config.load_env_file(u_dir / ".env")
+            self.assertEqual(env_saved["LLM_BASE_URL"], "https://api.example.com/v1")
+            self.assertEqual(env_saved["LLM_API_KEY"], key_ok)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -272,6 +272,53 @@ class TestAiDiscovery(unittest.TestCase):
         with self.assertRaises(ValueError):
             ai_discovery.normalize_effort("ultra")
 
+    def test_codex_and_kimi_auth_probes_do_not_falsely_report_ready(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            bin_dir = tmp_path / "bin"
+            bin_dir.mkdir()
+            self._make_fake_bin(bin_dir, "codex")
+            self._make_fake_bin(bin_dir, "kimi")
+
+            # Stale ~/.codex/auth.json exists, but `codex login status` fails with HTTP 401
+            (tmp_path / ".codex").mkdir()
+            (tmp_path / ".codex" / "auth.json").write_text('{"token": "stale"}', encoding="utf-8")
+
+            # Default ~/.kimi/config.json exists with no credentials/tokens
+            (tmp_path / ".kimi").mkdir()
+            (tmp_path / ".kimi" / "config.json").write_text('{"theme": "dark"}', encoding="utf-8")
+
+            fake_codex_err = subprocess.CompletedProcess(
+                ["codex", "login", "status"],
+                1,
+                stdout="",
+                stderr="Error: token refresh failed (HTTP 401)",
+            )
+            env = {"PATH": str(bin_dir), "HOME": str(tmp_path)}
+            with mock.patch("builder_brief.ai_discovery.subprocess.run", return_value=fake_codex_err):
+                engines = ai_discovery.discover_local_engines(env=env, check_auth=True)
+
+            by_id = {e.id: e for e in engines}
+            self.assertEqual(by_id["codex"].status, "expired")
+            self.assertEqual(by_id["kimi"].status, "unauthenticated")
+
+    def test_parse_cli_models_rejects_prose_and_strips_default_annotations(self) -> None:
+        messy_stdout = (
+            "ID                      NAME\n"
+            "----------------------  ------------------------\n"
+            "* gemini-4-neon-high (default)\n"
+            "Use --model <id> to override the active model\n"
+            "claude-opus-5-5-high    Claude Opus 5.5 (High)\n"
+        )
+        parsed = ai_discovery._parse_cli_models_output(messy_stdout)
+        self.assertEqual(
+            parsed,
+            [
+                ("gemini-4-neon-high", "gemini-4-neon-high (default)"),
+                ("claude-opus-5-5-high", "Claude Opus 5.5 (High)"),
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

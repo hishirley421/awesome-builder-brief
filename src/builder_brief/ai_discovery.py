@@ -47,6 +47,28 @@ _AUTH_NEGATIVE_HINTS = (
 _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _TABLE_SEP_RE = re.compile(r"^[\s\-=_|+]+$")
 _BULLET_PREFIX_RE = re.compile(r"^[\s*•▸→✓✔-]+")
+_MODEL_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]*$")
+_CODEX_UNSUPPORTED_SUBCMD_HINTS = (
+    "unrecognized subcommand",
+    "unknown command",
+    "unknown subcommand",
+    "unexpected argument",
+    "no such subcommand",
+    "usage:",
+)
+_KIMI_AUTH_KEYS = frozenset(
+    {
+        "api_key",
+        "apikey",
+        "access_token",
+        "refresh_token",
+        "token",
+        "oauth_token",
+        "auth_token",
+        "kimi_api_key",
+        "moonshot_api_key",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -300,6 +322,34 @@ def _has_nonempty_file(path: Path) -> bool:
         return False
 
 
+def _dict_has_auth_credential(obj: Any) -> bool:
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            k_low = str(k).strip().lower()
+            if k_low in _KIMI_AUTH_KEYS and isinstance(v, str) and v.strip():
+                return True
+            if isinstance(v, (dict, list)) and _dict_has_auth_credential(v):
+                return True
+    elif isinstance(obj, list):
+        for item in obj:
+            if isinstance(item, (dict, list)) and _dict_has_auth_credential(item):
+                return True
+    return False
+
+
+def _kimi_config_has_auth(path: Path) -> bool:
+    try:
+        if not path.is_file():
+            return False
+        raw = path.read_text(encoding="utf-8", errors="replace").strip()
+        if not raw:
+            return False
+        parsed = json.loads(raw)
+        return _dict_has_auth_credential(parsed)
+    except (OSError, ValueError):
+        return False
+
+
 def _resolve_home_dir(env_map: Mapping[str, str]) -> Path:
     raw = (env_map.get("HOME") or env_map.get("USERPROFILE") or "").strip()
     return Path(raw).expanduser() if raw else Path.home()
@@ -387,7 +437,7 @@ def _probe_cli_auth(
             summary = _clean_single_line(combined, secrets)
             if res.returncode == 0 and not any(tok in low for tok in _AUTH_NEGATIVE_HINTS):
                 return ("ready", summary or "Signed in")
-            if any(tok in low for tok in _AUTH_NEGATIVE_HINTS):
+            if not any(tok in low for tok in _CODEX_UNSUPPORTED_SUBCMD_HINTS):
                 return ("expired", summary or "Not signed in (run `codex login`)")
         if _has_nonempty_file(home_dir / ".codex" / "auth.json"):
             return ("ready", "Credentials found (~/.codex/auth.json)")
@@ -401,7 +451,7 @@ def _probe_cli_auth(
         return ("unauthenticated", "Not signed in (run `gemini` or set GEMINI_API_KEY)")
 
     if spec.id == "kimi":
-        if _has_nonempty_file(home_dir / ".kimi" / "credentials.json") or _has_nonempty_file(
+        if _has_nonempty_file(home_dir / ".kimi" / "credentials.json") or _kimi_config_has_auth(
             home_dir / ".kimi" / "config.json"
         ):
             return ("ready", "Credentials found (~/.kimi)")
@@ -523,9 +573,19 @@ def _parse_cli_models_output(stdout_text: str) -> list[tuple[str, str]]:
         if not cleaned:
             continue
         cols = re.split(r"\t+|\s{2,}", cleaned, maxsplit=1)
-        model_id = cols[0].strip()
-        label = cols[1].strip() if len(cols) > 1 and cols[1].strip() else model_id
-        if not model_id:
+        raw_first = cols[0].strip()
+        if len(cols) == 1 and " " in raw_first:
+            first_tok, rest = raw_first.split(" ", 1)
+            rest_clean = rest.strip()
+            if _MODEL_ID_RE.match(first_tok) and rest_clean.startswith("(") and rest_clean.endswith(")"):
+                model_id = first_tok
+                label = cleaned
+            else:
+                continue
+        else:
+            model_id = raw_first
+            label = cols[1].strip() if len(cols) > 1 and cols[1].strip() else model_id
+        if not model_id or not _MODEL_ID_RE.match(model_id):
             continue
         low_id = model_id.lower()
         low_label = label.lower()

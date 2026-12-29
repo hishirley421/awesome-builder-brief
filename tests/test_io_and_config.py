@@ -1077,6 +1077,59 @@ class IoAndConfigTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "URL"):
                 config.delete_source_by_url("huggingface", user_dir=u_dir)
 
+    def test_starter_delete_then_readd_restores_without_duplicating_or_breaking_rss_or_byok(self) -> None:
+        import contextlib
+
+        from builder_brief import cli, config
+
+        with tempfile.TemporaryDirectory() as tmp:
+            u_dir = Path(tmp) / "user"
+
+            # 1. Starter blog deleted by homepage URL -> re-added by homepage URL restores starter without breaking RSS
+            config.delete_source_by_url("https://simonwillison.net", user_dir=u_dir)
+            cfg, restored_sw, _ = config.add_custom_blog("https://simonwillison.net", user_dir=u_dir)
+            self.assertNotIn("simonwillison", cfg["blog"]["disabled_starter_ids"])
+            self.assertEqual(cfg["blog"]["custom_blogs"], [])
+            self.assertEqual(restored_sw["feed_url"], "https://simonwillison.net/atom/entries/")
+
+            # 2. Starter blog with differing derived slug (mitchellhashimoto vs mitchellh) does NOT duplicate on re-add
+            config.delete_source_by_url("https://mitchellh.com/feed.xml", user_dir=u_dir)
+            self.assertIn("mitchellhashimoto", config.load_config(u_dir)["blog"]["disabled_starter_ids"])
+            cfg, restored_mh, _ = config.add_custom_blog("https://mitchellh.com/feed.xml", user_dir=u_dir)
+            self.assertNotIn("mitchellhashimoto", cfg["blog"]["disabled_starter_ids"])
+            self.assertEqual(cfg["blog"]["custom_blogs"], [])
+            self.assertEqual(restored_mh["id"], "mitchellhashimoto")
+
+            # 3. Overriding a starter blog with an alternate feed URL reuses starter id (no duplicate polling)
+            cfg, alt_sw, _ = config.add_custom_blog("https://simonwillison.net/atom/everything/", user_dir=u_dir)
+            self.assertEqual(alt_sw["id"], "simonwillison")
+            self.assertEqual(len(cfg["blog"]["custom_blogs"]), 1)
+
+            # 4. Starter YouTube channel deleted -> re-added via CLI restores starter without flipping to BYOK
+            config.delete_source_by_url("https://www.youtube.com/@AndrejKarpathy", user_dir=u_dir)
+            self.assertIn(
+                "andrejkarpathy",
+                [h.lstrip("@").lower() for h in config.load_config(u_dir)["podcast"]["disabled_starter_handles"]],
+            )
+            out_yt = io.StringIO()
+            with contextlib.redirect_stdout(out_yt):
+                rc_yt = cli.main(["source", "add", "https://www.youtube.com/@AndrejKarpathy", "--user-dir", str(u_dir)])
+            self.assertEqual(rc_yt, 0)
+            cfg_yt = config.load_config(u_dir)
+            self.assertEqual(cfg_yt["podcast"]["disabled_starter_handles"], [])
+            self.assertEqual(cfg_yt["podcast"]["custom_channels"], [])
+
+            # 5. Starter YouTube /channel/UC... URL round-trips cleanly on delete -> add
+            uc_url = "https://www.youtube.com/channel/UCXl4i9dYBrFOabk0xGmbkRA"
+            config.delete_source_by_url(uc_url, user_dir=u_dir)
+            out_uc = io.StringIO()
+            with contextlib.redirect_stdout(out_uc):
+                rc_uc = cli.main(["source", "add", uc_url, "--user-dir", str(u_dir)])
+            self.assertEqual(rc_uc, 0)
+            cfg_uc = config.load_config(u_dir)
+            self.assertEqual(cfg_uc["podcast"]["disabled_starter_handles"], [])
+            self.assertEqual(cfg_uc["podcast"]["custom_channels"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

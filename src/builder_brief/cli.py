@@ -22,10 +22,12 @@ from builder_brief.config import (
     DEFAULT_LOCAL_DIR,
     DEFAULT_USER_DIR,
     SETTABLE_CONFIG_KEYS,
+    _extract_youtube_channel_id,
     add_custom_blog,
     add_custom_youtube_channel,
     apply_user_env,
     delete_source_by_url,
+    find_starter_youtube_channel,
     load_config,
     load_env_file,
     resolve_bundled_text,
@@ -298,6 +300,7 @@ def _run_live_signal_radar_with_progress(
     repo_root: Path | None = None,
     out_path: str | None = None,
     raw: bool = False,
+    preloaded_payload: dict[str, Any] | None = None,
 ) -> int:
     """Fetch read-only live cloud JSON and render a localized zero-LLM signal radar."""
     real_stdout = sys.stdout
@@ -308,53 +311,56 @@ def _run_live_signal_radar_with_progress(
     language = str(cfg.get("language") or "en").strip() or "en"
 
     payload: dict[str, Any]
-    with WallBreakerProgress(total_steps=2, title=title, stream=real_stderr) as progress:
-        progress.advance("Fetching live cloud feed (0-key, read-only)", completed=1)
-        if target == "morning":
-            payload = prepare_morning_payload(
-                cfg,
-                include_weekly=include_weekly,
-                live=live,
-                user_dir=user_dir,
-                repo_root=repo_root,
-            )
-        elif target == "x":
-            payload = prepare_x_payload(
-                cfg,
-                user_dir=user_dir,
-                live=live,
-                window_override=window_override,
-                repo_root=repo_root,
-            )
-        elif target == "gh-hn":
-            payload = prepare_gh_hn_payload(
-                cfg,
-                user_dir=user_dir,
-                live=live,
-                since_override=since_override,
-                repo_root=repo_root,
-            )
-        elif target == "blog":
-            payload = prepare_blogs_payload(
-                cfg,
-                user_dir=user_dir,
-                live=live,
-                days_override=days_override,
-                repo_root=repo_root,
-            )
-        elif target == "podcast-week":
-            if days_override is not None and days_override not in (7, 14):
-                raise ValueError("--days for morning podcast must be 7 or 14")
-            payload = prepare_podcast_week_payload(
-                cfg,
-                user_dir=user_dir,
-                live=live,
-                days_override=days_override,
-                repo_root=repo_root,
-            )
-        else:
-            raise ValueError(f"Unsupported live radar target: {target!r}")
-        progress.finish("Live cloud radar ready")
+    if preloaded_payload is not None:
+        payload = preloaded_payload
+    else:
+        with WallBreakerProgress(total_steps=2, title=title, stream=real_stderr) as progress:
+            progress.advance("Fetching live cloud feed (0-key, read-only)", completed=1)
+            if target == "morning":
+                payload = prepare_morning_payload(
+                    cfg,
+                    include_weekly=include_weekly,
+                    live=live,
+                    user_dir=user_dir,
+                    repo_root=repo_root,
+                )
+            elif target == "x":
+                payload = prepare_x_payload(
+                    cfg,
+                    user_dir=user_dir,
+                    live=live,
+                    window_override=window_override,
+                    repo_root=repo_root,
+                )
+            elif target == "gh-hn":
+                payload = prepare_gh_hn_payload(
+                    cfg,
+                    user_dir=user_dir,
+                    live=live,
+                    since_override=since_override,
+                    repo_root=repo_root,
+                )
+            elif target == "blog":
+                payload = prepare_blogs_payload(
+                    cfg,
+                    user_dir=user_dir,
+                    live=live,
+                    days_override=days_override,
+                    repo_root=repo_root,
+                )
+            elif target == "podcast-week":
+                if days_override is not None and days_override not in (7, 14):
+                    raise ValueError("--days for morning podcast must be 7 or 14")
+                payload = prepare_podcast_week_payload(
+                    cfg,
+                    user_dir=user_dir,
+                    live=live,
+                    days_override=days_override,
+                    repo_root=repo_root,
+                )
+            else:
+                raise ValueError(f"Unsupported live radar target: {target!r}")
+            progress.finish("Live cloud radar ready")
 
     if out_path or raw or not supports_color(real_stdout):
         radar_md = build_live_signal_radar_markdown(
@@ -454,19 +460,22 @@ def _run_auto_with_progress(
     out_buf = io.StringIO()
     err_buf = io.StringIO()
     rc = 1
+    run_outcome: dict[str, Any] = {}
 
     try:
         with WallBreakerProgress(total_steps=3, title=title, stream=real_stderr) as progress:
             progress.advance(step_label, completed=1)
             with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
-                rc = run_auto(
-                    target,
-                    user_dir=user_dir,
-                    live=live,
-                    url=url,
-                    include_weekly=include_weekly,
-                    repo_root=repo_root,
-                )
+                auto_kwargs: dict[str, Any] = {
+                    "user_dir": user_dir,
+                    "live": live,
+                    "url": url,
+                    "include_weekly": include_weekly,
+                    "repo_root": repo_root,
+                }
+                if run_auto is _REAL_RUN_AUTO:
+                    auto_kwargs["outcome"] = run_outcome
+                rc = run_auto(target, **auto_kwargs)
             if rc == 0:
                 progress.finish(done_label)
             else:
@@ -483,6 +492,7 @@ def _run_auto_with_progress(
         rc != 0
         and drafter_info is not None
         and drafter_info[0] == "auto_agent_cmd"
+        and run_outcome.get("stage") == "draft"
         and target in ("morning", "x", "gh-hn", "blog", "podcast-week")
     ):
         print(
@@ -502,6 +512,7 @@ def _run_auto_with_progress(
             repo_root=repo_root,
             out_path=out_path,
             raw=raw,
+            preloaded_payload=run_outcome.get("payload") if isinstance(run_outcome.get("payload"), dict) else None,
         )
 
     captured_out = out_buf.getvalue()
@@ -802,13 +813,22 @@ def _cmd_source_add(args: argparse.Namespace) -> int:
     kind = args.source_type or _detect_source_target(args.url)
 
     if kind == "yt":
-        cat = (args.category or "podcast").strip().lower()
-        if cat not in _VALID_CHANNEL_CATEGORIES:
-            raise ValueError(
-                f"Invalid YouTube channel category {args.category!r} "
-                f"(expected one of: {', '.join(_VALID_CHANNEL_CATEGORIES)})"
-            )
-        cid = (args.channel_id or "").strip()
+        cat_arg: str | None = None
+        if args.category is not None:
+            cat_arg = args.category.strip().lower()
+            if cat_arg not in _VALID_CHANNEL_CATEGORIES:
+                raise ValueError(
+                    f"Invalid YouTube channel category {args.category!r} "
+                    f"(expected one of: {', '.join(_VALID_CHANNEL_CATEGORIES)})"
+                )
+        starter_yt = find_starter_youtube_channel(
+            args.url,
+            channel_id=args.channel_id or "",
+            repo_root=repo_root,
+        )
+        cid = (args.channel_id or "").strip() or _extract_youtube_channel_id(args.url)
+        if not cid and starter_yt is not None:
+            cid = str(starter_yt.get("channel_id") or "").strip()
         if not cid:
             resolved = resolve_channel_handle(args.url)
             if not resolved:
@@ -818,7 +838,7 @@ def _cmd_source_add(args: argparse.Namespace) -> int:
             args.url,
             channel_id=cid,
             name=args.name or "",
-            category=cat,
+            category=cat_arg,
             weight=args.weight,
             light_ai_filter=bool(args.light_ai_filter),
             user_dir=u_dir,
@@ -827,15 +847,19 @@ def _cmd_source_add(args: argparse.Namespace) -> int:
         _write_json_output({"kind": "yt", "added": entry, "path": str(saved_path)}, None)
         return 0
 
-    cat = (args.category or "builder").strip().lower()
-    if cat not in _VALID_BLOG_CATEGORIES:
-        raise ValueError(
-            f"Invalid blog category {args.category!r} (expected one of: {', '.join(_VALID_BLOG_CATEGORIES)})"
-        )
+    cat_blog_arg: str | None = None
+    if args.category is not None:
+        cat_blog_arg = args.category.strip().lower()
+        if cat_blog_arg not in _VALID_BLOG_CATEGORIES:
+            raise ValueError(
+                f"Invalid blog category {args.category!r} (expected one of: {', '.join(_VALID_BLOG_CATEGORIES)})"
+            )
     name = (args.name or "").strip()
     site_url = (args.site_url or "").strip()
     if args.probe:
-        meta, _entries = fetch_blog_feed({"id": args.id or "probe", "feed_url": args.url, "category": cat})
+        meta, _entries = fetch_blog_feed(
+            {"id": args.id or "probe", "feed_url": args.url, "category": cat_blog_arg or "builder"}
+        )
         if not name and meta.get("title"):
             name = meta["title"]
         if not site_url and meta.get("site_url"):
@@ -844,7 +868,7 @@ def _cmd_source_add(args: argparse.Namespace) -> int:
         args.url,
         name=name,
         site_url=site_url,
-        category=cat,
+        category=cat_blog_arg,
         blog_id=args.id or "",
         prefer_official_path=bool(args.prefer_official_path),
         user_dir=u_dir,
@@ -1164,7 +1188,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_sa.add_argument("--type", dest="source_type", choices=("yt", "blog"), default=None, help=argparse.SUPPRESS)
     p_sa.add_argument("--name", default="", help="Optional display name")
     p_sa.add_argument("--category", default=None, help="Optional category (yt: podcast|talk|mixed|vendor_filtered; blog: builder|lab)")
-    p_sa.add_argument("--weight", type=float, default=1.0, help=argparse.SUPPRESS)
+    p_sa.add_argument("--weight", type=float, default=None, help=argparse.SUPPRESS)
     p_sa.add_argument("--light-ai-filter", action="store_true", help=argparse.SUPPRESS)
     p_sa.add_argument("--channel-id", default="", help=argparse.SUPPRESS)
     p_sa.add_argument("--site-url", default="", help=argparse.SUPPRESS)

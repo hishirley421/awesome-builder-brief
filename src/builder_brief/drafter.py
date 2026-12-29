@@ -447,12 +447,23 @@ def _build_prompts(
     return system_prompt, user_prompt
 
 
-def _uses_stream_json(tokens: Sequence[str]) -> bool:
+def _uses_stream_json_input(tokens: Sequence[str]) -> bool:
     for idx, tok in enumerate(tokens):
         clean = tok.strip().lower()
-        if clean in ("--input-format=stream-json", "--output-format=stream-json"):
+        if clean == "--input-format=stream-json":
             return True
-        if clean in ("--input-format", "--output-format") and idx + 1 < len(tokens):
+        if clean == "--input-format" and idx + 1 < len(tokens):
+            if tokens[idx + 1].strip().lower() == "stream-json":
+                return True
+    return False
+
+
+def _uses_stream_json_output(tokens: Sequence[str]) -> bool:
+    for idx, tok in enumerate(tokens):
+        clean = tok.strip().lower()
+        if clean == "--output-format=stream-json":
+            return True
+        if clean == "--output-format" and idx + 1 < len(tokens):
             if tokens[idx + 1].strip().lower() == "stream-json":
                 return True
     return False
@@ -484,6 +495,12 @@ def _extract_stream_json_response(stdout_text: str, *, secrets: Sequence[str] = 
 
     if result_obj is not None:
         inner = result_obj.get("result")
+        if result_obj.get("is_error") is True:
+            raw_err = str(inner if isinstance(inner, str) else (result_obj.get("error") or result_obj.get("message") or ""))
+            err_detail = redact_with_secrets(raw_err[:4000], *secrets)[:400]
+            raise RuntimeError(f"AGENT_CMD stream-json returned error: {err_detail}")
+        if isinstance(inner, str) and inner.strip():
+            return inner.strip()
         res = inner if isinstance(inner, dict) else result_obj
         status = str(res.get("status") or "").strip().upper()
         if status and status != "SUCCESS":
@@ -508,12 +525,13 @@ def _draft_via_agent_cmd(
     timeout: int = 300,
 ) -> str:
     tokens = _split_command(agent_cmd)
-    stream_json = _uses_stream_json(tokens)
+    stream_json_in = _uses_stream_json_input(tokens)
+    stream_json_out = _uses_stream_json_output(tokens)
     has_placeholder = any("{prompt}" in tok for tok in tokens)
     if has_placeholder:
         final_cmd = [tok.replace("{prompt}", prompt_text) for tok in tokens]
         stdin_text = None
-    elif stream_json:
+    elif stream_json_in:
         final_cmd = tokens
         stdin_text = (
             json.dumps({"event": "user", "message": {"content": prompt_text}}, ensure_ascii=False)
@@ -556,7 +574,7 @@ def _draft_via_agent_cmd(
         raw_err = (proc.stderr or "").strip()
         err_detail = redact_with_secrets(raw_err[:4000], *secrets)[:300]
         raise RuntimeError(f"AGENT_CMD returned empty output{': ' + err_detail if err_detail else ''}")
-    if stream_json:
+    if stream_json_out:
         return _extract_stream_json_response(output, secrets=secrets)
     return output
 
@@ -692,10 +710,22 @@ def _strip_rest_effort(provider: str, body: dict[str, Any]) -> bool:
 
 
 def _is_effort_rejected_400(status: int, raw_detail: str) -> bool:
-    if status != 400:
+    if status not in (400, 422):
         return False
     low = (raw_detail or "").lower()
-    return any(tok in low for tok in ("reasoning_effort", "thinkingconfig", "thinkinglevel", "output_config", "effort"))
+    return any(
+        tok in low
+        for tok in (
+            "reasoning_effort",
+            "thinkingconfig",
+            "thinking_config",
+            "thinkinglevel",
+            "thinking_level",
+            "thinking",
+            "output_config",
+            "effort",
+        )
+    )
 
 
 def _draft_via_rest(
@@ -1042,6 +1072,7 @@ def run_auto(
     include_weekly: bool = False,
     repo_root: Path | None = None,
     env: dict[str, str] | None = None,
+    outcome: dict[str, Any] | None = None,
 ) -> int:
     """Headless end-to-end runner for morning, x, podcast-week, yt, blog, blog-deep, or gh-hn."""
     target_norm = (target or "").strip().lower()
@@ -1057,6 +1088,8 @@ def run_auto(
     eff_env: Mapping[str, str] = env if env is not None else os.environ
 
     if target_norm in ("yt", "blog-deep") and (not url or not str(url).strip()):
+        if outcome is not None:
+            outcome["stage"] = "prepare"
         _emit_error(f"--url is required when running auto {target_norm}", eff_env)
         return 2
 
@@ -1098,7 +1131,15 @@ def run_auto(
                 env=eff_env,
             )
             target_id = str(payload.get("video_id") or "")
+        if outcome is not None:
+            outcome["payload"] = payload
+    except Exception as exc:
+        if outcome is not None:
+            outcome["stage"] = "prepare"
+        _emit_error(str(exc).strip() or repr(exc), eff_env)
+        return 1
 
+    try:
         draft_md = sanitize_draft_markdown(target_norm, draft_from_payload(target_norm, payload, env=env))
         check_urls = (target_norm != "yt") and (not _is_minimal_empty_mock_payload(payload))
         ok, errors = verify_digest_markdown(target_norm, draft_md, payload, check_urls=check_urls)
@@ -1112,21 +1153,29 @@ def run_auto(
             ok, errors = verify_digest_markdown(target_norm, draft_md, payload, check_urls=check_urls)
 
         if not ok:
+            if outcome is not None:
+                outcome["stage"] = "draft"
             prefix = "Deep-Nav verification failed after retry:\n" if target_norm == "yt" else "Digest verification failed after retry:\n"
             _emit_error(prefix + "\n".join(errors), eff_env)
             return 1
     except Exception as exc:
+        if outcome is not None:
+            outcome["stage"] = "draft"
         _emit_error(str(exc).strip() or repr(exc), eff_env)
         return 1
 
     try:
         receipt = dispatch_delivery_hook(draft_md, cfg=cfg, kind=target_norm, target_id=target_id, user_dir=u_dir)
     except Exception as exc:
+        if outcome is not None:
+            outcome["stage"] = "delivery"
         _emit_error(str(exc).strip() or repr(exc), eff_env)
         return 1
 
     hook_rc = receipt.get("hook_returncode")
     if hook_rc not in (None, 0):
+        if outcome is not None:
+            outcome["stage"] = "delivery"
         _emit_error(f"delivery.command exited with code {hook_rc}", eff_env)
         return int(hook_rc) or 1
 
@@ -1139,6 +1188,8 @@ def run_auto(
                 retention_days=resolve_retention_days(cfg),
             )
         except Exception as exc:
+            if outcome is not None:
+                outcome["stage"] = "record"
             _emit_error(str(exc).strip() or repr(exc), eff_env)
             return 1
     elif target_norm == "blog":
@@ -1150,6 +1201,8 @@ def run_auto(
                 retention_days=resolve_retention_days(cfg),
             )
         except Exception as exc:
+            if outcome is not None:
+                outcome["stage"] = "record"
             _emit_error(str(exc).strip() or repr(exc), eff_env)
             return 1
     elif target_norm == "gh-hn":
@@ -1161,6 +1214,8 @@ def run_auto(
                 retention_days=resolve_retention_days(cfg),
             )
         except Exception as exc:
+            if outcome is not None:
+                outcome["stage"] = "record"
             _emit_error(str(exc).strip() or repr(exc), eff_env)
             return 1
     elif target_norm == "morning":
@@ -1179,8 +1234,12 @@ def run_auto(
                 included_weekly=has_weekly_data,
             )
         except Exception as exc:
+            if outcome is not None:
+                outcome["stage"] = "record"
             _emit_error(str(exc).strip() or repr(exc), eff_env)
             return 1
 
+    if outcome is not None:
+        outcome["stage"] = "ok"
     print(draft_md)
     return 0
