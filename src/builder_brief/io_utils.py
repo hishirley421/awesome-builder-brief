@@ -110,7 +110,10 @@ _SECRET_QUERY_RE = re.compile(
 _SECRET_HEADER_RE = re.compile(
     r"""(?<![?&])(\b(?:x-api-key|x-goog-api-key|anthropic-api-key|api-key|api_key|"""
     r"""SOCIALDATA_API_KEY|X_BEARER_TOKEN|"""
-    r"""YOUTUBE_DATA_API_KEY|YOUTUBE_TRANSCRIPT_API_KEY|LLM_API_KEY)"""
+    r"""YOUTUBE_DATA_API_KEY|YOUTUBE_TRANSCRIPT_API_KEY|LLM_API_KEY|"""
+    r"""GEMINI_API_KEY|GOOGLE_API_KEY|ANTHROPIC_API_KEY|OPENAI_API_KEY|"""
+    r"""XAI_API_KEY|KIMI_API_KEY|MOONSHOT_API_KEY|ZAI_API_KEY|ZHIPU_API_KEY|"""
+    r"""DEEPSEEK_API_KEY|MINIMAX_API_KEY)"""
     r"""['"]?\s*[:=]\s*['"]?)[^,\s'";}&]+""",
     re.IGNORECASE,
 )

@@ -8,15 +8,21 @@ import json
 import os
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 import requests
 
+from builder_brief.ai_discovery import (
+    CLI_SPECS,
+    PROVIDER_CATALOG,
+    PROVIDER_ENV_KEYS,
+    discover_local_engines,
+    normalize_effort,
+)
 from builder_brief.blog_fetcher import fetch_blog_article, record_blog_digest
 from builder_brief.config import (
     CENTRAL_FEED_BASE,
@@ -73,9 +79,12 @@ _SECRET_ENV_KEYS = (
     "YOUTUBE_DATA_API_KEY",
     "YOUTUBE_TRANSCRIPT_API_KEY",
     "LLM_API_KEY",
+    *PROVIDER_ENV_KEYS,
     "HTTPS_PROXY",
     "HTTP_PROXY",
 )
+_PROVIDER_PRESET_BY_ID = {preset.id: preset for preset in PROVIDER_CATALOG}
+_CLI_SPEC_IDS = frozenset(spec.id for spec in CLI_SPECS)
 
 
 def _collect_env_secrets(env_map: Mapping[str, str] | None = None) -> list[str]:
@@ -438,6 +447,59 @@ def _build_prompts(
     return system_prompt, user_prompt
 
 
+def _uses_stream_json(tokens: Sequence[str]) -> bool:
+    for idx, tok in enumerate(tokens):
+        clean = tok.strip().lower()
+        if clean in ("--input-format=stream-json", "--output-format=stream-json"):
+            return True
+        if clean in ("--input-format", "--output-format") and idx + 1 < len(tokens):
+            if tokens[idx + 1].strip().lower() == "stream-json":
+                return True
+    return False
+
+
+def _extract_stream_json_response(stdout_text: str, *, secrets: Sequence[str] = ()) -> str:
+    result_obj: dict[str, Any] | None = None
+    assistant_chunks: list[str] = []
+
+    for raw_line in (stdout_text or "").splitlines():
+        line = raw_line.strip()
+        if not line or not line.startswith("{"):
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        event = str(obj.get("event") or obj.get("type") or "").strip().lower()
+        if event == "result":
+            result_obj = obj
+        elif event in ("assistant", "message", "delta"):
+            msg = obj.get("message")
+            if isinstance(msg, dict) and isinstance(msg.get("content"), str):
+                assistant_chunks.append(msg["content"])
+            elif isinstance(obj.get("text"), str):
+                assistant_chunks.append(obj["text"])
+
+    if result_obj is not None:
+        inner = result_obj.get("result")
+        res = inner if isinstance(inner, dict) else result_obj
+        status = str(res.get("status") or "").strip().upper()
+        if status and status != "SUCCESS":
+            raw_err = str(res.get("error") or res.get("message") or res.get("response") or "")
+            err_detail = redact_with_secrets(raw_err[:4000], *secrets)[:400]
+            raise RuntimeError(f"AGENT_CMD stream-json returned status {status}: {err_detail}")
+        response = res.get("response") or res.get("text") or res.get("content") or ""
+        if isinstance(response, str) and response.strip():
+            return response.strip()
+
+    joined = "".join(assistant_chunks).strip()
+    if joined:
+        return joined
+    raise RuntimeError("AGENT_CMD stream-json output contained no response content")
+
+
 def _draft_via_agent_cmd(
     agent_cmd: str,
     prompt_text: str,
@@ -446,10 +508,17 @@ def _draft_via_agent_cmd(
     timeout: int = 300,
 ) -> str:
     tokens = _split_command(agent_cmd)
+    stream_json = _uses_stream_json(tokens)
     has_placeholder = any("{prompt}" in tok for tok in tokens)
     if has_placeholder:
         final_cmd = [tok.replace("{prompt}", prompt_text) for tok in tokens]
         stdin_text = None
+    elif stream_json:
+        final_cmd = tokens
+        stdin_text = (
+            json.dumps({"event": "user", "message": {"content": prompt_text}}, ensure_ascii=False)
+            + "\n"
+        )
     else:
         final_cmd = tokens
         stdin_text = prompt_text
@@ -487,6 +556,8 @@ def _draft_via_agent_cmd(
         raw_err = (proc.stderr or "").strip()
         err_detail = redact_with_secrets(raw_err[:4000], *secrets)[:300]
         raise RuntimeError(f"AGENT_CMD returned empty output{': ' + err_detail if err_detail else ''}")
+    if stream_json:
+        return _extract_stream_json_response(output, secrets=secrets)
     return output
 
 
@@ -578,6 +649,55 @@ def _resolve_rest_temperature(cfg_env: Mapping[str, str], model: str) -> float |
     return 0.2
 
 
+def _apply_rest_effort(provider: str, body: dict[str, Any], effort: str) -> bool:
+    norm = normalize_effort(effort)
+    if not norm:
+        return False
+    if provider == "openai":
+        body["reasoning_effort"] = "xhigh" if norm == "max" else norm
+        return True
+    if provider == "gemini":
+        level_map = {
+            "low": "LOW",
+            "medium": "MEDIUM",
+            "high": "HIGH",
+            "xhigh": "HIGH",
+            "max": "HIGH",
+        }
+        gen_cfg = body.setdefault("generationConfig", {})
+        if isinstance(gen_cfg, dict):
+            gen_cfg["thinkingConfig"] = {"thinkingLevel": level_map[norm]}
+            return True
+        return False
+    if provider == "anthropic":
+        body["output_config"] = {"effort": "max" if norm == "xhigh" else norm}
+        return True
+    return False
+
+
+def _strip_rest_effort(provider: str, body: dict[str, Any]) -> bool:
+    if provider == "openai":
+        return body.pop("reasoning_effort", None) is not None
+    if provider == "gemini":
+        gen_cfg = body.get("generationConfig")
+        if isinstance(gen_cfg, dict) and "thinkingConfig" in gen_cfg:
+            gen_cfg.pop("thinkingConfig", None)
+            if not gen_cfg:
+                body.pop("generationConfig", None)
+            return True
+        return False
+    if provider == "anthropic":
+        return body.pop("output_config", None) is not None
+    return False
+
+
+def _is_effort_rejected_400(status: int, raw_detail: str) -> bool:
+    if status != 400:
+        return False
+    low = (raw_detail or "").lower()
+    return any(tok in low for tok in ("reasoning_effort", "thinkingconfig", "thinkinglevel", "output_config", "effort"))
+
+
 def _draft_via_rest(
     cfg_env: Mapping[str, str],
     system_prompt: str,
@@ -595,6 +715,7 @@ def _draft_via_rest(
     base_url = base_raw.rstrip("/") or _DEFAULT_BASE_URLS[provider]
     model = model_raw or _DEFAULT_MODELS[provider]
     temperature = _resolve_rest_temperature(cfg_env, model)
+    effort_raw = (cfg_env.get("LLM_REASONING_EFFORT") or "").strip()
 
     if provider == "openai":
         endpoint = _join_endpoint(base_url, "/chat/completions")
@@ -636,16 +757,27 @@ def _draft_via_rest(
         if system_prompt:
             body["system"] = system_prompt
 
+    effort_applied = _apply_rest_effort(provider, body, effort_raw) if effort_raw else False
     secrets = [api_key, *_collect_env_secrets(cfg_env)]
     session = get_thread_session()
-    try:
-        resp = session.post(endpoint, headers=headers, json=body, timeout=timeout)
-    except requests.RequestException as exc:
-        raise RuntimeError(f"LLM REST request error ({provider}): {redact_with_secrets(exc, *secrets)}") from exc
 
+    def _post(req_body: dict[str, Any]) -> Any:
+        try:
+            return session.post(endpoint, headers=headers, json=req_body, timeout=timeout)
+        except requests.RequestException as exc:
+            raise RuntimeError(f"LLM REST request error ({provider}): {redact_with_secrets(exc, *secrets)}") from exc
+
+    resp = _post(body)
     status = int(getattr(resp, "status_code", 0) or 0)
+    raw_detail = str(getattr(resp, "text", "") or "") if status >= 400 else ""
+    if effort_applied and _is_effort_rejected_400(status, raw_detail):
+        retry_body = copy.deepcopy(body)
+        if _strip_rest_effort(provider, retry_body):
+            resp = _post(retry_body)
+            status = int(getattr(resp, "status_code", 0) or 0)
+            raw_detail = str(getattr(resp, "text", "") or "") if status >= 400 else ""
+
     if status >= 400:
-        raw_detail = str(getattr(resp, "text", "") or "")
         detail = redact_with_secrets(raw_detail[:4000], *secrets)[:400]
         raise RuntimeError(f"LLM REST HTTP {status} ({provider}): {detail}")
 
@@ -660,27 +792,28 @@ def _draft_via_rest(
     return text
 
 
-_AUTO_AGENT_CANDIDATES: tuple[tuple[str, str], ...] = (
-    ("claude", "claude -p"),
-    ("codex", "codex exec -"),
-)
+def _is_auto_agent_disabled(env_map: Mapping[str, str]) -> bool:
+    return (env_map.get("BUILDER_BRIEF_NO_AUTO_AGENT") or "").strip().lower() in ("1", "true", "yes", "on")
 
 
-def detect_local_agent_cmd(env: Mapping[str, str] | None = None) -> tuple[str, str] | None:
-    """Detect an installed local agent CLI on PATH (claude / codex) for zero-key reuse.
+def detect_local_agent_cmd(
+    env: Mapping[str, str] | None = None,
+    *,
+    verify_auth: bool = True,
+) -> tuple[str, str] | None:
+    """Detect a healthy local agent CLI on PATH (agy / claude / codex / gemini / kimi).
 
-    Returns ``(binary_name, command_string)`` or ``None``. Disabled when
+    Returns ``(cli_id, command_string)`` or ``None``. Disabled when
     ``BUILDER_BRIEF_NO_AUTO_AGENT`` is set to a truthy value or when ``PATH`` is empty.
     """
     env_map = os.environ if env is None else env
-    if (env_map.get("BUILDER_BRIEF_NO_AUTO_AGENT") or "").strip().lower() in ("1", "true", "yes", "on"):
+    if _is_auto_agent_disabled(env_map):
         return None
-    search_path = (env_map.get("PATH") or "").strip()
-    if not search_path:
+    if not (env_map.get("PATH") or "").strip():
         return None
-    for binary, cmd_str in _AUTO_AGENT_CANDIDATES:
-        if shutil.which(binary, path=search_path):
-            return (binary, cmd_str)
+    for eng in discover_local_engines(env_map, check_auth=verify_auth):
+        if eng.kind == "cli" and eng.status == "ready" and eng.id in _CLI_SPEC_IDS:
+            return (eng.id, eng.command)
     return None
 
 
@@ -688,8 +821,9 @@ def resolve_effective_drafter(
     user_dir: Path | None = None,
     *,
     env: Mapping[str, str] | None = None,
+    verify_auth: bool = True,
 ) -> tuple[str, str] | None:
-    """Resolve the active drafter mode: ``('agent_cmd'|'llm_api_key'|'auto_agent_cmd', detail)``."""
+    """Resolve the active drafter: ``('agent_cmd'|'llm_api_key'|'auto_agent_cmd'|'auto_env_key', detail)``."""
     base_env: dict[str, str] = {}
     if user_dir is not None:
         from builder_brief.config import load_env_file
@@ -708,9 +842,16 @@ def resolve_effective_drafter(
     if (base_env.get("LLM_API_KEY") or "").strip():
         provider = (base_env.get("LLM_PROVIDER") or "auto").strip() or "auto"
         return ("llm_api_key", provider)
-    detected = detect_local_agent_cmd(base_env)
-    if detected is not None:
-        return ("auto_agent_cmd", detected[1])
+    if _is_auto_agent_disabled(base_env):
+        return None
+
+    engines = discover_local_engines(base_env, check_auth=verify_auth)
+    for eng in engines:
+        if eng.kind == "cli" and eng.status == "ready":
+            return ("auto_agent_cmd", eng.command)
+    for eng in engines:
+        if eng.kind == "env_key" and eng.status == "ready":
+            return ("auto_env_key", eng.id)
     return None
 
 
@@ -722,7 +863,7 @@ def draft_from_payload(
     timeout: int = 300,
     repair_feedback: str | None = None,
 ) -> str:
-    """Draft a Markdown brief via AGENT_CMD, pure-requests REST, or auto-detected local agent CLI."""
+    """Draft a Markdown brief via AGENT_CMD, pure-requests REST, or auto-detected local engine."""
     cfg_env: Mapping[str, str] = env if env is not None else os.environ
     system_prompt, user_prompt = _build_prompts(kind, payload, repair_feedback=repair_feedback)
 
@@ -734,15 +875,29 @@ def draft_from_payload(
     if (cfg_env.get("LLM_API_KEY") or "").strip():
         return _draft_via_rest(cfg_env, system_prompt, user_prompt, timeout=timeout)
 
-    detected = detect_local_agent_cmd(cfg_env)
-    if detected is not None:
-        full_prompt = f"{system_prompt}\n\n---\n\n{user_prompt}" if system_prompt else user_prompt
-        return _draft_via_agent_cmd(detected[1], full_prompt, env=env, timeout=timeout)
+    if not _is_auto_agent_disabled(cfg_env):
+        engines = discover_local_engines(cfg_env, check_auth=True)
+        for eng in engines:
+            if eng.kind == "cli" and eng.status == "ready":
+                full_prompt = f"{system_prompt}\n\n---\n\n{user_prompt}" if system_prompt else user_prompt
+                return _draft_via_agent_cmd(eng.command, full_prompt, env=env, timeout=timeout)
+        for eng in engines:
+            if eng.kind == "env_key" and eng.status == "ready":
+                key_val = (cfg_env.get(eng.env_var) or "").strip()
+                if not key_val:
+                    continue
+                preset = _PROVIDER_PRESET_BY_ID.get(eng.id)
+                rest_env = dict(cfg_env)
+                rest_env["LLM_API_KEY"] = key_val
+                rest_env["LLM_PROVIDER"] = eng.rest_provider or "openai"
+                rest_env["LLM_BASE_URL"] = eng.base_url
+                if not (rest_env.get("LLM_MODEL") or "").strip() and preset and preset.fallback_models:
+                    rest_env["LLM_MODEL"] = preset.fallback_models[0]
+                return _draft_via_rest(rest_env, system_prompt, user_prompt, timeout=timeout)
 
     raise RuntimeError(
-        "No headless drafter configured: set AGENT_CMD or LLM_API_KEY.\n"
-        "  • Reuse a local CLI agent (0 extra API key): export AGENT_CMD=\"claude -p\"  (or \"codex exec -\")\n"
-        "  • Or set LLM_API_KEY (+ optional LLM_PROVIDER / LLM_MODEL) in ~/.awesome-builder-brief/.env\n"
+        "No headless drafter configured: run `brief config` to pick a local AI CLI or API key.\n"
+        "  • Or set AGENT_CMD / LLM_API_KEY in ~/.awesome-builder-brief/.env\n"
         "  • Or fetch today's live zero-key central feed JSON now: brief morning --prepare"
     )
 

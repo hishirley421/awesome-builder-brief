@@ -1711,15 +1711,17 @@ class DrafterAndCliTests(unittest.TestCase):
             bin_dir.mkdir()
             u_dir = _seed_user_dir(tmp_path / "u")
             fake_claude = bin_dir / ("claude.cmd" if os.name == "nt" else "claude")
-            fake_claude.write_text("#!/bin/sh\necho ok\n", encoding="utf-8")
-            if os.name != "nt":
+            if os.name == "nt":
+                fake_claude.write_text('@echo {"loggedIn": true}\r\n', encoding="utf-8")
+            else:
+                fake_claude.write_text('#!/bin/sh\necho \'{"loggedIn": true}\'\n', encoding="utf-8")
                 fake_claude.chmod(0o755)
 
             # Empty PATH => no auto-detection
             self.assertIsNone(detect_local_agent_cmd({"PATH": ""}))
 
             # Installed local CLI on PATH => auto-detected
-            env_with_bin = {"PATH": str(bin_dir)}
+            env_with_bin = {"PATH": str(bin_dir), "HOME": str(tmp_path)}
             if os.name == "nt":
                 env_with_bin["PATHEXT"] = ".CMD;.EXE;.BAT"
             self.assertEqual(detect_local_agent_cmd(env_with_bin), ("claude", "claude -p"))
@@ -1739,6 +1741,286 @@ class DrafterAndCliTests(unittest.TestCase):
                 resolve_effective_drafter(u_dir, env={**env_with_bin, "LLM_API_KEY": "sk-test-123"}),
                 ("llm_api_key", "auto"),
             )
+
+    def test_draft_via_agent_cmd_supports_agy_stream_json_ndjson(self) -> None:
+        from builder_brief import drafter
+
+        cmd = (
+            "agy --input-format stream-json --output-format stream-json "
+            "--disable-slash-commands --model gemini-4-neon-high --effort high"
+        )
+        ok_stdout = (
+            '{"event":"init","session":"abc"}\n'
+            '{"event":"result","result":{"status":"SUCCESS","response":"# Draft\\n"}}\n'
+        )
+        fake_ok = subprocess.CompletedProcess(cmd.split(), 0, stdout=ok_stdout, stderr="")
+        with patch("builder_brief.drafter.subprocess.run", return_value=fake_ok) as run_mock:
+            out = drafter._draft_via_agent_cmd(cmd, "Summarize these builder signals.")
+
+        self.assertEqual(out, "# Draft")
+        sent_stdin = run_mock.call_args.kwargs.get("input") or ""
+        parsed_in = json.loads(sent_stdin.strip())
+        self.assertEqual(
+            parsed_in,
+            {"event": "user", "message": {"content": "Summarize these builder signals."}},
+        )
+
+        # Non-SUCCESS stream-json result raises redacted RuntimeError
+        secret_tok = "sk-" + "agy_stream_err_secret_987654"
+        err_stdout = json.dumps(
+            {
+                "event": "result",
+                "result": {"status": "ERROR", "error": f"Auth failed with Bearer {secret_tok}"},
+            }
+        )
+        fake_err = subprocess.CompletedProcess(cmd.split(), 0, stdout=err_stdout + "\n", stderr="")
+        with patch("builder_brief.drafter.subprocess.run", return_value=fake_err):
+            with self.assertRaises(RuntimeError) as ctx:
+                drafter._draft_via_agent_cmd(cmd, "Prompt", env={"LLM_API_KEY": secret_tok})
+        self.assertNotIn(secret_tok, str(ctx.exception))
+        self.assertIn("ERROR", str(ctx.exception))
+
+    def test_draft_via_rest_reasoning_effort_and_400_retry_fallback(self) -> None:
+        from builder_brief import drafter
+
+        oai_key = "sk-" + "effort_oai_secret_1234567890"
+        gem_key = "AIza" + "EffortGeminiSecret123456789012345678"
+        ant_key = "sk-ant-" + "effort_ant_secret_1234567890"
+
+        # 1. OpenAI: sends reasoning_effort=high, strips & retries once on HTTP 400
+        oai_bodies: list[dict] = []
+
+        def _oai_post(url: str, *, headers=None, json=None, timeout=None, **kwargs):
+            oai_bodies.append(dict(json or {}))
+            resp = MagicMock()
+            if len(oai_bodies) == 1:
+                resp.status_code = 400
+                resp.text = "Unknown parameter: reasoning_effort"
+            else:
+                resp.status_code = 200
+                resp.json.return_value = {"choices": [{"message": {"content": "# OAI Ok"}}]}
+            return resp
+
+        with patch("requests.Session.post", side_effect=_oai_post):
+            out_oai = drafter._draft_via_rest(
+                {
+                    "LLM_PROVIDER": "openai",
+                    "LLM_API_KEY": oai_key,
+                    "LLM_MODEL": "gpt-4.1",
+                    "LLM_REASONING_EFFORT": "high",
+                },
+                "sys",
+                "usr",
+            )
+        self.assertEqual(out_oai, "# OAI Ok")
+        self.assertEqual(len(oai_bodies), 2)
+        self.assertEqual(oai_bodies[0].get("reasoning_effort"), "high")
+        self.assertNotIn("reasoning_effort", oai_bodies[1])
+
+        # OpenAI second call failing never leaks LLM_API_KEY
+        def _oai_always_fail(url: str, *, headers=None, json=None, timeout=None, **kwargs):
+            resp = MagicMock()
+            resp.status_code = 400
+            resp.text = f"Unknown parameter: reasoning_effort for key {oai_key}"
+            return resp
+
+        with patch("requests.Session.post", side_effect=_oai_always_fail):
+            with self.assertRaises(RuntimeError) as err_ctx:
+                drafter._draft_via_rest(
+                    {
+                        "LLM_PROVIDER": "openai",
+                        "LLM_API_KEY": oai_key,
+                        "LLM_MODEL": "gpt-4.1",
+                        "LLM_REASONING_EFFORT": "high",
+                    },
+                    "sys",
+                    "usr",
+                )
+        self.assertNotIn(oai_key, str(err_ctx.exception))
+
+        # 2. Gemini: xhigh -> generationConfig.thinkingConfig.thinkingLevel == "HIGH", retries on HTTP 400
+        gem_bodies: list[dict] = []
+
+        def _gem_post(url: str, *, headers=None, json=None, timeout=None, **kwargs):
+            gem_bodies.append(json_mod.loads(json_mod.dumps(json or {})))
+            resp = MagicMock()
+            if len(gem_bodies) == 1:
+                resp.status_code = 400
+                resp.text = 'Invalid JSON payload received. Unknown name "thinkingConfig"'
+            else:
+                resp.status_code = 200
+                resp.json.return_value = {"candidates": [{"content": {"parts": [{"text": "# Gem Ok"}]}}]}
+            return resp
+
+        json_mod = json
+        with patch("requests.Session.post", side_effect=_gem_post):
+            out_gem = drafter._draft_via_rest(
+                {
+                    "LLM_PROVIDER": "gemini",
+                    "LLM_API_KEY": gem_key,
+                    "LLM_MODEL": "gemini-2.5-pro",
+                    "LLM_REASONING_EFFORT": "xhigh",
+                },
+                "sys",
+                "usr",
+            )
+        self.assertEqual(out_gem, "# Gem Ok")
+        self.assertEqual(len(gem_bodies), 2)
+        self.assertEqual(gem_bodies[0]["generationConfig"]["thinkingConfig"]["thinkingLevel"], "HIGH")
+        self.assertNotIn("thinkingConfig", gem_bodies[1].get("generationConfig", {}))
+
+        # 3. Anthropic: xhigh -> output_config == {"effort": "max"}, retries on HTTP 400
+        ant_bodies: list[dict] = []
+
+        def _ant_post(url: str, *, headers=None, json=None, timeout=None, **kwargs):
+            ant_bodies.append(json_mod.loads(json_mod.dumps(json or {})))
+            resp = MagicMock()
+            if len(ant_bodies) == 1:
+                resp.status_code = 400
+                resp.text = "Extra inputs are not permitted: output_config"
+            else:
+                resp.status_code = 200
+                resp.json.return_value = {"content": [{"type": "text", "text": "# Ant Ok"}]}
+            return resp
+
+        with patch("requests.Session.post", side_effect=_ant_post):
+            out_ant = drafter._draft_via_rest(
+                {
+                    "LLM_PROVIDER": "anthropic",
+                    "LLM_API_KEY": ant_key,
+                    "LLM_MODEL": "claude-sonnet-4-20250514",
+                    "LLM_REASONING_EFFORT": "xhigh",
+                },
+                "sys",
+                "usr",
+            )
+        self.assertEqual(out_ant, "# Ant Ok")
+        self.assertEqual(len(ant_bodies), 2)
+        self.assertEqual(ant_bodies[0].get("output_config"), {"effort": "max"})
+        self.assertNotIn("output_config", ant_bodies[1])
+
+    def test_auto_detect_skips_expired_cli_and_supports_auto_env_key_fallback(self) -> None:
+        from builder_brief import ai_discovery, drafter
+
+        agy_cmd = "agy --input-format stream-json --output-format stream-json --disable-slash-commands"
+        fake_engines_cli = [
+            ai_discovery.DetectedEngine(
+                kind="cli",
+                id="agy",
+                vendor="Google",
+                label="Google Antigravity (agy)",
+                status="ready",
+                detail="Signed in",
+                command=agy_cmd,
+                env_var="",
+                rest_provider="",
+                base_url="",
+                supports_effort=True,
+                effort_levels=("low", "medium", "high", "xhigh"),
+            ),
+            ai_discovery.DetectedEngine(
+                kind="cli",
+                id="claude",
+                vendor="Anthropic",
+                label="Claude Code (claude)",
+                status="expired",
+                detail="OAuth expired",
+                command="claude -p",
+                env_var="",
+                rest_provider="",
+                base_url="",
+                supports_effort=True,
+                effort_levels=("low", "medium", "high", "max"),
+            ),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            u_dir = _seed_user_dir(Path(tmp))
+            with patch("builder_brief.drafter.discover_local_engines", return_value=fake_engines_cli):
+                self.assertEqual(
+                    drafter.resolve_effective_drafter(u_dir, env={"PATH": "/usr/bin"}),
+                    ("auto_agent_cmd", agy_cmd),
+                )
+
+            ds_key = "sk-" + "auto_deepseek_fallback_123456"
+            fake_engines_env = [
+                ai_discovery.DetectedEngine(
+                    kind="cli",
+                    id="claude",
+                    vendor="Anthropic",
+                    label="Claude Code (claude)",
+                    status="expired",
+                    detail="OAuth expired",
+                    command="claude -p",
+                    env_var="",
+                    rest_provider="",
+                    base_url="",
+                    supports_effort=True,
+                    effort_levels=("low", "medium", "high", "max"),
+                ),
+                ai_discovery.DetectedEngine(
+                    kind="env_key",
+                    id="deepseek",
+                    vendor="DeepSeek",
+                    label="DeepSeek (DEEPSEEK_API_KEY)",
+                    status="ready",
+                    detail="Detected from DEEPSEEK_API_KEY",
+                    command="",
+                    env_var="DEEPSEEK_API_KEY",
+                    rest_provider="openai",
+                    base_url="https://api.deepseek.com/v1",
+                    supports_effort=True,
+                    effort_levels=("low", "medium", "high"),
+                ),
+            ]
+            captured: list[dict] = []
+
+            def _ds_post(url: str, *, headers=None, json=None, timeout=None, **kwargs):
+                captured.append({"url": url, "headers": dict(headers or {}), "json": dict(json or {})})
+                resp = MagicMock()
+                resp.status_code = 200
+                resp.json.return_value = {"choices": [{"message": {"content": "# DeepSeek Auto Draft"}}]}
+                return resp
+
+            with patch("builder_brief.drafter.discover_local_engines", return_value=fake_engines_env):
+                self.assertEqual(
+                    drafter.resolve_effective_drafter(u_dir, env={"DEEPSEEK_API_KEY": ds_key}),
+                    ("auto_env_key", "deepseek"),
+                )
+                with patch("requests.Session.post", side_effect=_ds_post):
+                    draft_out = drafter.draft_from_payload(
+                        "x",
+                        _make_sample_payload("x"),
+                        env={"DEEPSEEK_API_KEY": ds_key, "PATH": ""},
+                    )
+            self.assertEqual(draft_out, "# DeepSeek Auto Draft")
+            self.assertEqual(len(captured), 1)
+            self.assertEqual(captured[0]["url"], "https://api.deepseek.com/v1/chat/completions")
+            self.assertEqual(captured[0]["headers"].get("Authorization"), f"Bearer {ds_key}")
+            self.assertEqual(captured[0]["json"].get("model"), "deepseek-chat")
+
+    def test_secret_redaction_covers_all_8_vendor_env_keys(self) -> None:
+        from builder_brief import drafter, io_utils
+
+        vendor_keys = (
+            "GEMINI_API_KEY",
+            "GOOGLE_API_KEY",
+            "ANTHROPIC_API_KEY",
+            "OPENAI_API_KEY",
+            "XAI_API_KEY",
+            "KIMI_API_KEY",
+            "MOONSHOT_API_KEY",
+            "ZAI_API_KEY",
+            "ZHIPU_API_KEY",
+            "DEEPSEEK_API_KEY",
+            "MINIMAX_API_KEY",
+        )
+        fake_env = {k: f"val_{k.lower()}_998877" for k in vendor_keys}
+        collected = drafter._collect_env_secrets(fake_env)
+        for k, v in fake_env.items():
+            self.assertIn(v, collected, msg=f"{k} missing from _collect_env_secrets")
+            msg = f"Failed call with {k}={v}"
+            self.assertNotIn(v, io_utils.redact_secrets(msg), msg=f"{k} not redacted by redact_secrets")
+            self.assertNotIn(v, io_utils.redact_secret_values(msg, *collected))
 
 
 if __name__ == "__main__":
