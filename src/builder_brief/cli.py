@@ -337,10 +337,6 @@ def _probe_youtube_free(video_id: str = "dQw4w9WgXcQ") -> str:
     return lang or "en"
 
 
-def _has_configured_drafter(u_dir: Path) -> bool:
-    return resolve_effective_drafter(u_dir) is not None
-
-
 def _run_live_signal_radar_with_progress(
     target: str,
     *,
