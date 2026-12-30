@@ -427,7 +427,8 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             # Verify exact ecosystem badge ordering (MiniMax & Z.ai after Kimi, followed by OpenClaw & Hermes Agent)
             badge_positions = [text.index(tok) for tok in ecosystem_badges]
             self.assertEqual(badge_positions, sorted(badge_positions), f"{fname} ecosystem badge order mismatch")
-            self.assertIn("badge/Antigravity-FAFAFA?style=flat-square&logo=data%3Aimage%2Fsvg%2Bxml", text, fname)
+            self.assertIn("badge/Antigravity-F5F6F8?style=flat-square&logo=data%3Aimage%2Fsvg%2Bxml", text, fname)
+            self.assertIn("badge/Z.ai-2D2D2D?style=flat-square&logo=data%3Aimage%2Fsvg%2Bxml", text, fname)
             for other_readme in readme_files:
                 if other_readme != fname:
                     self.assertIn(f"./{other_readme}", text, f"{fname} missing switcher link to {other_readme}")
