@@ -111,19 +111,13 @@
 
 ### 方法 A — AI Agent Skill として導入（推奨）
 
-**Claude Code、Codex、Cursor、Antigravity、OpenClaw** に対応（`AGENT_CMD` や REST 経由で DeepSeek、Kimi など任意のモデルでも動作）：
-
-```bash
-npx skills add hishirley421/awesome-builder-brief
-```
-
-導入後はエージェントにそのまま話しかけるだけです：
+ローカル端末を実行できる任意の AI エージェントのチャット欄（**Claude Code、Codex、Cursor、Antigravity** など）を開き、そのまま送信してください：
 
 ```text
-Awesome Builder Brief をセットアップして、最初のダイジェストを日本語で生成して。
+https://github.com/hishirley421/awesome-builder-brief のリポジトリ全体をスキルディレクトリへクローン・導入し、中の SKILL.md に従って独立環境と初期設定を整えたうえで、今日の日本語ダイジェストを 1 件生成してください。
 ```
 
-*（`npx` を使わない場合：そのままエージェントに `Install https://github.com/hishirley421/awesome-builder-brief as a skill, follow SKILL.md, and run my first digest.` と伝えてください。`SKILL.md` が専用の `.venv` を自動構築します。）*
+*（ターミナルから導入したい場合は `npx skills add hishirley421/awesome-builder-brief` を実行後、エージェントに `SKILL.md` に沿ってセットアップと初回生成を依頼してください。）*
 
 ### エージェントと会話してカスタマイズ
 

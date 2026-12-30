@@ -111,19 +111,13 @@
 
 ### 方式 A — 安裝為 AI Agent Skill（推薦）
 
-支援 **Claude Code、Codex、Cursor、Antigravity 與 OpenClaw**（亦可透過 `AGENT_CMD` 或 REST 串接 DeepSeek、Kimi 等任何模型）：
-
-```bash
-npx skills add hishirley421/awesome-builder-brief
-```
-
-安裝完成後，只要對你的 Agent 說一句：
+開啟任意具備本機終端機能力的 AI Agent 對話框（如 **Claude Code、Codex、Cursor、Antigravity** 等），直接發送：
 
 ```text
-幫我設定 Awesome Builder Brief，並產出第一份繁體中文早報。
+請將 https://github.com/hishirley421/awesome-builder-brief 完整複製安裝到你的技能目錄，閱讀倉庫內的 SKILL.md 自動建立獨立環境並完成設定，先幫我產出今天的繁體中文簡報。
 ```
 
-*（不想用 `npx`？直接貼上這句給你的 Agent：`Install https://github.com/hishirley421/awesome-builder-brief as a skill, follow SKILL.md, and run my first digest.` —— `SKILL.md` 會自動建立獨立 `.venv` 環境。）*
+*（習慣終端機命令列安裝也可先執行 `npx skills add hishirley421/awesome-builder-brief`，再請 Agent 依 `SKILL.md` 完成設定並產出簡報。）*
 
 ### 用自然語言隨時微調
 

@@ -111,19 +111,13 @@
 
 ### 方式 A — 一键安装为 AI Agent Skill（推荐）
 
-支持 **Claude Code、Codex、Cursor、Antigravity 与 OpenClaw**（亦可通过 `AGENT_CMD` 或 REST 接入 DeepSeek、Kimi 等任意模型）：
-
-```bash
-npx skills add hishirley421/awesome-builder-brief
-```
-
-安装后只需对你的 Agent 说一句话：
+打开任意具备本地终端能力的 AI Agent 对话框（如 **Claude Code、Codex、Cursor、Antigravity** 等），直接发送：
 
 ```text
-帮我配置 Awesome Builder Brief，先跑一份今天的中文简报。
+请把 https://github.com/hishirley421/awesome-builder-brief 完整克隆安装到你的技能目录，阅读仓库里的 SKILL.md 自动创建独立环境并完成配置，先帮我跑一份今天的中文简报。
 ```
 
-*（不用 `npx` 也可以：直接把这句话发给 Agent——`帮我安装 https://github.com/hishirley421/awesome-builder-brief 技能，阅读 SKILL.md 并帮我跑通第一份中文简报`，`SKILL.md` 会自动创建独立 `.venv`，无需手动敲环境命令。）*
+*（习惯终端命令行安装也可先运行 `npx skills add hishirley421/awesome-builder-brief`，再让 Agent 按 `SKILL.md` 完成配置并生成简报。）*
 
 ### 像聊天一样随时调整
 

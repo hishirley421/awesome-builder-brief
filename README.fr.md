@@ -111,19 +111,13 @@ Exemples réels générés par le pipeline (cliquez sur une vignette pour affich
 
 ### Option A — Installer comme Skill pour agent IA (Recommandé)
 
-Compatible avec **Claude Code, Codex, Cursor, Antigravity et OpenClaw** (ainsi que DeepSeek, Kimi ou tout autre modèle via `AGENT_CMD` ou REST) :
-
-```bash
-npx skills add hishirley421/awesome-builder-brief
-```
-
-Demandez ensuite simplement à votre agent :
+Ouvrez n'importe quel chat d'agent IA disposant d'un terminal local (comme **Claude Code, Codex, Cursor, Antigravity**, etc.) et envoyez :
 
 ```text
-Configure Awesome Builder Brief et génère mon premier brief en français.
+Clone et installe l'intégralité du dépôt https://github.com/hishirley421/awesome-builder-brief dans ton dossier de skills, suis le fichier SKILL.md pour créer l'environnement isolé et la configuration, puis génère mon premier brief du jour en français.
 ```
 
-*(Sans `npx` ? Collez ceci dans votre agent : `Install https://github.com/hishirley421/awesome-builder-brief as a skill, follow SKILL.md, and run my first digest.` — `SKILL.md` initialise son propre environnement `.venv` automatiquement.)*
+*(Vous préférez le terminal ? Exécutez `npx skills add hishirley421/awesome-builder-brief`, puis demandez à votre agent de suivre `SKILL.md` et de générer votre premier brief.)*
 
 ### Pilotez votre veille en langage naturel
 

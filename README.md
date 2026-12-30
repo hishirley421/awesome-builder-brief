@@ -111,19 +111,13 @@ Real generated outputs (click any cover to view the full-resolution sheet inline
 
 ### Option A — Install as an AI Agent Skill (Recommended)
 
-Works with **Claude Code, Codex, Cursor, Antigravity, and OpenClaw** (plus DeepSeek, Kimi, or any model via `AGENT_CMD` or REST):
-
-```bash
-npx skills add hishirley421/awesome-builder-brief
-```
-
-Then just tell your agent:
+Open any AI agent chat with local terminal access (such as **Claude Code, Codex, Cursor, Antigravity**, etc.) and send:
 
 ```text
-Set up Awesome Builder Brief and run my first digest.
+Clone and install the full https://github.com/hishirley421/awesome-builder-brief repository into your skills directory, follow SKILL.md to set up its isolated environment and config, and run my first English digest for today.
 ```
 
-*(Prefer not to use `npx`? Paste this directly into your agent: `Install https://github.com/hishirley421/awesome-builder-brief as a skill, follow SKILL.md, and run my first digest.` — `SKILL.md` bootstraps its isolated `.venv` automatically.)*
+*(Prefer a terminal command? Run `npx skills add hishirley421/awesome-builder-brief`, then ask your agent to follow `SKILL.md` and run your first digest.)*
 
 ### Talk to Your Agent
 
