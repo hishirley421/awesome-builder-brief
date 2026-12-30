@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import stat
 import subprocess
 import tempfile
@@ -16,6 +17,10 @@ from builder_brief import ai_discovery
 
 class TestAiDiscovery(unittest.TestCase):
     def _make_fake_bin(self, bin_dir: Path, name: str) -> Path:
+        if os.name == "nt":
+            path = bin_dir / f"{name}.cmd"
+            path.write_text("@echo off\r\nexit /b 0\r\n", encoding="utf-8")
+            return path
         path = bin_dir / name
         path.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
         path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
@@ -59,7 +64,7 @@ class TestAiDiscovery(unittest.TestCase):
             self._make_fake_bin(bin_dir, "claude")
 
             def _fake_run(cmd, **kwargs):
-                exe = Path(cmd[0]).name
+                exe = Path(cmd[0]).stem.lower()
                 if exe == "agy":
                     return subprocess.CompletedProcess(
                         cmd,
@@ -77,6 +82,8 @@ class TestAiDiscovery(unittest.TestCase):
                 raise AssertionError(f"Unexpected command: {cmd}")
 
             env = {"PATH": str(bin_dir), "HOME": tmp}
+            if os.name == "nt":
+                env["PATHEXT"] = ".CMD;.EXE;.BAT"
             with mock.patch("builder_brief.ai_discovery.subprocess.run", side_effect=_fake_run):
                 engines = ai_discovery.discover_local_engines(env=env, check_auth=True)
 
@@ -89,7 +96,7 @@ class TestAiDiscovery(unittest.TestCase):
 
             # Also verify non-zero exit with expired message marks claude expired
             def _fake_run_exit1(cmd, **kwargs):
-                exe = Path(cmd[0]).name
+                exe = Path(cmd[0]).stem.lower()
                 if exe == "agy":
                     return subprocess.CompletedProcess(cmd, 0, stdout="Signed in\n", stderr="")
                 return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="OAuth session expired")
@@ -295,6 +302,8 @@ class TestAiDiscovery(unittest.TestCase):
                 stderr="Error: token refresh failed (HTTP 401)",
             )
             env = {"PATH": str(bin_dir), "HOME": str(tmp_path)}
+            if os.name == "nt":
+                env["PATHEXT"] = ".CMD;.EXE;.BAT"
             with mock.patch("builder_brief.ai_discovery.subprocess.run", return_value=fake_codex_err):
                 engines = ai_discovery.discover_local_engines(env=env, check_auth=True)
 
@@ -454,6 +463,11 @@ class TestAiDiscovery(unittest.TestCase):
         # 8. MiniMax
         self.assertEqual(fn("minimax", "MiniMax-M3.1-Flash"), ("low", "medium", "high", "xhigh", "max"))
         self.assertEqual(fn("minimax", "MiniMax-M2.5"), ())
+
+    def test_discover_local_engines_survives_missing_home_directory(self) -> None:
+        with mock.patch("builder_brief.ai_discovery.Path.home", side_effect=RuntimeError("Could not determine home directory.")):
+            engines = ai_discovery.discover_local_engines(env={}, check_auth=False)
+        self.assertEqual(engines, [])
 
 
 if __name__ == "__main__":

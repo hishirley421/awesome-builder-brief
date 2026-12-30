@@ -341,6 +341,7 @@ class TestConfigWizard(unittest.TestCase):
         self.assertIn("of 40", strip_ansi(raw))
         self.assertIn("model #25", strip_ansi(raw))
 
+    @unittest.skipIf(os.name == "nt", "POSIX select() on os.pipe() is not supported on Windows")
     def test_read_key_posix_drains_extended_csi_sequences(self) -> None:
         r_fd, w_fd = os.pipe()
         try:
@@ -373,7 +374,7 @@ class TestConfigWizard(unittest.TestCase):
                 "7\n"                        # Custom language
                 "bilingual:\n"               # invalid -> re-prompt
                 "ja\n"                       # valid language
-                "Asia/Shangai\n"             # typo timezone -> re-prompt
+                "Mars/Olympus\n"             # invalid timezone -> re-prompt
                 "Asia/Shanghai\n"            # valid timezone
                 "9\n"                        # Custom API Key / Base URL
                 "1\n"                        # openai protocol
@@ -402,6 +403,7 @@ class TestConfigWizard(unittest.TestCase):
             self.assertEqual(env_saved["LLM_BASE_URL"], "https://api.example.com/v1")
             self.assertEqual(env_saved["LLM_API_KEY"], key_ok)
 
+    @unittest.skipIf(os.name == "nt", "POSIX select() on os.pipe() is not supported on Windows")
     def test_read_masked_secret_posix_echoes_stars_handles_backspace_and_strips_bracketed_paste(self) -> None:
         r_fd, w_fd = os.pipe()
         out = io.StringIO()

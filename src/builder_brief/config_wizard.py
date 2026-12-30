@@ -354,6 +354,24 @@ def select_option(
         out_stream.flush()
 
 
+_IANA_AREAS = frozenset(
+    {
+        "Africa",
+        "America",
+        "Antarctica",
+        "Arctic",
+        "Asia",
+        "Atlantic",
+        "Australia",
+        "Etc",
+        "Europe",
+        "Indian",
+        "Pacific",
+    }
+)
+_IANA_PART_RE = re.compile(r"^[A-Za-z0-9_+-]+$")
+
+
 def _validate_timezone_input(raw: str) -> str:
     clean = (raw or "").strip()
     if not clean or any(ord(c) < 32 or ord(c) == 127 for c in clean):
@@ -371,14 +389,25 @@ def _validate_timezone_input(raw: str) -> str:
     if clean in _SHANGHAI_ALIASES:
         return clean
     if ZoneInfo is not None:
+        tzdata_available = True
         try:
-            ZoneInfo(clean)
-            return clean
-        except (ZoneInfoNotFoundError, KeyError, ValueError) as exc:
-            raise ValueError(
-                f"Unknown timezone {clean!r} (expected IANA name like Asia/Shanghai, America/Los_Angeles, or UTC)."
-            ) from exc
-    return clean
+            ZoneInfo("UTC")
+        except (ZoneInfoNotFoundError, KeyError, ValueError):
+            tzdata_available = False
+        if tzdata_available:
+            try:
+                ZoneInfo(clean)
+                return clean
+            except (ZoneInfoNotFoundError, KeyError, ValueError) as exc:
+                raise ValueError(
+                    f"Unknown timezone {clean!r} (expected IANA name like Asia/Shanghai, America/Los_Angeles, or UTC)."
+                ) from exc
+    parts = clean.split("/")
+    if 2 <= len(parts) <= 3 and parts[0] in _IANA_AREAS and all(_IANA_PART_RE.match(p) for p in parts[1:]):
+        return clean
+    raise ValueError(
+        f"Unknown timezone {clean!r} (expected IANA name like Asia/Shanghai, America/Los_Angeles, or UTC)."
+    )
 
 
 def _validate_base_url_input(raw: str) -> str:

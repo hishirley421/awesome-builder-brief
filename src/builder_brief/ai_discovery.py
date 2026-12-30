@@ -600,9 +600,17 @@ def _kimi_config_has_auth(path: Path) -> bool:
         return False
 
 
-def _resolve_home_dir(env_map: Mapping[str, str]) -> Path:
+def _resolve_home_dir(env_map: Mapping[str, str]) -> Path | None:
     raw = (env_map.get("HOME") or env_map.get("USERPROFILE") or "").strip()
-    return Path(raw).expanduser() if raw else Path.home()
+    if raw:
+        try:
+            return Path(raw).expanduser()
+        except RuntimeError:
+            return Path(raw)
+    try:
+        return Path.home()
+    except RuntimeError:
+        return None
 
 
 def _collect_provider_secrets(env_map: Mapping[str, str]) -> tuple[str, ...]:
@@ -641,7 +649,7 @@ def _probe_cli_auth(
     spec: CliSpec,
     binary_path: str,
     env_map: Mapping[str, str],
-    home_dir: Path,
+    home_dir: Path | None,
     timeout: float,
     secrets: tuple[str, ...],
 ) -> tuple[str, str]:
@@ -689,20 +697,21 @@ def _probe_cli_auth(
                 return ("ready", summary or "Signed in")
             if not any(tok in low for tok in _CODEX_UNSUPPORTED_SUBCMD_HINTS):
                 return ("expired", summary or "Not signed in (run `codex login`)")
-        if _has_nonempty_file(home_dir / ".codex" / "auth.json"):
+        if home_dir is not None and _has_nonempty_file(home_dir / ".codex" / "auth.json"):
             return ("ready", "Credentials found (~/.codex/auth.json)")
         return ("expired", "Not signed in (run `codex login`)")
 
     if spec.id == "gemini":
-        if _has_nonempty_file(home_dir / ".gemini" / "oauth_creds.json"):
+        if home_dir is not None and _has_nonempty_file(home_dir / ".gemini" / "oauth_creds.json"):
             return ("ready", "Signed in (~/.gemini/oauth_creds.json)")
         if (env_map.get("GEMINI_API_KEY") or env_map.get("GOOGLE_API_KEY") or "").strip():
             return ("ready", "Authenticated via Gemini API key")
         return ("unauthenticated", "Not signed in (run `gemini` or set GEMINI_API_KEY)")
 
     if spec.id == "kimi":
-        if _has_nonempty_file(home_dir / ".kimi" / "credentials.json") or _kimi_config_has_auth(
-            home_dir / ".kimi" / "config.json"
+        if home_dir is not None and (
+            _has_nonempty_file(home_dir / ".kimi" / "credentials.json")
+            or _kimi_config_has_auth(home_dir / ".kimi" / "config.json")
         ):
             return ("ready", "Credentials found (~/.kimi)")
         if (env_map.get("KIMI_API_KEY") or env_map.get("MOONSHOT_API_KEY") or "").strip():
