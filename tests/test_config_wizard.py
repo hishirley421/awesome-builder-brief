@@ -85,16 +85,29 @@ class TestConfigWizard(unittest.TestCase):
             ),
         ]
 
+        agy_live_models = [
+            ("gemini-4-neon-high", "Gemini Neon (High)"),
+            ("gemini-4-neon-xhigh", "Gemini Neon (XHigh)"),
+            ("gemini-4-neon-medium", "Gemini Neon (Medium)"),
+            ("gemini-4-neon-low", "Gemini Neon (Low)"),
+            ("gemini-4-carbon-high", "Gemini Carbon (High)"),
+            ("gemini-4-carbon-medium", "Gemini Carbon (Medium)"),
+            ("gemini-4-carbon-low", "Gemini Carbon (Low)"),
+            ("gemini-helium-high", "Gemini Helium (High)"),
+            ("gemini-4-helium-xhigh", "Gemini Helium (XHigh)"),
+            ("gemini-pro-orchestrator-neon", "Orchestrator (Neon)"),
+        ]
+
         with tempfile.TemporaryDirectory() as tmp:
             u_dir = Path(tmp) / "user"
-            # Run 1: select zh (1), accept detected TZ (""), pick agy (""), pick follow CLI default (""), pick default effort ("")
-            in_default = io.StringIO("1\n\n\n\n\n")
+            # Run 1: select zh (1), accept detected TZ (""), pick agy (""), pick follow CLI default ("") -> skips Step 4
+            in_default = io.StringIO("1\n\n\n\n")
             out_default = io.StringIO()
             with mock.patch("builder_brief.config_wizard.detect_local_timezone", return_value="Asia/Shanghai"), mock.patch(
                 "builder_brief.config_wizard.discover_local_engines", return_value=fake_engines
             ), mock.patch(
                 "builder_brief.config_wizard.fetch_cli_models",
-                return_value=[("gemini-4-neon-high", "Gemini Neon (High)")],
+                return_value=agy_live_models,
             ):
                 rc1 = config_wizard.run_config_wizard(
                     u_dir,
@@ -112,40 +125,81 @@ class TestConfigWizard(unittest.TestCase):
             self.assertEqual(env1.get("AGENT_CMD"), agy_base)
             self.assertNotIn("LLM_API_KEY", env1)
             self.assertIn("brief doctor", out_default.getvalue())
+            self.assertIn("efforts: low / medium / high / xhigh", out_default.getvalue())
+            self.assertIn("efforts: low / medium / high", out_default.getvalue())
 
-            # Run 2: keep zh (""), keep TZ (""), pick agy ("1"), pick gemini-4-neon-high ("2"), pick xhigh ("5")
-            in_explicit = io.StringIO("\n\n1\n2\n5\n")
-            out_explicit = io.StringIO()
+            # Run 2: pick Gemini Carbon (3) -> Step 4 ONLY offers low/medium/high (NO xhigh!), pick high (3) -> exact ID, NO --effort
+            in_carbon = io.StringIO("\n\n1\n3\n3\n")
+            out_carbon = io.StringIO()
             with mock.patch("builder_brief.config_wizard.discover_local_engines", return_value=fake_engines), mock.patch(
                 "builder_brief.config_wizard.fetch_cli_models",
-                return_value=[("gemini-4-neon-high", "Gemini Neon (High)")],
+                return_value=agy_live_models,
             ):
                 rc2 = config_wizard.run_config_wizard(
                     u_dir,
-                    input_stream=in_explicit,
-                    output_stream=out_explicit,
+                    input_stream=in_carbon,
+                    output_stream=out_carbon,
                     env={"PATH": "/usr/local/bin"},
                 )
 
-            self.assertEqual(rc2, 0)
+            self.assertEqual(rc2, 0, msg=out_carbon.getvalue())
             env2 = config.load_env_file(u_dir / ".env")
+            self.assertEqual(env2.get("AGENT_CMD"), f"{agy_base} --model gemini-4-carbon-high")
+            step4_part = out_carbon.getvalue().split("Step 4/4")[-1]
+            self.assertNotIn("xhigh", step4_part)
+
+            # Run 3: pick Gemini Helium (4) -> pick xhigh (2) -> maps to exact irregular ID gemini-4-helium-xhigh
+            in_helium = io.StringIO("\n\n1\n4\n2\n")
+            out_helium = io.StringIO()
+            with mock.patch("builder_brief.config_wizard.discover_local_engines", return_value=fake_engines), mock.patch(
+                "builder_brief.config_wizard.fetch_cli_models",
+                return_value=agy_live_models,
+            ):
+                rc3 = config_wizard.run_config_wizard(
+                    u_dir,
+                    input_stream=in_helium,
+                    output_stream=out_helium,
+                    env={"PATH": "/usr/local/bin"},
+                )
+            self.assertEqual(rc3, 0, msg=out_helium.getvalue())
             self.assertEqual(
-                env2.get("AGENT_CMD"),
-                f"{agy_base} --model gemini-4-neon-high --effort xhigh",
+                config.load_env_file(u_dir / ".env").get("AGENT_CMD"),
+                f"{agy_base} --model gemini-4-helium-xhigh",
+            )
+
+            # Run 4: pick Orchestrator (Neon) (5) -> fixed effort, skips Step 4 completely
+            in_orch = io.StringIO("\n\n1\n5\n")
+            out_orch = io.StringIO()
+            with mock.patch("builder_brief.config_wizard.discover_local_engines", return_value=fake_engines), mock.patch(
+                "builder_brief.config_wizard.fetch_cli_models",
+                return_value=agy_live_models,
+            ):
+                rc4 = config_wizard.run_config_wizard(
+                    u_dir,
+                    input_stream=in_orch,
+                    output_stream=out_orch,
+                    env={"PATH": "/usr/local/bin"},
+                )
+            self.assertEqual(rc4, 0, msg=out_orch.getvalue())
+            self.assertNotIn("Step 4/4", out_orch.getvalue())
+            self.assertEqual(
+                config.load_env_file(u_dir / ".env").get("AGENT_CMD"),
+                f"{agy_base} --model gemini-pro-orchestrator-neon",
             )
 
     def test_wizard_no_cli_uses_8_provider_preset_live_models_and_effort(self) -> None:
         ds_secret = "sk-" + "deepseek-test-12345"
         with tempfile.TemporaryDirectory() as tmp:
             u_dir = Path(tmp) / "user"
-            # Language: 2 (en), TZ: "" (UTC), Provider: 7 (DeepSeek), Key, Model: 2 (deepseek-reasoner), Effort: 4 (high)
+            # Language: 2 (en), TZ: "" (UTC), Provider: 7 (DeepSeek), Key, Model: 2 (deepseek-v4-pro), Effort: 4 (high)
+            # DeepSeek V4 efforts: 1=Follow default, 2=none, 3=low, 4=high, 5=max
             inp = io.StringIO(f"2\n\n7\n{ds_secret}\n2\n4\n")
             out = io.StringIO()
             with mock.patch("builder_brief.config_wizard.detect_local_timezone", return_value="UTC"), mock.patch(
                 "builder_brief.config_wizard.discover_local_engines", return_value=[]
             ), mock.patch(
                 "builder_brief.config_wizard.fetch_rest_models",
-                return_value=["deepseek-chat", "deepseek-reasoner"],
+                return_value=["deepseek-flash", "deepseek-v4-pro"],
             ):
                 rc = config_wizard.run_config_wizard(
                     u_dir,
@@ -154,12 +208,13 @@ class TestConfigWizard(unittest.TestCase):
                     env={"PATH": ""},
                 )
 
-            self.assertEqual(rc, 0)
+            self.assertEqual(rc, 0, msg=out.getvalue())
+            self.assertIn("efforts: none / low / high / max", out.getvalue())
             env_map = config.load_env_file(u_dir / ".env")
             self.assertEqual(env_map["LLM_PROVIDER"], "openai")
             self.assertEqual(env_map["LLM_BASE_URL"], "https://api.deepseek.com/v1")
             self.assertEqual(env_map["LLM_API_KEY"], ds_secret)
-            self.assertEqual(env_map["LLM_MODEL"], "deepseek-reasoner")
+            self.assertEqual(env_map["LLM_MODEL"], "deepseek-v4-pro")
             self.assertEqual(env_map["LLM_REASONING_EFFORT"], "high")
             self.assertNotIn("AGENT_CMD", env_map)
 
@@ -415,18 +470,21 @@ class TestConfigWizard(unittest.TestCase):
             self.assertEqual(env_ds["LLM_API_KEY"], good_half)
             self.assertEqual(env_ds["LLM_MODEL"], "deepseek-v4-pro")
 
-            # 2. Kimi CN key auto-resolves LLM_BASE_URL to https://api.moonshot.cn/v1
+            # 2. Kimi CN key auto-resolves LLM_BASE_URL to https://api.moonshot.cn/v1; kimi-k2.5 has fixed effort -> skips Step 4
             kimi_key = "sk-" + ("b" * 32)
-            inp_km = io.StringIO(f"1\n\n5\n{kimi_key}\n1\n1\n")
+            inp_km = io.StringIO(f"1\n\n5\n{kimi_key}\n1\n")
             out_km = io.StringIO()
             with mock.patch("builder_brief.config_wizard.discover_local_engines", return_value=[]), mock.patch(
                 "builder_brief.config_wizard.probe_rest_models", side_effect=_fake_probe
             ):
                 rc_km = config_wizard.run_config_wizard(u_dir, input_stream=inp_km, output_stream=out_km, env={"PATH": ""})
             self.assertEqual(rc_km, 0, msg=out_km.getvalue())
+            self.assertIn("fixed effort", out_km.getvalue())
+            self.assertNotIn("Step 4/4", out_km.getvalue())
             env_km = config.load_env_file(u_dir / ".env")
             self.assertEqual(env_km["LLM_BASE_URL"], "https://api.moonshot.cn/v1")
             self.assertEqual(env_km["LLM_MODEL"], "kimi-k2.5")
+            self.assertNotIn("LLM_REASONING_EFFORT", env_km)
 
 
 if __name__ == "__main__":

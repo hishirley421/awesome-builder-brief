@@ -336,6 +336,7 @@ def _wrap_styled_text(text: str, max_width: int) -> list[str]:
         pos = match.end()
     _emit_plain(raw[pos:])
 
+    no_line_start = frozenset("，。、；：！？）》】」』”’·…—.,;:!?)%]}")
     lines: list[str] = []
     cur: list[str] = []
     cur_w = 0
@@ -358,10 +359,28 @@ def _wrap_styled_text(text: str, max_width: int) -> list[str]:
             cur_w += cw
             continue
 
+        plain_chunk = strip_ansi(chunk)
+        is_no_start = len(plain_chunk) == 1 and plain_chunk in no_line_start
+        carried: list[str] = []
+        if is_no_start and cur:
+            while cur and cur[-1] == " ":
+                cur.pop()
+            if len(cur) > 1:
+                tail_tok = cur[-1]
+                tail_w = _display_width(tail_tok)
+                if tail_w + cw <= budget:
+                    cur.pop()
+                    carried = [tail_tok]
+
         if cur:
             lines.append("".join(cur).rstrip())
             cur = []
             cur_w = 0
+
+        if carried:
+            cur = [*carried, chunk]
+            cur_w = sum(_display_width(x) for x in cur)
+            continue
 
         if cw <= budget:
             cur.append(chunk)

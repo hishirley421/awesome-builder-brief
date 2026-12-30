@@ -613,6 +613,19 @@ class TestTerminalUI(unittest.TestCase):
             ok, errs = verify_digest_markdown("morning", md, payload, check_urls=True)
             self.assertTrue(ok, f"Live radar markdown failed verifier for {lang}: {errs}")
 
+    def test_wrap_styled_text_prevents_cjk_leading_punctuation_orphans(self) -> None:
+        from builder_brief.terminal_ui import _display_width, _wrap_styled_text, strip_ansi
+
+        # Craft lines where '。' and '，' fall right after column budget (20 display cols = 10 CJK chars)
+        text = "一二三四五六七八九十。甲乙丙丁戊己庚辛壬癸，测试结尾！"
+        wrapped = _wrap_styled_text(text, 20)
+        self.assertGreaterEqual(len(wrapped), 2)
+        forbidden_starts = tuple("，。、；：！？）》】」』”’.,;:!?")
+        for line in wrapped:
+            plain = strip_ansi(line)
+            self.assertLessEqual(_display_width(plain), 20, f"Overflowed line: {plain!r}")
+            self.assertFalse(plain.startswith(forbidden_starts), f"Leading punctuation orphan: {plain!r}")
+
 
 if __name__ == "__main__":
     unittest.main()

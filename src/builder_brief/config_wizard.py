@@ -17,14 +17,17 @@ from urllib.parse import urlsplit
 from builder_brief.ai_discovery import (
     PROVIDER_CATALOG,
     DetectedEngine,
+    ModelFamily,
     ModelProbeResult,
     ProviderPreset,
     build_cli_agent_cmd,
     discover_local_engines,
     fetch_cli_models,
     fetch_rest_models,
+    group_model_families,
     normalize_effort,
     probe_rest_models,
+    resolve_model_effort_levels,
 )
 from builder_brief.config import _coerce_config_value, load_config, load_env_file, save_config
 from builder_brief.io_utils import _OFFSET_TZ_RE, _SHANGHAI_ALIASES, atomic_write_text
@@ -654,15 +657,60 @@ def update_env_file(user_dir: Path, updates: Mapping[str, str | None]) -> Path:
     return env_path
 
 
+def _format_family_hint(family: ModelFamily, *, show_model_id: bool = False) -> str:
+    if family.effort_levels:
+        eff_txt = f"efforts: {' / '.join(family.effort_levels)}"
+        if show_model_id and not family.variant_ids and family.default_model_id != family.label:
+            return f"{family.default_model_id} · {eff_txt}"
+        return eff_txt
+    if show_model_id and family.default_model_id != family.label:
+        return f"{family.default_model_id} · fixed effort"
+    return "fixed effort"
+
+
 def _choose_thinking_effort(
     effort_levels: Sequence[str],
     *,
+    model_label: str = "",
+    variant_ids: Sequence[tuple[str, str]] = (),
     input_stream: Any,
     output_stream: Any,
     color: bool,
-) -> str | None:
+) -> tuple[str, str] | None:
+    """Return ``(chosen_effort, resolved_variant_model_id)`` or ``None`` if cancelled."""
     if not effort_levels:
-        return ""
+        return ("", "")
+
+    title = f"Step 4/4 — Thinking Effort ({model_label})" if model_label else "Step 4/4 — Thinking Effort"
+
+    if variant_ids:
+        variant_map = dict(variant_ids)
+        opts = [
+            MenuOption(
+                value=lvl,
+                label=lvl,
+                hint=variant_map.get(lvl, ""),
+            )
+            for lvl in effort_levels
+        ]
+        default_idx = 0
+        for pref in ("high", "medium", "low"):
+            if pref in effort_levels:
+                default_idx = list(effort_levels).index(pref)
+                break
+        picked = select_option(
+            title,
+            opts,
+            default_index=default_idx,
+            input_stream=input_stream,
+            output_stream=output_stream,
+            color=color,
+        )
+        if picked is None:
+            return None
+        chosen_lvl = opts[picked].value
+        return (chosen_lvl, variant_map.get(chosen_lvl, ""))
+
     opts = [
         MenuOption(
             value="",
@@ -672,7 +720,7 @@ def _choose_thinking_effort(
         *(MenuOption(value=lvl, label=lvl) for lvl in effort_levels),
     ]
     picked = select_option(
-        "Step 4/4 — Thinking Effort",
+        title,
         opts,
         default_index=0,
         input_stream=input_stream,
@@ -681,7 +729,7 @@ def _choose_thinking_effort(
     )
     if picked is None:
         return None
-    return normalize_effort(opts[picked].value)
+    return (normalize_effort(opts[picked].value), "")
 
 
 def _looks_doubled_key(api_key: str) -> bool:
@@ -714,15 +762,17 @@ def _probe_provider_models(
 
 def _choose_rest_model(
     *,
+    provider_id: str,
     rest_provider: str,
     api_key: str,
     base_url: str,
     fallback_models: Sequence[str],
+    default_effort_levels: Sequence[str],
     input_stream: Any,
     output_stream: Any,
     color: bool,
     preloaded_models: Sequence[str] | None = None,
-) -> str | None:
+) -> ModelFamily | None:
     if preloaded_models is not None:
         live_models = list(preloaded_models)
     else:
@@ -730,15 +780,30 @@ def _choose_rest_model(
     candidates = live_models if live_models else list(fallback_models)
 
     if not candidates:
-        return _prompt_text(
+        manual = _prompt_text(
             "Step 3/4 — Model ID",
             input_stream=input_stream,
             output_stream=output_stream,
         )
+        if not manual:
+            return None
+        effs = resolve_model_effort_levels(provider_id, manual, default_levels=default_effort_levels)
+        return ModelFamily(label=manual, default_model_id=manual, effort_levels=effs)
 
-    source_hint = "live /models" if live_models else "preset"
+    families = group_model_families(
+        [(m, m) for m in candidates],
+        provider_or_cli_id=provider_id,
+        default_effort_levels=default_effort_levels,
+    )
     opts = [
-        *(MenuOption(value=m, label=m, hint=source_hint if idx == 0 else "") for idx, m in enumerate(candidates)),
+        *(
+            MenuOption(
+                value=f"fam:{idx}",
+                label=fam.label,
+                hint=_format_family_hint(fam, show_model_id=False),
+            )
+            for idx, fam in enumerate(families)
+        ),
         MenuOption(value="__custom_model__", label="Enter custom model ID..."),
     ]
     picked = select_option(
@@ -753,12 +818,16 @@ def _choose_rest_model(
         return None
     chosen = opts[picked].value
     if chosen == "__custom_model__":
-        return _prompt_text(
+        manual = _prompt_text(
             "Enter model ID",
             input_stream=input_stream,
             output_stream=output_stream,
         )
-    return chosen
+        if not manual:
+            return None
+        effs = resolve_model_effort_levels(provider_id, manual, default_levels=default_effort_levels)
+        return ModelFamily(label=manual, default_model_id=manual, effort_levels=effs)
+    return families[int(chosen.split(":", 1)[1])]
 
 
 def _configure_api_provider(
@@ -858,27 +927,40 @@ def _configure_api_provider(
             output_stream.flush()
         break
 
-    chosen_model = _choose_rest_model(
+    chosen_family = _choose_rest_model(
+        provider_id=preset.id if preset is not None else "custom",
         rest_provider=rest_provider,
         api_key=api_key,
         base_url=base_url,
         fallback_models=fallback_models,
+        default_effort_levels=effort_levels,
         input_stream=input_stream,
         output_stream=output_stream,
         color=color,
         preloaded_models=live_models,
     )
-    if not chosen_model:
+    if chosen_family is None:
         return None
 
-    chosen_effort = _choose_thinking_effort(
-        effort_levels,
+    effort_choice = _choose_thinking_effort(
+        chosen_family.effort_levels,
+        model_label=chosen_family.label,
+        variant_ids=chosen_family.variant_ids,
         input_stream=input_stream,
         output_stream=output_stream,
         color=color,
     )
-    if chosen_effort is None:
+    if effort_choice is None:
         return None
+    chosen_effort, resolved_variant_id = effort_choice
+    if chosen_family.variant_ids and resolved_variant_id:
+        chosen_model = resolved_variant_id
+        saved_effort = ""
+        effort_note = ""
+    else:
+        chosen_model = chosen_family.default_model_id
+        saved_effort = chosen_effort
+        effort_note = f", effort={chosen_effort}" if chosen_effort else ""
 
     env_updates: dict[str, str | None] = {
         "AGENT_CMD": None,
@@ -887,9 +969,8 @@ def _configure_api_provider(
         "LLM_BASE_URL": base_url,
         "LLM_API_KEY": api_key,
         "LLM_MODEL": chosen_model,
-        "LLM_REASONING_EFFORT": chosen_effort or None,
+        "LLM_REASONING_EFFORT": saved_effort or None,
     }
-    effort_note = f", effort={chosen_effort}" if chosen_effort else ""
     summary = f"{display_label} ({chosen_model}{effort_note})"
     return env_updates, summary
 
@@ -907,6 +988,11 @@ def _configure_detected_engine(
             output_stream.write(_style("Loading live models from agy...\n", "2", color=color))
             output_stream.flush()
         cli_models = fetch_cli_models(engine.id, env=eff_env)
+        families = group_model_families(
+            cli_models,
+            provider_or_cli_id=engine.id,
+            default_effort_levels=engine.effort_levels,
+        )
         model_opts: list[MenuOption] = [
             MenuOption(
                 value="__default__",
@@ -914,8 +1000,14 @@ def _configure_detected_engine(
                 hint="Omits --model so CLI tracks your active choice",
             )
         ]
-        for mid, label in cli_models:
-            model_opts.append(MenuOption(value=mid, label=label, hint=mid if label != mid else ""))
+        for idx, fam in enumerate(families):
+            model_opts.append(
+                MenuOption(
+                    value=f"fam:{idx}",
+                    label=fam.label,
+                    hint=_format_family_hint(fam, show_model_id=True),
+                )
+            )
         model_opts.append(MenuOption(value="__custom_model__", label="Enter custom model ID..."))
 
         picked = select_option(
@@ -929,24 +1021,50 @@ def _configure_detected_engine(
         if picked is None:
             return None
         raw_model = model_opts[picked].value
+        chosen_model = ""
+        chosen_effort = ""
         if raw_model == "__default__":
             chosen_model = ""
+            chosen_effort = ""
         elif raw_model == "__custom_model__":
             custom_m = _prompt_text("Enter model ID", input_stream=input_stream, output_stream=output_stream)
             if not custom_m:
                 return None
             chosen_model = custom_m
+            custom_effs = (
+                ()
+                if re.search(r"[-_](?:low|medium|high|xhigh|max)$", custom_m.strip(), re.IGNORECASE)
+                else resolve_model_effort_levels(engine.id, custom_m, default_levels=engine.effort_levels)
+            )
+            eff_choice = _choose_thinking_effort(
+                custom_effs,
+                model_label=custom_m,
+                input_stream=input_stream,
+                output_stream=output_stream,
+                color=color,
+            )
+            if eff_choice is None:
+                return None
+            chosen_effort = eff_choice[0]
         else:
-            chosen_model = raw_model
-
-        chosen_effort = _choose_thinking_effort(
-            engine.effort_levels,
-            input_stream=input_stream,
-            output_stream=output_stream,
-            color=color,
-        )
-        if chosen_effort is None:
-            return None
+            fam = families[int(raw_model.split(":", 1)[1])]
+            eff_choice = _choose_thinking_effort(
+                fam.effort_levels,
+                model_label=fam.label,
+                variant_ids=fam.variant_ids,
+                input_stream=input_stream,
+                output_stream=output_stream,
+                color=color,
+            )
+            if eff_choice is None:
+                return None
+            picked_eff, resolved_variant_id = eff_choice
+            if fam.variant_ids and resolved_variant_id:
+                chosen_model = resolved_variant_id
+                chosen_effort = ""
+            else:
+                chosen_model = fam.default_model_id
+                chosen_effort = picked_eff
 
         agent_cmd = build_cli_agent_cmd(engine.id, model=chosen_model, effort=chosen_effort)
         env_updates: dict[str, str | None] = {
@@ -968,26 +1086,39 @@ def _configure_detected_engine(
         return None
     preset = _PROVIDER_BY_ID.get(engine.id)
     fallback = preset.fallback_models if preset is not None else ()
-    chosen_model = _choose_rest_model(
+    chosen_family = _choose_rest_model(
+        provider_id=engine.id,
         rest_provider=engine.rest_provider or "openai",
         api_key=api_key,
         base_url=engine.base_url,
         fallback_models=fallback,
+        default_effort_levels=engine.effort_levels,
         input_stream=input_stream,
         output_stream=output_stream,
         color=color,
     )
-    if not chosen_model:
+    if chosen_family is None:
         return None
 
-    chosen_effort = _choose_thinking_effort(
-        engine.effort_levels,
+    effort_choice = _choose_thinking_effort(
+        chosen_family.effort_levels,
+        model_label=chosen_family.label,
+        variant_ids=chosen_family.variant_ids,
         input_stream=input_stream,
         output_stream=output_stream,
         color=color,
     )
-    if chosen_effort is None:
+    if effort_choice is None:
         return None
+    chosen_effort, resolved_variant_id = effort_choice
+    if chosen_family.variant_ids and resolved_variant_id:
+        chosen_model = resolved_variant_id
+        saved_effort = ""
+        effort_note = ""
+    else:
+        chosen_model = chosen_family.default_model_id
+        saved_effort = chosen_effort
+        effort_note = f", effort={chosen_effort}" if chosen_effort else ""
 
     env_updates = {
         "AGENT_CMD": None,
@@ -996,9 +1127,8 @@ def _configure_detected_engine(
         "LLM_BASE_URL": engine.base_url,
         "LLM_API_KEY": api_key,
         "LLM_MODEL": chosen_model,
-        "LLM_REASONING_EFFORT": chosen_effort or None,
+        "LLM_REASONING_EFFORT": saved_effort or None,
     }
-    effort_note = f", effort={chosen_effort}" if chosen_effort else ""
     return env_updates, f"{engine.label} ({chosen_model}{effort_note})"
 
 

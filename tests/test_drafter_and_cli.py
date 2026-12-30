@@ -2649,6 +2649,100 @@ class DrafterAndCliTests(unittest.TestCase):
                 self.assertEqual(rc_s, 2)
                 self.assertIn(f"brief source {action}", err_s.getvalue())
 
+    def test_draft_via_rest_steps_down_unsupported_xhigh_to_high_before_stripping(self) -> None:
+        from builder_brief import drafter
+
+        # 1. OpenAI-compatible model rejecting xhigh value steps down to high and succeeds (preserving effort!)
+        seen_oai: list[dict] = []
+
+        def _oai_stepdown(url: str, *, headers=None, json=None, timeout=None, **kwargs):
+            seen_oai.append(dict(json or {}))
+            resp = MagicMock()
+            if (json or {}).get("reasoning_effort") == "xhigh":
+                resp.status_code = 400
+                resp.text = "Invalid value: 'xhigh' is not supported for reasoning_effort on this model; use low, medium, or high."
+            else:
+                resp.status_code = 200
+                resp.json.return_value = {"choices": [{"message": {"content": "# Stepped Down OK"}}]}
+            return resp
+
+        with patch("requests.Session.post", side_effect=_oai_stepdown):
+            out = drafter._draft_via_rest(
+                {
+                    "LLM_PROVIDER": "openai",
+                    "LLM_API_KEY": "sk-" + "stepdown_test_1234567890",
+                    "LLM_MODEL": "o3",
+                    "LLM_REASONING_EFFORT": "xhigh",
+                },
+                "sys",
+                "usr",
+            )
+        self.assertEqual(out, "# Stepped Down OK")
+        self.assertEqual([b.get("reasoning_effort") for b in seen_oai], ["xhigh", "high"])
+
+        # 2. Gemini XHIGH rejected as unsupported value steps down to HIGH and succeeds
+        seen_gem: list[dict] = []
+
+        def _gem_stepdown(url: str, *, headers=None, json=None, timeout=None, **kwargs):
+            seen_gem.append(json_mod.loads(json_mod.dumps(json or {})))
+            resp = MagicMock()
+            lvl = ((json or {}).get("generationConfig") or {}).get("thinkingConfig", {}).get("thinkingLevel")
+            if lvl == "XHIGH":
+                resp.status_code = 400
+                resp.text = "Invalid value 'XHIGH' for thinkingLevel on this model"
+            else:
+                resp.status_code = 200
+                resp.json.return_value = {"candidates": [{"content": {"parts": [{"text": "# Gem High OK"}]}}]}
+            return resp
+
+        json_mod = json
+        with patch("requests.Session.post", side_effect=_gem_stepdown):
+            out_g = drafter._draft_via_rest(
+                {
+                    "LLM_PROVIDER": "gemini",
+                    "LLM_API_KEY": "AIza" + "StepDownGem12345678901234567890",
+                    "LLM_MODEL": "gemini-3-pro",
+                    "LLM_REASONING_EFFORT": "xhigh",
+                },
+                "sys",
+                "usr",
+            )
+        self.assertEqual(out_g, "# Gem High OK")
+        self.assertEqual(
+            [b["generationConfig"]["thinkingConfig"]["thinkingLevel"] for b in seen_gem],
+            ["XHIGH", "HIGH"],
+        )
+
+        # 3. Anthropic max -> xhigh -> high step-down on unsupported value; strips both output_config & thinking if all rejected
+        seen_ant: list[dict] = []
+
+        def _ant_stepdown(url: str, *, headers=None, json=None, timeout=None, **kwargs):
+            seen_ant.append(json_mod.loads(json_mod.dumps(json or {})))
+            resp = MagicMock()
+            eff = ((json or {}).get("output_config") or {}).get("effort")
+            if eff in ("max", "xhigh"):
+                resp.status_code = 400
+                resp.text = f"effort '{eff}' is not supported by this model"
+            else:
+                resp.status_code = 200
+                resp.json.return_value = {"content": [{"type": "text", "text": "# Ant High OK"}]}
+            return resp
+
+        with patch("requests.Session.post", side_effect=_ant_stepdown):
+            out_a = drafter._draft_via_rest(
+                {
+                    "LLM_PROVIDER": "anthropic",
+                    "LLM_API_KEY": "sk-ant-" + "stepdown_test_1234567890",
+                    "LLM_MODEL": "claude-sonnet-4-5",
+                    "LLM_REASONING_EFFORT": "max",
+                },
+                "sys",
+                "usr",
+            )
+        self.assertEqual(out_a, "# Ant High OK")
+        self.assertEqual([b["output_config"]["effort"] for b in seen_ant], ["max", "xhigh", "high"])
+        self.assertEqual(seen_ant[0].get("thinking"), {"type": "adaptive"})
+
 
 if __name__ == "__main__":
     unittest.main()

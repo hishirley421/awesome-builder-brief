@@ -769,20 +769,25 @@ def _resolve_rest_temperature(cfg_env: Mapping[str, str], model: str) -> float |
     return 0.2
 
 
-def _apply_rest_effort(provider: str, body: dict[str, Any], effort: str) -> bool:
+def _apply_rest_effort(provider: str, body: dict[str, Any], effort: str, *, model: str = "") -> bool:
     norm = normalize_effort(effort)
     if not norm:
         return False
+    m_low = (model or "").strip().lower()
+    if m_low.startswith("models/"):
+        m_low = m_low[len("models/") :]
     if provider == "openai":
-        body["reasoning_effort"] = "xhigh" if norm == "max" else norm
+        body["reasoning_effort"] = norm
         return True
     if provider == "gemini":
+        is_legacy_25 = m_low.startswith("gemini-2.5") or m_low.startswith("gemini-2-5")
         level_map = {
+            "none": "MINIMAL",
             "low": "LOW",
             "medium": "MEDIUM",
             "high": "HIGH",
-            "xhigh": "HIGH",
-            "max": "HIGH",
+            "xhigh": "HIGH" if is_legacy_25 else "XHIGH",
+            "max": "HIGH" if is_legacy_25 else "XHIGH",
         }
         gen_cfg = body.setdefault("generationConfig", {})
         if isinstance(gen_cfg, dict):
@@ -790,8 +795,45 @@ def _apply_rest_effort(provider: str, body: dict[str, Any], effort: str) -> bool
             return True
         return False
     if provider == "anthropic":
-        body["output_config"] = {"effort": "max" if norm == "xhigh" else norm}
+        if norm == "none":
+            return False
+        is_47_or_5 = bool(re.search(r"claude-(?:[5-9]|(?:opus|sonnet|haiku)-(?:4[.-][7-9]|[5-9]))", m_low))
+        mapped = norm if (norm != "xhigh" or is_47_or_5) else "max"
+        body["thinking"] = {"type": "adaptive"}
+        body["output_config"] = {"effort": mapped}
         return True
+    return False
+
+
+def _step_down_rest_effort(provider: str, body: dict[str, Any]) -> bool:
+    """Step an unsupported high effort value down one notch (max -> xhigh -> high) before stripping."""
+    if provider == "openai":
+        cur = str(body.get("reasoning_effort") or "").strip().lower()
+        if cur == "max":
+            body["reasoning_effort"] = "high"
+            return True
+        if cur == "xhigh":
+            body["reasoning_effort"] = "high"
+            return True
+        return False
+    if provider == "gemini":
+        gen_cfg = body.get("generationConfig")
+        tc = gen_cfg.get("thinkingConfig") if isinstance(gen_cfg, dict) else None
+        if isinstance(tc, dict) and str(tc.get("thinkingLevel") or "").upper() == "XHIGH":
+            tc["thinkingLevel"] = "HIGH"
+            return True
+        return False
+    if provider == "anthropic":
+        oc = body.get("output_config")
+        if isinstance(oc, dict):
+            cur = str(oc.get("effort") or "").strip().lower()
+            if cur == "max":
+                oc["effort"] = "xhigh"
+                return True
+            if cur == "xhigh":
+                oc["effort"] = "high"
+                return True
+        return False
     return False
 
 
@@ -807,8 +849,25 @@ def _strip_rest_effort(provider: str, body: dict[str, Any]) -> bool:
             return True
         return False
     if provider == "anthropic":
-        return body.pop("output_config", None) is not None
+        removed_oc = body.pop("output_config", None) is not None
+        removed_th = body.pop("thinking", None) is not None
+        return removed_oc or removed_th
     return False
+
+
+def _is_effort_field_unknown_400(raw_detail: str) -> bool:
+    low = (raw_detail or "").lower()
+    return any(
+        tok in low
+        for tok in (
+            "unknown parameter",
+            "unknown name",
+            "extra inputs are not permitted",
+            "unrecognized field",
+            "additional properties are not allowed",
+            "unexpected keyword",
+        )
+    )
 
 
 def _is_effort_rejected_400(status: int, raw_detail: str) -> bool:
@@ -1034,7 +1093,7 @@ def _draft_via_rest(
         if use_stream:
             body["stream"] = True
 
-    effort_applied = _apply_rest_effort(provider, body, effort_raw) if effort_raw else False
+    effort_applied = _apply_rest_effort(provider, body, effort_raw, model=model) if effort_raw else False
     secrets = [api_key, *_collect_env_secrets(cfg_env)]
     session = get_thread_session()
 
@@ -1070,12 +1129,25 @@ def _draft_via_rest(
     raw_detail = str(getattr(resp, "text", "") or "") if status >= 400 else ""
 
     if effort_applied and _is_effort_rejected_400(status, raw_detail):
-        retry_body = copy.deepcopy(cur_body)
-        if _strip_rest_effort(provider, retry_body):
-            cur_body = retry_body
-            resp = _post(cur_url, cur_body, stream_flag=cur_stream)
-            status = int(getattr(resp, "status_code", 0) or 0)
-            raw_detail = str(getattr(resp, "text", "") or "") if status >= 400 else ""
+        # Step down unsupported top-tier effort values (max -> xhigh -> high) first; strip completely if rejected as unknown field or still 400
+        if not _is_effort_field_unknown_400(raw_detail):
+            for _ in range(2):
+                stepped_body = copy.deepcopy(cur_body)
+                if not _step_down_rest_effort(provider, stepped_body):
+                    break
+                cur_body = stepped_body
+                resp = _post(cur_url, cur_body, stream_flag=cur_stream)
+                status = int(getattr(resp, "status_code", 0) or 0)
+                raw_detail = str(getattr(resp, "text", "") or "") if status >= 400 else ""
+                if not _is_effort_rejected_400(status, raw_detail) or _is_effort_field_unknown_400(raw_detail):
+                    break
+        if _is_effort_rejected_400(status, raw_detail):
+            retry_body = copy.deepcopy(cur_body)
+            if _strip_rest_effort(provider, retry_body):
+                cur_body = retry_body
+                resp = _post(cur_url, cur_body, stream_flag=cur_stream)
+                status = int(getattr(resp, "status_code", 0) or 0)
+                raw_detail = str(getattr(resp, "text", "") or "") if status >= 400 else ""
 
     if cur_stream and _is_stream_rejected_400(status, raw_detail):
         cur_stream = False

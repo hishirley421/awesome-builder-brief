@@ -17,7 +17,16 @@ import requests
 
 from builder_brief.io_utils import get_thread_session, redact_secret_values
 
-_VALID_EFFORTS = frozenset({"low", "medium", "high", "xhigh", "max"})
+_VALID_EFFORTS = frozenset({"none", "low", "medium", "high", "xhigh", "max"})
+_EFFORT_ORDER: tuple[str, ...] = ("none", "low", "medium", "high", "xhigh", "max")
+_EFFORT_LABEL_SUFFIX_RE = re.compile(
+    r"^(?P<base>.+?)\s*\((?P<effort>none|minimal|low|medium|high|xhigh|max)\)\s*$",
+    re.IGNORECASE,
+)
+_EFFORT_ID_SUFFIX_RE = re.compile(
+    r"^(?P<base>.+?)[-_](?P<effort>low|medium|high|xhigh|max)$",
+    re.IGNORECASE,
+)
 
 _NON_TEXT_MODEL_TOKENS = (
     "embedding",
@@ -83,6 +92,14 @@ class ProviderPreset:
     fallback_models: tuple[str, ...]
     effort_levels: tuple[str, ...]
     alt_base_urls: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class ModelFamily:
+    label: str
+    default_model_id: str
+    effort_levels: tuple[str, ...]
+    variant_ids: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -277,9 +294,227 @@ def normalize_effort(raw: str) -> str:
         return ""
     if clean not in _VALID_EFFORTS:
         raise ValueError(
-            f"Unsupported thinking effort {raw!r} (expected one of: default, low, medium, high, xhigh, max)"
+            f"Unsupported thinking effort {raw!r} (expected one of: default, none, low, medium, high, xhigh, max)"
         )
     return clean
+
+
+def _sort_effort_levels(levels: Sequence[str]) -> tuple[str, ...]:
+    rank = {lvl: idx for idx, lvl in enumerate(_EFFORT_ORDER)}
+    unique = {lvl for lvl in levels if lvl in rank}
+    return tuple(sorted(unique, key=lambda x: rank[x]))
+
+
+def resolve_model_effort_levels(
+    provider_or_cli_id: str,
+    model_id: str,
+    *,
+    default_levels: Sequence[str] = (),
+) -> tuple[str, ...]:
+    """Return exact official thinking-effort levels supported by ``(provider_or_cli_id, model_id)``."""
+    pid = (provider_or_cli_id or "").strip().lower()
+    mid = (model_id or "").strip().lower()
+    if mid.startswith("models/"):
+        mid = mid[len("models/") :]
+    if not mid:
+        return ()
+
+    if pid in ("gemini_cli", "gemini-cli", "kimi_cli", "kimi-cli"):
+        return ()
+
+    # 1. Google Gemini API
+    if pid in ("google", "gemini"):
+        if pid == "gemini" and not mid.startswith("gemini"):
+            return ()
+        if re.match(r"^gemini-(?:[3-9]|\d{2,})", mid):
+            return ("low", "medium", "high", "xhigh")
+        if mid.startswith("gemini-2.5") or mid.startswith("gemini-2-5"):
+            return ("low", "medium", "high")
+        if re.match(r"^gemini-(?:1|2\.0|2-0|pro$|flash$)", mid):
+            return ()
+        return ("low", "medium", "high")
+
+    # 2. Anthropic Claude API / Claude Code CLI
+    if pid in ("anthropic", "claude"):
+        if re.search(r"claude-(?:3(?:[.-]0|[.-]5)?|2)", mid) and "3-7" not in mid and "3.7" not in mid:
+            return ()
+        if re.search(r"claude-(?:[5-9]|(?:opus|sonnet|haiku)-(?:4[.-][7-9]|[5-9]))", mid):
+            return ("low", "medium", "high", "xhigh", "max")
+        if "claude" in mid or mid in ("opus", "sonnet", "haiku"):
+            return ("low", "medium", "high", "max")
+        return ("low", "medium", "high", "max")
+
+    # 3. OpenAI API / Codex CLI
+    if pid in ("openai", "codex"):
+        if re.match(r"^gpt-(?:[5-9]|\d{2,})", mid) or "codex" in mid:
+            return ("low", "medium", "high", "xhigh")
+        if re.match(r"^o[134](?:[-.]|$)", mid):
+            return ("low", "medium", "high")
+        if re.match(r"^(?:gpt-4|gpt-3\.5|chatgpt|davinci|babbage)", mid):
+            return ()
+        return ("low", "medium", "high", "xhigh")
+
+    # 4. xAI Grok API
+    if pid == "xai":
+        if re.match(r"^grok-(?:4\.[5-9]|4-[5-9]|[5-9])", mid):
+            return ("low", "medium", "high", "xhigh")
+        if re.match(r"^grok-4(?:[-.]|$)", mid):
+            return ("low", "medium", "high")
+        if re.match(r"^grok-3(?:[-.]|$)", mid):
+            return ("low", "high")
+        if re.match(r"^grok-2(?:[-.]|$)", mid):
+            return ()
+        return ("low", "medium", "high")
+
+    # 5. Kimi (Moonshot AI)
+    if pid == "kimi":
+        if re.match(r"^kimi-k(?:[3-9]|\d{2,})", mid):
+            return ("low", "medium", "high", "xhigh", "max")
+        if mid.startswith("kimi-k2") or mid.startswith("moonshot-v1"):
+            return ()
+        return ("low", "medium", "high")
+
+    # 6. Z.ai (Zhipu GLM)
+    if pid == "zai":
+        if re.match(r"^glm-(?:[5-9]|\d{2,})", mid):
+            return ("low", "high", "max")
+        if mid.startswith("glm-4") or mid.startswith("glm-3"):
+            return ()
+        return ("low", "high", "max")
+
+    # 7. DeepSeek (live verified on api.deepseek.com/v1)
+    if pid == "deepseek":
+        if re.match(r"^deepseek-(?:v[4-9]|flash|r[2-9])", mid):
+            return ("none", "low", "high", "max")
+        if mid in ("deepseek-chat", "deepseek-coder") or mid.startswith("deepseek-v3"):
+            return ()
+        if "reasoner" in mid:
+            return ("low", "high", "max")
+        return ("none", "low", "high", "max")
+
+    # 8. MiniMax
+    if pid == "minimax":
+        if re.match(r"^minimax-m(?:[3-9]|\d{2,})", mid):
+            return ("low", "medium", "high", "xhigh", "max")
+        if re.match(r"^(?:minimax-m[12]|abab)", mid):
+            return ()
+        return ("low", "medium", "high")
+
+    # Agy standalone (non-variant) models like Orchestrator (Neon) have fixed effort
+    if pid == "agy":
+        return ()
+
+    return _sort_effort_levels([str(x).strip().lower() for x in default_levels])
+
+
+def _extract_label_effort(label: str) -> tuple[str, str] | None:
+    m = _EFFORT_LABEL_SUFFIX_RE.match((label or "").strip())
+    if not m:
+        return None
+    base = m.group("base").strip()
+    eff = m.group("effort").strip().lower()
+    if eff == "minimal":
+        eff = "low"
+    if not base or eff not in _VALID_EFFORTS:
+        return None
+    return base, eff
+
+
+def _pick_default_variant(variants: Mapping[str, str]) -> str:
+    for pref in ("high", "medium", "low", "xhigh", "max", "none"):
+        if pref in variants:
+            return variants[pref]
+    return next(iter(variants.values()), "")
+
+
+def group_model_families(
+    entries: Sequence[tuple[str, str]],
+    *,
+    provider_or_cli_id: str = "",
+    default_effort_levels: Sequence[str] = (),
+) -> list[ModelFamily]:
+    """Group effort-suffixed variants into clean model families and resolve exact effort tiers."""
+    normalized_entries: list[tuple[str, str]] = []
+    for raw_id, raw_lbl in entries:
+        mid = (raw_id or "").strip()
+        lbl = (raw_lbl or mid).strip()
+        if mid:
+            normalized_entries.append((mid, lbl))
+    if not normalized_entries:
+        return []
+
+    # Check ID-only effort sibling groups (only group bare IDs when >=2 distinct effort levels share a base)
+    id_base_efforts: dict[str, set[str]] = {}
+    for mid, lbl in normalized_entries:
+        if _extract_label_effort(lbl) is None:
+            m_id = _EFFORT_ID_SUFFIX_RE.match(mid)
+            if m_id:
+                id_base_efforts.setdefault(m_id.group("base").lower(), set()).add(m_id.group("effort").lower())
+
+    order: list[str] = []
+    grouped_variants: dict[str, dict[str, str]] = {}
+    grouped_labels: dict[str, str] = {}
+    standalone: dict[str, tuple[str, str]] = {}
+
+    for mid, lbl in normalized_entries:
+        parsed_lbl = _extract_label_effort(lbl)
+        if parsed_lbl is not None:
+            base_lbl, eff = parsed_lbl
+            key = f"fam:{base_lbl.lower()}"
+            if key not in grouped_variants:
+                order.append(key)
+                grouped_variants[key] = {}
+                grouped_labels[key] = base_lbl
+            grouped_variants[key].setdefault(eff, mid)
+            continue
+
+        m_id = _EFFORT_ID_SUFFIX_RE.match(mid)
+        if m_id and len(id_base_efforts.get(m_id.group("base").lower(), ())) >= 2:
+            base_id = m_id.group("base")
+            eff = m_id.group("effort").lower()
+            key = f"fam:{base_id.lower()}"
+            if key not in grouped_variants:
+                order.append(key)
+                grouped_variants[key] = {}
+                grouped_labels[key] = base_id
+            grouped_variants[key].setdefault(eff, mid)
+            continue
+
+        key = f"solo:{mid.lower()}"
+        if key not in standalone:
+            order.append(key)
+            standalone[key] = (mid, lbl)
+
+    families: list[ModelFamily] = []
+    for key in order:
+        if key in grouped_variants:
+            variants = grouped_variants[key]
+            sorted_effs = _sort_effort_levels(list(variants.keys()))
+            ordered_pairs = tuple((eff, variants[eff]) for eff in sorted_effs)
+            families.append(
+                ModelFamily(
+                    label=grouped_labels[key],
+                    default_model_id=_pick_default_variant(variants),
+                    effort_levels=sorted_effs,
+                    variant_ids=ordered_pairs,
+                )
+            )
+        else:
+            mid, lbl = standalone[key]
+            effs = resolve_model_effort_levels(
+                provider_or_cli_id,
+                mid,
+                default_levels=default_effort_levels,
+            )
+            families.append(
+                ModelFamily(
+                    label=lbl,
+                    default_model_id=mid,
+                    effort_levels=effs,
+                    variant_ids=(),
+                )
+            )
+    return families
 
 
 def _map_cli_effort(effort: str, supported: tuple[str, ...]) -> str:

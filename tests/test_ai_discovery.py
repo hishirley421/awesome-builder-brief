@@ -378,6 +378,83 @@ class TestAiDiscovery(unittest.TestCase):
         self.assertGreaterEqual(inspect.signature(ai_discovery.fetch_cli_models).parameters["timeout"].default, 20.0)
         self.assertGreaterEqual(inspect.signature(ai_discovery.fetch_rest_models).parameters["timeout"].default, 15.0)
 
+    def test_group_model_families_aggregates_agy_variants_with_exact_ids_and_preserves_orchestrator(self) -> None:
+        agy_raw = [
+            ("gemini-4-neon-high", "Gemini Neon (High)"),
+            ("gemini-4-neon-xhigh", "Gemini Neon (XHigh)"),
+            ("gemini-4-neon-medium", "Gemini Neon (Medium)"),
+            ("gemini-4-neon-low", "Gemini Neon (Low)"),
+            ("gemini-4-carbon-medium", "Gemini Carbon (Medium)"),
+            ("gemini-4-carbon-high", "Gemini Carbon (High)"),
+            ("gemini-4-carbon-low", "Gemini Carbon (Low)"),
+            ("gemini-helium-high", "Gemini Helium (High)"),
+            ("gemini-4-helium-xhigh", "Gemini Helium (XHigh)"),
+            ("gemini-4-helium-medium", "Gemini Helium (Medium)"),
+            ("gemini-4-helium-low", "Gemini Helium (Low)"),
+            ("gemini-pro-orchestrator-neon", "Orchestrator (Neon)"),
+            ("gemini-pro-orchestrator", "Orchestrator (Carbon)"),
+            ("claude-opus-5-5-low", "Claude Opus 5.5 (Low)"),
+            ("claude-opus-5-5-medium", "Claude Opus 5.5 (Medium)"),
+            ("claude-opus-5-5-high", "Claude Opus 5.5 (High)"),
+        ]
+        families = ai_discovery.group_model_families(agy_raw, provider_or_cli_id="agy")
+        self.assertEqual(
+            [f.label for f in families],
+            [
+                "Gemini Neon",
+                "Gemini Carbon",
+                "Gemini Helium",
+                "Orchestrator (Neon)",
+                "Orchestrator (Carbon)",
+                "Claude Opus 5.5",
+            ],
+        )
+        by_lbl = {f.label: f for f in families}
+        self.assertEqual(by_lbl["Gemini Neon"].effort_levels, ("low", "medium", "high", "xhigh"))
+        self.assertEqual(dict(by_lbl["Gemini Neon"].variant_ids)["xhigh"], "gemini-4-neon-xhigh")
+        self.assertEqual(by_lbl["Gemini Carbon"].effort_levels, ("low", "medium", "high"))
+        self.assertNotIn("xhigh", by_lbl["Gemini Carbon"].effort_levels)
+        # Irregular Gemini Helium IDs preserved verbatim from live output
+        self.assertEqual(dict(by_lbl["Gemini Helium"].variant_ids)["high"], "gemini-helium-high")
+        self.assertEqual(dict(by_lbl["Gemini Helium"].variant_ids)["xhigh"], "gemini-4-helium-xhigh")
+        # Orchestrator variants stay standalone with no effort levels
+        self.assertEqual(by_lbl["Orchestrator (Neon)"].effort_levels, ())
+        self.assertEqual(by_lbl["Orchestrator (Neon)"].default_model_id, "gemini-pro-orchestrator-neon")
+        self.assertEqual(by_lbl["Claude Opus 5.5"].effort_levels, ("low", "medium", "high"))
+
+    def test_resolve_model_effort_levels_covers_all_8_vendors_accurately(self) -> None:
+        fn = ai_discovery.resolve_model_effort_levels
+        # 1. Google Gemini
+        self.assertEqual(fn("google", "gemini-3.1-pro-preview"), ("low", "medium", "high", "xhigh"))
+        self.assertEqual(fn("google", "gemini-2.5-pro"), ("low", "medium", "high"))
+        self.assertEqual(fn("google", "gemini-2.0-flash"), ())
+        # 2. Anthropic Claude
+        self.assertEqual(fn("anthropic", "claude-opus-5-6"), ("low", "medium", "high", "xhigh", "max"))
+        self.assertEqual(fn("anthropic", "claude-sonnet-4-20250514"), ("low", "medium", "high", "max"))
+        self.assertEqual(fn("anthropic", "claude-3-5-haiku-20241022"), ())
+        # 3. OpenAI
+        self.assertEqual(fn("openai", "gpt-5.2"), ("low", "medium", "high", "xhigh"))
+        self.assertEqual(fn("openai", "o3"), ("low", "medium", "high"))
+        self.assertEqual(fn("openai", "gpt-4o-mini"), ())
+        self.assertEqual(fn("openai", "gpt-4.1"), ())
+        # 4. xAI Grok
+        self.assertEqual(fn("xai", "grok-4.7"), ("low", "medium", "high", "xhigh"))
+        self.assertEqual(fn("xai", "grok-4.3"), ("low", "medium", "high"))
+        self.assertEqual(fn("xai", "grok-3-mini"), ("low", "high"))
+        # 5. Kimi
+        self.assertEqual(fn("kimi", "kimi-k3.1-pro"), ("low", "medium", "high", "xhigh", "max"))
+        self.assertEqual(fn("kimi", "kimi-k2.5"), ())
+        # 6. Z.ai GLM
+        self.assertEqual(fn("zai", "glm-5.3"), ("low", "high", "max"))
+        self.assertEqual(fn("zai", "glm-4.7"), ())
+        # 7. DeepSeek (live verified on api.deepseek.com/v1)
+        self.assertEqual(fn("deepseek", "deepseek-v4-pro"), ("none", "low", "high", "max"))
+        self.assertEqual(fn("deepseek", "deepseek-flash"), ("none", "low", "high", "max"))
+        self.assertEqual(fn("deepseek", "deepseek-chat"), ())
+        # 8. MiniMax
+        self.assertEqual(fn("minimax", "MiniMax-M3.1-Flash"), ("low", "medium", "high", "xhigh", "max"))
+        self.assertEqual(fn("minimax", "MiniMax-M2.5"), ())
+
 
 if __name__ == "__main__":
     unittest.main()
