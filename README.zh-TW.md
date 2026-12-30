@@ -137,12 +137,12 @@ npx skills add hishirley421/awesome-builder-brief
 <table>
 <tr>
   <td align="center" width="50%" valign="top">
-    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-terminal-preview.webp" alt="brief 歡迎畫面與 Wall Breaker 破牆者進度條" width="400">
-    <br><sub><code>brief</code> — 終端機歡迎畫面與破牆者進度條</sub>
+    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-terminal-preview.webp" alt="brief 終端機歡迎頁與 Wall Breaker 破牆者進度條" width="400">
+    <br><sub><code>brief</code> — 終端機歡迎頁與破牆者即時進度條</sub>
   </td>
   <td align="center" width="50%" valign="top">
-    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-doctor-config-preview.webp" alt="brief doctor --online 與 brief config show 面板" width="400">
-    <br><sub><code>brief doctor --online</code> 與 <code>brief config show</code></sub>
+    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-doctor-config-preview.webp" alt="brief doctor 與 brief config show 面板" width="400">
+    <br><sub><code>brief doctor</code> 與 <code>brief config show</code></sub>
   </td>
 </tr>
 <tr>
@@ -152,7 +152,7 @@ npx skills add hishirley421/awesome-builder-brief
   </td>
   <td align="center" width="50%" valign="top">
     <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-deep-preview.webp" alt="brief deep 終端機排版預覽" width="400">
-    <br><sub><code>brief deep --demo</code> — 經驗證的單集與長文深度拆解</sub>
+    <br><sub><code>brief deep --demo</code> — Podcast 深度導讀</sub>
   </td>
 </tr>
 </table>
@@ -166,22 +166,22 @@ cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
 source .venv/bin/activate
 # 選用全域軟連結：mkdir -p ~/.local/bin && ln -sf "$PWD/.venv/bin/brief" ~/.local/bin/brief
 
-# 3. 開啟歡迎頁、設定輸出語言、檢測連線並預覽排版範例
+# 3. 開啟歡迎頁、執行鍵盤互動設定精靈、即時連線診斷並預覽排版範例
 brief
-brief config set language zh-TW   # 支援 en / zh / ja / fr / bilingual:zh-TW 等任意語言
-brief doctor --online
+brief config                      # 互動精靈：語言、時區、本機 AI 訂閱 / API Key、模型與思考深度
+brief doctor                      # 預設並發即時診斷：設定、本機 AI 引擎與線上連線狀態
 brief morning --demo              # 加上 --raw 或導向檔案可輸出純標準 Markdown
 ```
 
 | 指令 | 用途 |
 | :--- | :--- |
-| `brief morning [scope]` | 執行、`--prepare`、`--record` 或 `--demo` 預覽統一早報（或指定 `x` / `gh-hn` / `blog` / `podcast`） |
-| `brief deep [<url_or_id>]` | 自動判斷 YouTube 或技術部落格 URL 產出深度導讀（`--prepare`、`--verify`、`--demo`） |
-| `brief source <action>` | 對自訂 YouTube 頻道與 RSS/Atom 部落格執行 `add`、`mute`（`--unmute`）、`resolve` `@handle` 或 `poll` |
-| `brief config <show\|set>` | 顯示終端機框線設定面板（或 `--json`），或依 Schema 安全更新指定設定鍵 |
-| `brief doctor [--online]` | 檢查 Python 版本、設定檔、時區、選用金鑰，以及線上公共源／YouTube 字幕連線狀態 |
+| `brief morning [scope]` | 執行或 `--demo` 預覽統一早報（或指定 `x` / `gh-hn` / `blog` / `podcast`），破牆者即時同步串流撰稿進度 |
+| `brief deep [<url_or_id>]` | 深度導讀 YouTube 影片或技術部落格（省略 URL 可免引號直接貼上，避開 `zsh` 跳脫陷阱；支援 `--demo`） |
+| `brief source <add\|delete> [<url>]` | 以 URL 新增自訂 YouTube 頻道 / RSS 部落格，或刪除自訂源 / 停用預設源（重新 `add` 自動還原） |
+| `brief config [show\|set]` | 啟動 4 步鍵盤互動精靈（預設）、檢視設定面板（`show [--json]`），或依 Schema 更新單項設定（`set`） |
+| `brief doctor` | 預設並發即時診斷：Python、設定、本機 AI 引擎登入狀態、金鑰、LLM 端點與公共源／YouTube 字幕連線 |
 
-> **零金鑰雲端公共源 vs. 獨立 CLI 撰稿與 BYOK**：預設起始資訊源（X、YouTube、部落格 RSS 與 GitHub & HN）完全免費（`$0`，直讀中央 `feeds` 分支）。在獨立終端機執行 `brief morning` 會自動偵測本機已安裝的 Agent CLI（`claude` / `codex`）；若未設定任何模型或金鑰，則自動 0 金鑰直讀當日雲端即時訊號雷達（頂部附升級指引與 `--demo` 入口，唯讀不寫入去重帳本）。若要產出指定語言的 AI 深度編譯版，請於 `~/.awesome-builder-brief/.env` 設定 `AGENT_CMD`（如 `claude -p` 或 `codex exec -`）或 `LLM_API_KEY`；若要追蹤自己的 X List，可加入 `SOCIALDATA_API_KEY`（約 `$3–4/月`）或 `X_BEARER_TOKEN`。
+> **零金鑰雲端公共源 vs. 獨立 CLI 撰稿與 BYOK**：預設起始資訊源（X、YouTube、部落格 RSS 與 GitHub & HN）完全免費（`$0`，直讀中央 `feeds` 分支）。執行 `brief config` 可自動掃描本機已登入的 Agent CLI（`agy` / `claude` / `codex` / `gemini` / `kimi`，自動跳過過期工作階段）或選擇 8 家主流 AI 供應商（Google、Anthropic、OpenAI、xAI、Kimi、Z.ai、DeepSeek、MiniMax 與自訂端點），支援即時查詢模型與各模型家族 Thinking Effort 聯動；未設定模型或金鑰時，`brief morning` 自動 0 金鑰直讀當日**雲端即時訊號雷達**（唯讀不寫入去重帳本）。若要追蹤自己的 X List，請於 `~/.awesome-builder-brief/.env` 加入 `SOCIALDATA_API_KEY`（約 `$3–4/月`）或 `X_BEARER_TOKEN`。
 
 ---
 

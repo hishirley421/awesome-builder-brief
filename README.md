@@ -137,12 +137,12 @@ Change anything in plain language after setup — no config files to hand-edit:
 <table>
 <tr>
   <td align="center" width="50%" valign="top">
-    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-terminal-preview.webp" alt="brief welcome screen and Wall Breaker progress bar" width="400">
-    <br><sub><code>brief</code> — welcome screen &amp; Wall Breaker progress</sub>
+    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-terminal-preview.webp" alt="brief terminal welcome screen and Wall Breaker progress bar" width="400">
+    <br><sub><code>brief</code> — terminal welcome screen &amp; Wall Breaker progress</sub>
   </td>
   <td align="center" width="50%" valign="top">
-    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-doctor-config-preview.webp" alt="brief doctor --online and brief config show panels" width="400">
-    <br><sub><code>brief doctor --online</code> &amp; <code>brief config show</code></sub>
+    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-doctor-config-preview.webp" alt="brief doctor and brief config show panels" width="400">
+    <br><sub><code>brief doctor</code> &amp; <code>brief config show</code></sub>
   </td>
 </tr>
 <tr>
@@ -152,7 +152,7 @@ Change anything in plain language after setup — no config files to hand-edit:
   </td>
   <td align="center" width="50%" valign="top">
     <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-deep-preview.webp" alt="brief deep formatted terminal output" width="400">
-    <br><sub><code>brief deep --demo</code> — verified episode &amp; essay deep-dive</sub>
+    <br><sub><code>brief deep --demo</code> — podcast deep-nav</sub>
   </td>
 </tr>
 </table>
@@ -166,22 +166,22 @@ cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
 source .venv/bin/activate
 # Optional global symlink: mkdir -p ~/.local/bin && ln -sf "$PWD/.venv/bin/brief" ~/.local/bin/brief
 
-# 3. Explore, set your language, verify connectivity & preview formatted output
+# 3. Explore, run the interactive setup wizard, verify live health & preview formatted output
 brief
-brief config set language en      # supports zh, ja, fr, bilingual:ja, or any language
-brief doctor --online
+brief config                      # keyboard wizard: language, TZ, AI CLI/API key, model & effort
+brief doctor                      # live concurrent scan: config, AI engines & connectivity
 brief morning --demo              # add --raw or pipe to file for pure standard Markdown
 ```
 
 | Command | Purpose |
 | :--- | :--- |
-| `brief morning [scope]` | Run, `--prepare`, `--record`, or `--demo` the unified Morning Brief (or `x` / `gh-hn` / `blog` / `podcast`) |
-| `brief deep [<url_or_id>]` | Auto-detect YouTube vs. engineering blog URL for deep-dive (`--prepare`, `--verify`, `--demo`) |
-| `brief source <action>` | `add`, `mute` (`--unmute`), `resolve` `@handle`, or `poll` custom YouTube channels & RSS/Atom blogs |
-| `brief config <show\|set>` | Print boxed config panel (or `--json`), or atomically update a schema-validated setting |
-| `brief doctor [--online]` | Check Python version, config, timezone, optional keys, and live feed/YouTube caption connectivity |
+| `brief morning [scope]` | Run or `--demo` the unified Morning Brief (or `x` / `gh-hn` / `blog` / `podcast`) with live Wall Breaker streaming progress |
+| `brief deep [<url_or_id>]` | Deep-dive a YouTube video or engineering blog URL (omit URL to paste interactively without `zsh` quotes, or pass `--demo`) |
+| `brief source <add\|delete> [<url>]` | Add custom YouTube channel / RSS blog URLs, or delete custom / disable starter sources by URL (re-adding restores) |
+| `brief config [show\|set]` | Launch the 4-step interactive keyboard wizard (default), inspect boxed config (`show [--json]`), or update a key (`set`) |
+| `brief doctor` | Live concurrent health scan: Python, config, local AI engines, keys, LLM endpoint & feed/YouTube caption connectivity |
 
-> **Zero-Key Cloud Feeds vs. Standalone CLI Drafting & BYOK**: Starter sources (X, YouTube, Blog RSS, and GitHub & HN) run free (`$0`) via the rolling central `feeds` branch. Standalone `brief morning` auto-detects installed local Agent CLIs (`claude` / `codex`) and, when no model or key is configured, automatically renders today's read-only **Live Cloud Signal Radar** with an upfront setup guide and `--demo` preview hint. To draft full AI-compiled editions in your preferred language/model, set `AGENT_CMD` (e.g., `claude -p` or `codex exec -`) or `LLM_API_KEY` in `~/.awesome-builder-brief/.env`. To track your own X List live, add `SOCIALDATA_API_KEY` (~`$3–4/mo`) or `X_BEARER_TOKEN` (optional `YOUTUBE_DATA_API_KEY` for custom YouTube channels).
+> **Zero-Key Cloud Feeds vs. Standalone CLI Drafting & BYOK**: Starter sources (X, YouTube, Blog RSS, and GitHub & HN) run free (`$0`) via the rolling central `feeds` branch. Run `brief config` to pick a signed-in local Agent CLI (`agy` / `claude` / `codex` / `gemini` / `kimi`, automatically skipping expired sessions) or any of 8 mainstream AI providers (Google, Anthropic, OpenAI, xAI, Kimi, Z.ai, DeepSeek, MiniMax, plus custom endpoints) with live model discovery and per-family Thinking Effort. When no engine or key is configured, `brief morning` renders today's read-only **Live Cloud Signal Radar** at `$0`. To track your own X List live, add `SOCIALDATA_API_KEY` (~`$3–4/mo`) or `X_BEARER_TOKEN` in `~/.awesome-builder-brief/.env`.
 
 ---
 

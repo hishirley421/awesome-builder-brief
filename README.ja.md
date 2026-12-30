@@ -137,12 +137,12 @@ Awesome Builder Brief をセットアップして、最初のダイジェスト�
 <table>
 <tr>
   <td align="center" width="50%" valign="top">
-    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-terminal-preview.webp" alt="brief ホーム画面と Wall Breaker 進捗バー" width="400">
-    <br><sub><code>brief</code> — ホーム画面＆ Wall Breaker 進捗バー</sub>
+    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-terminal-preview.webp" alt="brief ターミナルホーム画面と Wall Breaker 進捗バー" width="400">
+    <br><sub><code>brief</code> — ターミナルホーム画面＆ Wall Breaker 進捗バー</sub>
   </td>
   <td align="center" width="50%" valign="top">
-    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-doctor-config-preview.webp" alt="brief doctor --online と brief config show パネル" width="400">
-    <br><sub><code>brief doctor --online</code> ＆ <code>brief config show</code></sub>
+    <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-doctor-config-preview.webp" alt="brief doctor と brief config show パネル" width="400">
+    <br><sub><code>brief doctor</code> ＆ <code>brief config show</code></sub>
   </td>
 </tr>
 <tr>
@@ -152,7 +152,7 @@ Awesome Builder Brief をセットアップして、最初のダイジェスト�
   </td>
   <td align="center" width="50%" valign="top">
     <img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/cli-deep-preview.webp" alt="brief deep ターミナル出力プレビュー" width="400">
-    <br><sub><code>brief deep --demo</code> — 検証済み動画＆技術記事の深掘り</sub>
+    <br><sub><code>brief deep --demo</code> — ポッドキャスト深掘りガイド</sub>
   </td>
 </tr>
 </table>
@@ -166,22 +166,22 @@ cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
 source .venv/bin/activate
 # 任意: mkdir -p ~/.local/bin && ln -sf "$PWD/.venv/bin/brief" ~/.local/bin/brief
 
-# 3. ホーム画面確認・出力言語の設定・接続診断・サンプルプレビュー
+# 3. ホーム画面確認・対話ウィザード設定・ライブ接続診断・サンプルプレビュー
 brief
-brief config set language ja      # en / zh / ja / fr / bilingual:ja など任意言語に対応
-brief doctor --online
+brief config                      # キーボード設定：言語・タイムゾーン・AI CLI/API キー・モデル・思考深度
+brief doctor                      # 並列ライブ診断：設定・ローカル AI エンジン・接続確認
 brief morning --demo              # --raw またはリダイレクト時は純粋な標準 Markdown を出力
 ```
 
 | コマンド | 用途 |
 | :--- | :--- |
-| `brief morning [scope]` | 統合 Morning Brief（または `x` / `gh-hn` / `blog` / `podcast`）の実行・`--prepare`・`--record`・`--demo` |
-| `brief deep [<url_or_id>]` | YouTube 動画／技術ブログ URL を自動判別して詳細ガイドを生成（`--prepare`、`--verify`、`--demo`） |
-| `brief source <action>` | カスタム YouTube チャンネル＆ RSS/Atom ブログの `add`、`mute`（`--unmute`）、`resolve`、`poll` |
-| `brief config <show\|set>` | 設定パネル表示（または `--json`）、およびスキーマ検証付きのアトミックな設定更新 |
-| `brief doctor [--online]` | Python バージョン、設定、タイムゾーン、任意キー、オンラインフィード／YouTube 字幕接続を診断 |
+| `brief morning [scope]` | 統合 Morning Brief（または `x` / `gh-hn` / `blog` / `podcast`）の実行・`--demo`（Wall Breaker がストリーミング生成と同期） |
+| `brief deep [<url_or_id>]` | YouTube 動画／技術ブログを深掘り（引数なしで対話ペーストに対応し `zsh` の引用符トラブルを回避、`--demo` 対応） |
+| `brief source <add\|delete> [<url>]` | URL でカスタム YouTube チャンネル／RSS ブログを追加・削除（スターター源の無効化と再追加による復元に対応） |
+| `brief config [show\|set]` | 4 ステップのキーボード対話設定（デフォルト）、設定パネル表示（`show [--json]`）、または単一キー更新（`set`） |
+| `brief doctor` | 並列ライブヘルス診断：Python、設定、ローカル AI エンジン認証状態、キー、LLM エンドポイント、フィード／YouTube 字幕接続 |
 
-> **ゼロキー中央フィード vs. 単体 CLI 執筆＆BYOK**：スターターソース（X、YouTube、ブログ RSS、GitHub & HN）は中央 `feeds` ブランチ経由で完全無料（`$0`）で動作します。単体 CLI の `brief morning` はローカルに導入済みの Agent CLI（`claude` / `codex`）を自動検出し、モデルやキーが未設定の場合は自動で当日の**クラウド最新シグナルレーダー**（読み取り専用・設定ガイドと `--demo` 案内付き）をゼロキー表示します。好みのモデル／言語で AI 要約版を生成するには、`~/.awesome-builder-brief/.env` に `AGENT_CMD`（例: `claude -p` / `codex exec -`）または `LLM_API_KEY` を設定してください。独自の X リストを取得するには `SOCIALDATA_API_KEY`（月額約 `$3–4`）または `X_BEARER_TOKEN` を追加します。
+> **ゼロキー中央フィード vs. 単体 CLI 執筆＆BYOK**：スターターソース（X、YouTube、ブログ RSS、GitHub & HN）は中央 `feeds` ブランチ経由で完全無料（`$0`）で動作します。`brief config` でログイン済みのローカル Agent CLI（`agy` / `claude` / `codex` / `gemini` / `kimi`、期限切れセッションを自動スキップ）や主要 8 プロバイダー（Google、Anthropic、OpenAI、xAI、Kimi、Z.ai、DeepSeek、MiniMax、カスタム API）をライブモデル取得＆モデル別 Thinking Effort 付きで設定可能。未設定時は `brief morning` が自動で当日の**クラウド最新シグナルレーダー**（読み取り専用・`$0`）を表示します。独自の X リストを取得するには `~/.awesome-builder-brief/.env` に `SOCIALDATA_API_KEY`（月額約 `$3–4`）または `X_BEARER_TOKEN` を追加します。
 
 ---
 
