@@ -18,6 +18,7 @@ from builder_brief.io_utils import atomic_json_write, get_thread_session
 
 GITHUB_REPO_SLUG = "hishirley421/awesome-builder-brief"
 GITHUB_CLONE_URL = f"https://github.com/{GITHUB_REPO_SLUG}.git"
+GITHUB_CLONE_CMD = f"git clone --depth 1 --single-branch {GITHUB_CLONE_URL}"
 GITHUB_LATEST_RELEASE_URL = f"https://api.github.com/repos/{GITHUB_REPO_SLUG}/releases/latest"
 GITHUB_RELEASES_PAGE_URL = f"https://github.com/{GITHUB_REPO_SLUG}/releases/latest"
 UPDATE_CACHE_TTL_SECONDS = 24 * 3600
@@ -411,16 +412,16 @@ def run_update(
             )
         if not is_git_repo:
             if git_err == "git_not_found":
-                msg = f"git not found on PATH; reinstall via `git clone {GITHUB_CLONE_URL}`."
+                msg = f"git not found on PATH; reinstall via `{GITHUB_CLONE_CMD}`."
             elif update_avail and latest_ver:
                 msg = (
                     f"v{latest_ver} is available, but this install has no .git directory. "
-                    f"Reinstall via `git clone {GITHUB_CLONE_URL}` to enable `brief update`."
+                    f"Reinstall via `{GITHUB_CLONE_CMD}` to enable `brief update`."
                 )
             else:
                 msg = (
                     f"This install is a static copy without .git. "
-                    f"Reinstall via `git clone {GITHUB_CLONE_URL}` to enable `brief update`."
+                    f"Reinstall via `{GITHUB_CLONE_CMD}` to enable `brief update`."
                 )
             return _result(
                 ok=True,
@@ -480,7 +481,7 @@ def run_update(
             status="not_git_repo",
             message=(
                 "Cannot update a static copy without .git. "
-                f"Reinstall via `git clone {GITHUB_CLONE_URL}` (or symlink your clone into your skills directory)."
+                f"Reinstall via `{GITHUB_CLONE_CMD}` (or symlink your clone into your skills directory)."
             ),
         )
     if not allow_network:

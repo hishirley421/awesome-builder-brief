@@ -306,7 +306,7 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             "Hermes%20Agent",
         )
         assets_v1_base = "https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1"
-        blob_assets_base = "https://github.com/hishirley421/awesome-builder-brief/blob/assets"
+        blob_assets_base = "https://github.com/hishirley421/awesome-builder-brief-assets/blob/main"
         cli_previews_en = (
             "cli-terminal-preview.webp",
             "cli-doctor-config-preview.webp",
@@ -442,7 +442,8 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             self.assertNotIn("https://runcat-dev.github.io/RunnerGallery/", text, fname)
             self.assertNotIn("custsly", text, fname)
             self.assertNotIn("npx skills add", text, fname)
-            self.assertIn("git clone https://github.com/hishirley421/awesome-builder-brief.git", text, fname)
+            self.assertNotIn("awesome-builder-brief/blob/assets", text, fname)
+            self.assertIn("git clone --depth 1 --single-branch https://github.com/hishirley421/awesome-builder-brief.git", text, fname)
 
             # No legacy commands, competitor table, composable block, or noisy parentheticals
             for forbidden_tok in (

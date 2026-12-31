@@ -69,34 +69,34 @@ Real generated outputs (click any cover to view the full-resolution sheet inline
 <table>
 <tr>
   <td align="center" width="33%" valign="top">
-    <a href="https://github.com/hishirley421/awesome-builder-brief/blob/assets/sample-x-digest.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-x-digest-thumb.webp" alt="X Deep Debates" width="260"></a>
+    <a href="https://github.com/hishirley421/awesome-builder-brief-assets/blob/main/sample-x-digest.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-x-digest-thumb.webp" alt="X Deep Debates" width="260"></a>
     <br><sub><b>X Deep Debates</b> · Mode 1</sub>
     <br><sub>Threads, articles &amp; top replies</sub>
   </td>
   <td align="center" width="33%" valign="top">
-    <a href="https://github.com/hishirley421/awesome-builder-brief/blob/assets/sample-podcast-weekly.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-podcast-weekly-thumb.webp" alt="Weekly Podcast Shortlist" width="260"></a>
+    <a href="https://github.com/hishirley421/awesome-builder-brief-assets/blob/main/sample-podcast-weekly.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-podcast-weekly-thumb.webp" alt="Weekly Podcast Shortlist" width="260"></a>
     <br><sub><b>Podcast Shortlist</b> · Mode 2 Step 1</sub>
     <br><sub>Weekly curated episode shortlist</sub>
   </td>
   <td align="center" width="33%" valign="top">
-    <a href="https://github.com/hishirley421/awesome-builder-brief/blob/assets/sample-podcast-deep-nav.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-podcast-deep-nav-thumb.webp" alt="Verified Episode Deep-Nav" width="260"></a>
+    <a href="https://github.com/hishirley421/awesome-builder-brief-assets/blob/main/sample-podcast-deep-nav.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-podcast-deep-nav-thumb.webp" alt="Verified Episode Deep-Nav" width="260"></a>
     <br><sub><b>Episode Deep-Nav</b> · Mode 2 Step 2</sub>
     <br><sub>Timestamp-verified chapter links</sub>
   </td>
 </tr>
 <tr>
   <td align="center" width="33%" valign="top">
-    <a href="https://github.com/hishirley421/awesome-builder-brief/blob/assets/sample-blog-weekly.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-blog-weekly-thumb.webp" alt="Weekly Blog Shortlist" width="260"></a>
+    <a href="https://github.com/hishirley421/awesome-builder-brief-assets/blob/main/sample-blog-weekly.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-blog-weekly-thumb.webp" alt="Weekly Blog Shortlist" width="260"></a>
     <br><sub><b>Blog Shortlist</b> · Mode 3 Step 1</sub>
     <br><sub>14 lab &amp; builder RSS feeds</sub>
   </td>
   <td align="center" width="33%" valign="top">
-    <a href="https://github.com/hishirley421/awesome-builder-brief/blob/assets/sample-blog-deep-dive.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-blog-deep-dive-thumb.webp" alt="Blog Technical Deep-Dive" width="260"></a>
+    <a href="https://github.com/hishirley421/awesome-builder-brief-assets/blob/main/sample-blog-deep-dive.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-blog-deep-dive-thumb.webp" alt="Blog Technical Deep-Dive" width="260"></a>
     <br><sub><b>Blog Deep-Dive</b> · Mode 3 Step 2</sub>
     <br><sub>Full-text essay breakdown</sub>
   </td>
   <td align="center" width="33%" valign="top">
-    <a href="https://github.com/hishirley421/awesome-builder-brief/blob/assets/sample-gh-hn.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-gh-hn-thumb.webp" alt="GitHub Trending and Hacker News" width="260"></a>
+    <a href="https://github.com/hishirley421/awesome-builder-brief-assets/blob/main/sample-gh-hn.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-gh-hn-thumb.webp" alt="GitHub Trending and Hacker News" width="260"></a>
     <br><sub><b>GitHub &amp; HN</b> · Mode 4</sub>
     <br><sub>Trending repos &amp; HN Top 8</sub>
   </td>
@@ -114,7 +114,7 @@ Real generated outputs (click any cover to view the full-resolution sheet inline
 Open any AI agent chat with local terminal access (such as **Claude Code, Codex, Cursor, Antigravity**, etc.) and send:
 
 ```text
-Clone and install the full https://github.com/hishirley421/awesome-builder-brief repository into your skills directory, follow SKILL.md to set up its isolated environment and config, and run my first English digest for today.
+Clone (with --depth 1 --single-branch) and install https://github.com/hishirley421/awesome-builder-brief into your skills directory, follow SKILL.md to set up its isolated environment and config, and run my first English digest for today.
 ```
 
 *(Update anytime later by asking your agent to run `brief update` — it safely fast-forwards the git clone and reinstalls `.venv` only if dependencies change.)*
@@ -155,7 +155,7 @@ Change anything in plain language after setup — no config files to hand-edit:
 
 ```bash
 # 1. Install into an isolated .venv (macOS / Linux)
-git clone https://github.com/hishirley421/awesome-builder-brief.git
+git clone --depth 1 --single-branch https://github.com/hishirley421/awesome-builder-brief.git
 cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
 
 # 2. Activate in this shell — OR expose `brief` globally in any terminal

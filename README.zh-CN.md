@@ -69,34 +69,34 @@
 <table>
 <tr>
   <td align="center" width="33%" valign="top">
-    <a href="https://github.com/hishirley421/awesome-builder-brief/blob/assets/sample-x-digest-zh.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-x-digest-zh-thumb.webp" alt="X 深度讨论" width="260"></a>
+    <a href="https://github.com/hishirley421/awesome-builder-brief-assets/blob/main/sample-x-digest-zh.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-x-digest-zh-thumb.webp" alt="X 深度讨论" width="260"></a>
     <br><sub><b>X 深度讨论</b> · 模式一</sub>
     <br><sub>完整长帖、长文与高赞热评</sub>
   </td>
   <td align="center" width="33%" valign="top">
-    <a href="https://github.com/hishirley421/awesome-builder-brief/blob/assets/sample-podcast-weekly-zh.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-podcast-weekly-zh-thumb.webp" alt="每周播客精选" width="260"></a>
+    <a href="https://github.com/hishirley421/awesome-builder-brief-assets/blob/main/sample-podcast-weekly-zh.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-podcast-weekly-zh-thumb.webp" alt="每周播客精选" width="260"></a>
     <br><sub><b>每周播客精选</b> · 模式二 Step 1</sub>
     <br><sub>每周精选播客清单</sub>
   </td>
   <td align="center" width="33%" valign="top">
-    <a href="https://github.com/hishirley421/awesome-builder-brief/blob/assets/sample-podcast-deep-nav-zh.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-podcast-deep-nav-zh-thumb.webp" alt="单集时间戳导读" width="260"></a>
+    <a href="https://github.com/hishirley421/awesome-builder-brief-assets/blob/main/sample-podcast-deep-nav-zh.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-podcast-deep-nav-zh-thumb.webp" alt="单集时间戳导读" width="260"></a>
     <br><sub><b>单集时间戳导读</b> · 模式二 Step 2</sub>
     <br><sub>精准可跳转章节时间戳</sub>
   </td>
 </tr>
 <tr>
   <td align="center" width="33%" valign="top">
-    <a href="https://github.com/hishirley421/awesome-builder-brief/blob/assets/sample-blog-weekly-zh.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-blog-weekly-zh-thumb.webp" alt="每周博客精选" width="260"></a>
+    <a href="https://github.com/hishirley421/awesome-builder-brief-assets/blob/main/sample-blog-weekly-zh.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-blog-weekly-zh-thumb.webp" alt="每周博客精选" width="260"></a>
     <br><sub><b>每周博客精选</b> · 模式三 Step 1</sub>
     <br><sub>14 个一线实验室与独立博客</sub>
   </td>
   <td align="center" width="33%" valign="top">
-    <a href="https://github.com/hishirley421/awesome-builder-brief/blob/assets/sample-blog-deep-dive-zh.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-blog-deep-dive-zh-thumb.webp" alt="博客原文精读" width="260"></a>
+    <a href="https://github.com/hishirley421/awesome-builder-brief-assets/blob/main/sample-blog-deep-dive-zh.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-blog-deep-dive-zh-thumb.webp" alt="博客原文精读" width="260"></a>
     <br><sub><b>博客原文精读</b> · 模式三 Step 2</sub>
     <br><sub>全文技术拆解，可选 /socratic-tutor</sub>
   </td>
   <td align="center" width="33%" valign="top">
-    <a href="https://github.com/hishirley421/awesome-builder-brief/blob/assets/sample-gh-hn-zh.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-gh-hn-zh-thumb.webp" alt="GitHub Trending 与 Hacker News" width="260"></a>
+    <a href="https://github.com/hishirley421/awesome-builder-brief-assets/blob/main/sample-gh-hn-zh.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-gh-hn-zh-thumb.webp" alt="GitHub Trending 与 Hacker News" width="260"></a>
     <br><sub><b>GitHub &amp; HN</b> · 模式四</sub>
     <br><sub>飙升新星与热榜实战评论</sub>
   </td>
@@ -114,7 +114,7 @@
 打开任意具备本地终端能力的 AI Agent 对话框（如 **Claude Code、Codex、Cursor、Antigravity** 等），直接发送：
 
 ```text
-请把 https://github.com/hishirley421/awesome-builder-brief 完整克隆安装到你的技能目录，阅读仓库里的 SKILL.md 自动创建独立环境并完成配置，先帮我跑一份今天的中文简报。
+请使用 --depth 1 --single-branch 把 https://github.com/hishirley421/awesome-builder-brief 浅克隆安装到你的技能目录，阅读仓库里的 SKILL.md 自动创建独立环境并完成配置，先帮我跑一份今天的中文简报。
 ```
 
 *（后续随时对 Agent 说“帮我更新 awesome-builder-brief”或运行 `brief update`，即可安全快进同步最新代码，并在依赖变化时自动重装 `.venv`。）*
@@ -155,7 +155,7 @@
 
 ```bash
 # 1. 克隆并安装到独立 .venv 环境（macOS / Linux）
-git clone https://github.com/hishirley421/awesome-builder-brief.git
+git clone --depth 1 --single-branch https://github.com/hishirley421/awesome-builder-brief.git
 cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
 
 # 2. 在当前终端激活虚拟环境 —— 或创建全局软链后在任意目录直接输入 brief

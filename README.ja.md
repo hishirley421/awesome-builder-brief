@@ -69,34 +69,34 @@
 <table>
 <tr>
   <td align="center" width="33%" valign="top">
-    <a href="https://github.com/hishirley421/awesome-builder-brief/blob/assets/sample-x-digest-ja.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-x-digest-ja-thumb.webp" alt="X Deep Debates" width="260"></a>
+    <a href="https://github.com/hishirley421/awesome-builder-brief-assets/blob/main/sample-x-digest-ja.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-x-digest-ja-thumb.webp" alt="X Deep Debates" width="260"></a>
     <br><sub><b>X ディープ議論</b> · Mode 1</sub>
     <br><sub>スレッド、記事＆上位リプライ</sub>
   </td>
   <td align="center" width="33%" valign="top">
-    <a href="https://github.com/hishirley421/awesome-builder-brief/blob/assets/sample-podcast-weekly-ja.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-podcast-weekly-ja-thumb.webp" alt="Weekly Podcast Shortlist" width="260"></a>
+    <a href="https://github.com/hishirley421/awesome-builder-brief-assets/blob/main/sample-podcast-weekly-ja.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-podcast-weekly-ja-thumb.webp" alt="Weekly Podcast Shortlist" width="260"></a>
     <br><sub><b>Podcast 週次リスト</b> · Mode 2 Step 1</sub>
     <br><sub>週次厳選エピソード一覧</sub>
   </td>
   <td align="center" width="33%" valign="top">
-    <a href="https://github.com/hishirley421/awesome-builder-brief/blob/assets/sample-podcast-deep-nav-ja.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-podcast-deep-nav-ja-thumb.webp" alt="Verified Episode Deep-Nav" width="260"></a>
+    <a href="https://github.com/hishirley421/awesome-builder-brief-assets/blob/main/sample-podcast-deep-nav-ja.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-podcast-deep-nav-ja-thumb.webp" alt="Verified Episode Deep-Nav" width="260"></a>
     <br><sub><b>単話チャプターガイド</b> · Mode 2 Step 2</sub>
     <br><sub>タイムスタンプ検証済みチャプターリンク</sub>
   </td>
 </tr>
 <tr>
   <td align="center" width="33%" valign="top">
-    <a href="https://github.com/hishirley421/awesome-builder-brief/blob/assets/sample-blog-weekly-ja.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-blog-weekly-ja-thumb.webp" alt="Weekly Blog Shortlist" width="260"></a>
+    <a href="https://github.com/hishirley421/awesome-builder-brief-assets/blob/main/sample-blog-weekly-ja.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-blog-weekly-ja-thumb.webp" alt="Weekly Blog Shortlist" width="260"></a>
     <br><sub><b>ブログ週次リスト</b> · Mode 3 Step 1</sub>
     <br><sub>14 のラボ＆ビルダー RSS フィード</sub>
   </td>
   <td align="center" width="33%" valign="top">
-    <a href="https://github.com/hishirley421/awesome-builder-brief/blob/assets/sample-blog-deep-dive-ja.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-blog-deep-dive-ja-thumb.webp" alt="Blog Technical Deep-Dive" width="260"></a>
+    <a href="https://github.com/hishirley421/awesome-builder-brief-assets/blob/main/sample-blog-deep-dive-ja.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-blog-deep-dive-ja-thumb.webp" alt="Blog Technical Deep-Dive" width="260"></a>
     <br><sub><b>ブログ技術深掘り</b> · Mode 3 Step 2</sub>
     <br><sub>記事全文の技術解説</sub>
   </td>
   <td align="center" width="33%" valign="top">
-    <a href="https://github.com/hishirley421/awesome-builder-brief/blob/assets/sample-gh-hn-ja.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-gh-hn-ja-thumb.webp" alt="GitHub Trending and Hacker News" width="260"></a>
+    <a href="https://github.com/hishirley421/awesome-builder-brief-assets/blob/main/sample-gh-hn-ja.webp"><img src="https://github.com/hishirley421/awesome-builder-brief/releases/download/assets-v1/sample-gh-hn-ja-thumb.webp" alt="GitHub Trending and Hacker News" width="260"></a>
     <br><sub><b>GitHub &amp; HN</b> · Mode 4</sub>
     <br><sub>急上昇リポジトリ＆ HN Top 8</sub>
   </td>
@@ -114,7 +114,7 @@
 ローカル端末を実行できる任意の AI エージェントのチャット欄（**Claude Code、Codex、Cursor、Antigravity** など）を開き、そのまま送信してください：
 
 ```text
-https://github.com/hishirley421/awesome-builder-brief のリポジトリ全体をスキルディレクトリへクローン・導入し、中の SKILL.md に従って独立環境と初期設定を整えたうえで、今日の日本語ダイジェストを 1 件生成してください。
+--depth 1 --single-branch で https://github.com/hishirley421/awesome-builder-brief をスキルディレクトリへ浅くクローン・導入し、中の SKILL.md に従って独立環境と初期設定を整えたうえで、今日の日本語ダイジェストを 1 件生成してください。
 ```
 
 *（以後はエージェントに `brief update` の実行を頼むだけで、ローカル git クローンを安全に早送り更新し、依存関係が変わった場合のみ `.venv` を再インストールします。）*
@@ -155,7 +155,7 @@ https://github.com/hishirley421/awesome-builder-brief のリポジトリ全体�
 
 ```bash
 # 1. 独立した .venv へインストール（macOS / Linux）
-git clone https://github.com/hishirley421/awesome-builder-brief.git
+git clone --depth 1 --single-branch https://github.com/hishirley421/awesome-builder-brief.git
 cd awesome-builder-brief && python3 -m venv .venv && .venv/bin/pip install -e .
 
 # 2. 現在のシェルで有効化 —— または任意ディレクトリから brief を呼べるグローバルシンボリックリンクを作成
