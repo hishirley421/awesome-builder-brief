@@ -2,7 +2,7 @@
 
 > [← Back to README](../README.md) · [简体中文主页](../README.zh-CN.md)
 
-This reference documents the 5-command `brief` CLI, `builder_brief.maintainer` tooling, signal-scoring and coverage limits, 3-layer verification gates, Terminal UI, SSRF/locking invariants, BYOK backends, and headless automation.
+This reference documents the 6-command `brief` CLI, `builder_brief.maintainer` tooling, signal-scoring and coverage limits, 3-layer verification gates, Terminal UI, SSRF/locking invariants, BYOK backends, and headless automation.
 
 ---
 
@@ -88,7 +88,7 @@ Reply `#N` from Step 1 / Morning Shortlist or paste **any** engineering blog URL
 
 ## 6. Architecture, Security & Terminal UI (`terminal_ui.py` & `io_utils.py`)
 
-- **Wall Breaker Terminal UI (`terminal_ui.py` & `config_wizard.py`)**: running bare `brief` prints a TrueColor/256-color gradient `BRIEF` wordmark alongside the **Wall Breaker (破墙者)** pixel mascot and 5-command menu (`NO_COLOR` / `TERM=dumb` / ASCII fallbacks + CJK kinsoku punctuation wrapping). `brief config` launches a zero-dependency `↑/↓` keyboard setup wizard (with `*`-masked secret paste, live 401 re-prompt & doubled-key hint, non-TTY numbered fallback, and atomic `chmod 600` `.env` writes), `brief config show` and `brief doctor` render structured boxed panels (including concurrent local `AI Engines` auth status, `llm_endpoint` verification, and live TTY progress on `stderr`, or `--json`), and headless `brief morning` / `brief deep` sync `WallBreakerProgress` `0% → 100%` with real-time REST SSE thinking/drafting streams and `AGENT_CMD` output strictly on `stderr` so piped `stdout` remains pure Markdown/JSON without ANSI leaks.
+- **Wall Breaker Terminal UI (`terminal_ui.py` & `config_wizard.py`)**: running bare `brief` prints a TrueColor/256-color gradient `BRIEF` wordmark alongside the **Wall Breaker (破墙者)** pixel mascot and 6-command menu (`NO_COLOR` / `TERM=dumb` / ASCII fallbacks + CJK kinsoku punctuation wrapping). `brief config` launches a zero-dependency `↑/↓` keyboard setup wizard (with `*`-masked secret paste, live 401 re-prompt & doubled-key hint, non-TTY numbered fallback, and atomic `chmod 600` `.env` writes), `brief config show` and `brief doctor` render structured boxed panels (including concurrent local `AI Engines` auth status, `llm_endpoint` verification, and live TTY progress on `stderr`, or `--json`), and headless `brief morning` / `brief deep` sync `WallBreakerProgress` `0% → 100%` with real-time REST SSE thinking/drafting streams and `AGENT_CMD` output strictly on `stderr` so piped `stdout` remains pure Markdown/JSON without ANSI leaks.
 - **SSRF-Safe External Fetching (`io_utils.py`)**: `fetch_public_article_text` and `fetch_public_xml` validate both initial hosts and every HTTP redirect hop against loopback, private, link-local, multicast, and reserved IP ranges with bounded response sizes (`<= 4 MB` XML) and `DOCTYPE`/`ENTITY` rejection.
 - **Atomic Locked State Writes (`io_utils.py`)**: all shared JSON state mutations use `atomic_json_write` / `atomic_json_update` (`fcntl.flock` on POSIX / `msvcrt.locking` on Windows + `os.replace`).
 - **Single-Commit Orphan `feeds` Branch (`generate-feeds.yml`)**: daily GitHub Actions builds rolling central snapshots (`feed-x.json`, `feed-x-weekly.json`, `feed-podcast-state.json`, `feed-podcasts-pool.json`, `feed-blogs.json`, `feed-gh-hn.json`) onto an orphan `feeds` branch (`git init -b feeds` + force-push), keeping `main` clean of daily feed commits while isolating X failures via `--allow-partial-x`.
@@ -114,18 +114,19 @@ When running on `crontab`, `launchd`, or CI without an interactive agent session
 
 ---
 
-## 8. Complete CLI Reference (5 User Commands + Maintainer CLI)
+## 8. Complete CLI Reference (6 User Commands + Maintainer CLI)
 
 ### User CLI (`brief` / `python -m builder_brief`)
 
 | Command | Purpose | Key Flags |
 | :--- | :--- | :--- |
-| `brief` | Render Wall Breaker landing screen and 5-command menu (`exit 0`) | — |
-| `brief morning [x\|gh-hn\|blog\|podcast]` | Run end-to-end headless Morning Brief (or single scope), prepare read-only JSON, draft from `--input`, record state, or preview demo | `--include-weekly`, `--live`, `--window daily\|weekly`, `--days 1\|3\|7\|14`, `--since auto\|daily\|weekly`, `--demo`, `--prepare`, `--record`, `--archive`, `--input FILE`, `--out FILE`, `--user-dir DIR`, `--repo-root DIR` |
-| `brief deep [<url_or_id>]` | Auto-detect YouTube vs. engineering blog URL for end-to-end deep-dive (omit URL on TTY to paste interactively without `zsh` quoting), `--prepare` JSON, draft from `--input`, `--demo`, or deterministic `--verify` | `--prefer-free`, `--prefer-paid`, `--demo`, `--prepare`, `--verify`, `--meta FILE`, `--input FILE`, `--out FILE`, `--user-dir DIR`, `--repo-root DIR` |
+| `brief` | Render Wall Breaker landing screen and 6-command menu (`exit 0`) | — |
+| `brief morning [x\|gh-hn\|blog\|podcast]` | Run end-to-end headless Morning Brief (or single scope), prepare read-only JSON, draft from `--input`, record state, or preview demo | `--include-weekly`, `--live`, `--demo`, `--out FILE` (suppressed agent/advanced flags: `--window`, `--days`, `--since`, `--lang`, `--raw`, `--prepare`, `--record`, `--archive`, `--input`, `--user-dir`, `--repo-root`) |
+| `brief deep [<url_or_id>]` | Auto-detect YouTube vs. engineering blog URL for end-to-end deep-dive (omit URL on TTY to paste interactively without `zsh` quoting), `--prepare` JSON, draft from `--input`, `--demo`, or deterministic `--verify` | `--demo`, `--out FILE` (suppressed agent/advanced flags: `--lang`, `--raw`, `--prefer-free`, `--prefer-paid`, `--prepare`, `--verify`, `--meta`, `--input`, `--user-dir`, `--repo-root`) |
 | `brief source <add\|delete> [<url>]` | Add custom YouTube channel or RSS/Atom blog URLs, or delete custom / disable starter sources by URL (omit URL on TTY to paste interactively; re-adding restores a disabled starter) | `add`: `--name`, `--category`, `--probe`; `delete`: `[<url>]` |
 | `brief config [show\|set KEY VALUE]` | Launch interactive 4-step keyboard setup wizard (default), print boxed configuration panel (`show [--json]`), or atomically update a schema-validated dot-path key (`set`) | `show`: `--json`; `set`: `KEY VALUE` |
-| `brief doctor` | Concurrent live health scan: Python version, config validity, local AI engines & auth status, keys, `llm_endpoint` verification, retention window, and live central feed / YouTube caption connectivity (offline only when `CI` or `BUILDER_BRIEF_OFFLINE` is truthy) | `--json` |
+| `brief doctor` | Concurrent live health scan: Python version, config validity, 24h-cached GitHub Release update check, local AI engines & auth status, keys, `llm_endpoint` verification, retention window, and live central feed / YouTube caption connectivity (offline only when `CI` or `BUILDER_BRIEF_OFFLINE` is truthy) | `--json` |
+| `brief update` | Check for updates (latest GitHub Release + `origin` branch head) or safely fast-forward the local git clone (`--ff-only`, skips dirty worktrees, reinstalls `.venv` only when `pyproject.toml` changes) | `--check`, `--json` |
 
 ### Maintainer CLI (`python -m builder_brief.maintainer`)
 

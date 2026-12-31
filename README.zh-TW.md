@@ -117,7 +117,7 @@
 請將 https://github.com/hishirley421/awesome-builder-brief 完整複製安裝到你的技能目錄，閱讀倉庫內的 SKILL.md 自動建立獨立環境並完成設定，先幫我產出今天的繁體中文簡報。
 ```
 
-*（習慣終端機命令列安裝也可先執行 `npx skills add hishirley421/awesome-builder-brief`，再請 Agent 依 `SKILL.md` 完成設定並產出簡報。）*
+*（後續隨時請 Agent 執行 `brief update`，即可安全快進同步最新程式碼，並在相依套件變更時自動重裝 `.venv`。）*
 
 ### 用自然語言隨時微調
 
@@ -165,9 +165,10 @@ source .venv/bin/activate
 # 3. 開啟歡迎頁、執行鍵盤互動設定精靈、即時連線診斷並預覽排版範例
 brief
 brief config                      # 互動精靈：語言、時區、本機 AI 訂閱 / API Key、模型與思考深度
-brief doctor                      # 預設並發即時診斷：設定、本機 AI 引擎與線上連線狀態
-brief morning --demo              # 預覽早報終端排版（加上 --raw 或導向檔案可輸出純標準 Markdown）
+brief doctor                      # 預設並發即時診斷：設定、新版檢查、本機 AI 引擎與線上連線狀態
+brief morning --demo              # 預覽早報終端排版（透過管線或導向檔案可輸出純標準 Markdown）
 brief deep --demo                 # 預覽 Podcast 深度導讀排版（加上 blog 可預覽技術部落格精讀）
+brief update                      # 後續一鍵快進更新本機倉庫與相依套件（加 --check 僅檢查不修改）
 ```
 
 | 指令 | 用途 |
@@ -176,7 +177,8 @@ brief deep --demo                 # 預覽 Podcast 深度導讀排版（加上 b
 | `brief deep [<url_or_id>]` | 深度導讀 YouTube 影片或技術部落格（省略 URL 可免引號直接貼上，避開 `zsh` 跳脫陷阱；支援 `--demo`） |
 | `brief source <add\|delete> [<url>]` | 以 URL 新增自訂 YouTube 頻道 / RSS 部落格，或刪除自訂源 / 停用預設源（重新 `add` 自動還原） |
 | `brief config [show\|set]` | 啟動 4 步鍵盤互動精靈（預設）、檢視設定面板（`show [--json]`），或依 Schema 更新單項設定（`set`） |
-| `brief doctor` | 預設並發即時診斷：Python、設定、本機 AI 引擎登入狀態、金鑰、LLM 端點與公共源／YouTube 字幕連線 |
+| `brief doctor` | 預設並發即時診斷：Python、設定、新版檢查、本機 AI 引擎登入狀態、金鑰、LLM 端點與公共源／YouTube 字幕連線 |
+| `brief update [--check]` | 檢查新版本或安全快進更新本機 git 倉庫（`--ff-only`，相依套件變更時自動重裝 `.venv`） |
 
 > **零金鑰雲端公共源 vs. 獨立 CLI 撰稿與 BYOK**：預設起始資訊源（X、YouTube、部落格 RSS 與 GitHub & HN）完全免費（`$0`，直讀中央 `feeds` 分支）。執行 `brief config` 可自動掃描本機已登入的 Agent CLI，或選擇 8 家主流廠商 API Key（Google、Anthropic、OpenAI、xAI、Kimi、Z.ai、DeepSeek、MiniMax 與自訂端點），支援即時查詢模型與各模型家族 Thinking Effort 聯動；未設定模型或金鑰時，`brief morning` 自動 0 金鑰直讀當日**雲端即時訊號雷達**（唯讀不寫入去重帳本）。若要追蹤自己的 X List，請於 `~/.awesome-builder-brief/.env` 加入 `SOCIALDATA_API_KEY`（約 `$3–4/月`）或 `X_BEARER_TOKEN`。
 
@@ -234,7 +236,7 @@ brief deep --demo                 # 預覽 Podcast 深度導讀排版（加上 b
 ## 完整技術參考
 
 - **即插即用推播配方（Telegram、Email、飛書、Slack、Discord、Obsidian）**：[`docs/DELIVERY_RECIPES.md`](./docs/DELIVERY_RECIPES.md)
-- **5 指令 CLI、三層驗證機制、BYOK 與無頭排程自動化**：[`docs/REFERENCE.md`](./docs/REFERENCE.md)
+- **6 指令 CLI、三層驗證機制、BYOK 與無頭排程自動化**：[`docs/REFERENCE.md`](./docs/REFERENCE.md)
 - **參與貢獻、模組結構與離線驗證門禁**：[`CONTRIBUTING.md`](./CONTRIBUTING.md)
 - **完整逐字稿與圖文長篇文章產出**：[`youtube-transcript-scraper-and-summary`](https://github.com/hishirley421/youtube-transcript-scraper-and-summary)
 - **Agent Skill、撰稿提示詞與設定範本**：[`SKILL.md`](./SKILL.md) · [`prompts/`](./prompts/) · [`.env.example`](./.env.example) · [`LICENSE`](./LICENSE)

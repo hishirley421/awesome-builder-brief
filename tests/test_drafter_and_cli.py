@@ -1262,7 +1262,7 @@ class DrafterAndCliTests(unittest.TestCase):
         parser = cli.build_parser()
         sub_actions = [a for a in parser._actions if a.dest == "command"]
         self.assertEqual(len(sub_actions), 1)
-        self.assertEqual(set(sub_actions[0].choices.keys()), {"morning", "deep", "source", "config", "doctor"})
+        self.assertEqual(set(sub_actions[0].choices.keys()), {"morning", "deep", "source", "config", "doctor", "update"})
 
         for legacy in ("prepare-x", "fetch-yt", "verify-yt", "add-channel", "auto", "demo", "feed-build", "sync-roster"):
             with contextlib.redirect_stderr(io.StringIO()):
@@ -1276,7 +1276,7 @@ class DrafterAndCliTests(unittest.TestCase):
         self.assertEqual(rc, 0)
         out_home = buf_home.getvalue()
         self.assertIn("Awesome Builder Brief — Only for REAL Builders.", out_home)
-        for cmd in ("brief morning", "brief deep", "brief source", "brief config", "brief doctor"):
+        for cmd in ("brief morning", "brief deep", "brief source", "brief config", "brief doctor", "brief update"):
             self.assertIn(cmd, out_home)
 
     def test_cli_auto_detection_for_deep_and_source(self) -> None:
@@ -2071,14 +2071,34 @@ class DrafterAndCliTests(unittest.TestCase):
                     parser.parse_args(removed_argv)
                 self.assertEqual(ctx.exception.code, 2, msg=f"Removed argv {removed_argv!r} should exit 2")
 
-        # Hidden Agent Skill flags remain parsed cleanly while omitted from human --help
-        help_morning = parser._subparsers._group_actions[0].choices["morning"].format_help()
-        self.assertNotIn("--prepare", help_morning)
-        self.assertNotIn("--record", help_morning)
-        self.assertNotIn("--user-dir", help_morning)
-        help_deep = parser._subparsers._group_actions[0].choices["deep"].format_help()
-        self.assertNotIn("--verify", help_deep)
-        self.assertNotIn("--prefer-free", help_deep)
+        # Hidden Agent Skill & secondary flags remain parsed cleanly while omitted from human --help
+        sub_choices = parser._subparsers._group_actions[0].choices
+        help_morning = sub_choices["morning"].format_help()
+        for hidden_mo in ("--prepare", "--record", "--user-dir", "--window", "--days", "--since", "--lang", "--raw"):
+            self.assertNotIn(hidden_mo, help_morning)
+        for visible_mo in ("--include-weekly", "--live", "--demo", "--out"):
+            self.assertIn(visible_mo, help_morning)
+
+        help_deep = sub_choices["deep"].format_help()
+        for hidden_dp in ("--verify", "--prefer-free", "--lang", "--raw"):
+            self.assertNotIn(hidden_dp, help_deep)
+        for visible_dp in ("--demo", "--out"):
+            self.assertIn(visible_dp, help_deep)
+
+        help_update = sub_choices["update"].format_help()
+        self.assertIn("--check", help_update)
+        self.assertIn("--json", help_update)
+        self.assertNotIn("--user-dir", help_update)
+        self.assertNotIn("--repo-root", help_update)
+
+        for hidden_argv in (
+            ["morning", "x", "--window", "weekly", "--raw"],
+            ["morning", "blog", "--days", "7"],
+            ["morning", "gh-hn", "--since", "weekly"],
+            ["morning", "--demo", "--lang", "en"],
+            ["deep", "--demo", "--lang", "zh", "--raw"],
+        ):
+            self.assertIsNotNone(parser.parse_args(hidden_argv))
 
         with tempfile.TemporaryDirectory() as tmp:
             u_dir = _seed_user_dir(Path(tmp), cfg={"language": "en", "timezone": "UTC"})

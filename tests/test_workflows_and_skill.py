@@ -260,8 +260,8 @@ class WorkflowsAndSkillTests(unittest.TestCase):
             self.assertNotIn(workflow_leak, desc.lower(), f"description must stay trigger-only: {desc!r}")
 
         valid_map = _subparser_choices_and_flags()
-        self.assertEqual(len(valid_map), 5)
-        self.assertEqual(set(valid_map.keys()), {"morning", "deep", "source", "config", "doctor"})
+        self.assertEqual(len(valid_map), 6)
+        self.assertEqual(set(valid_map.keys()), {"morning", "deep", "source", "config", "doctor", "update"})
 
         # Every `brief <subcmd>` reference anywhere in SKILL.md must be a real CLI subcommand
         cmd_matches = re.findall(r"(?<![A-Za-z0-9_/-])brief\s+([a-z][a-z0-9-]*)", body)
@@ -335,6 +335,7 @@ class WorkflowsAndSkillTests(unittest.TestCase):
             "brief config show",
             "brief config set",
             "brief doctor",
+            "brief update",
             "python -m builder_brief.maintainer",
         ):
             self.assertIn(required_cmd, body, f"SKILL.md missing mandatory command {required_cmd!r}")
@@ -445,6 +446,7 @@ class WorkflowsAndSkillTests(unittest.TestCase):
             "brief deep --demo yt",
             "brief deep --demo blog",
             "brief doctor",
+            "brief update --check",
         )
         for workflow_name, run_text in (("ci.yml", all_runs), ("ci-macos.yml", macos_runs)):
             run_lines = [ln.strip() for ln in run_text.splitlines()]

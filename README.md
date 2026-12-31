@@ -117,7 +117,7 @@ Open any AI agent chat with local terminal access (such as **Claude Code, Codex,
 Clone and install the full https://github.com/hishirley421/awesome-builder-brief repository into your skills directory, follow SKILL.md to set up its isolated environment and config, and run my first English digest for today.
 ```
 
-*(Prefer a terminal command? Run `npx skills add hishirley421/awesome-builder-brief`, then ask your agent to follow `SKILL.md` and run your first digest.)*
+*(Update anytime later by asking your agent to run `brief update` — it safely fast-forwards the git clone and reinstalls `.venv` only if dependencies change.)*
 
 ### Talk to Your Agent
 
@@ -165,9 +165,10 @@ source .venv/bin/activate
 # 3. Explore, run the interactive setup wizard, verify live health & preview formatted output
 brief
 brief config                      # keyboard wizard: language, TZ, AI CLI/API key, model & effort
-brief doctor                      # live concurrent scan: config, AI engines & connectivity
-brief morning --demo              # preview Morning Brief layout (add --raw or pipe for pure Markdown)
+brief doctor                      # live concurrent scan: config, AI engines, updates & connectivity
+brief morning --demo              # preview Morning Brief layout (pipe or redirect for pure Markdown)
 brief deep --demo                 # preview podcast deep-nav layout (pass `blog` for blog deep-dive)
+brief update                      # safely fast-forward this git clone anytime (`--check` for read-only)
 ```
 
 | Command | Purpose |
@@ -176,7 +177,8 @@ brief deep --demo                 # preview podcast deep-nav layout (pass `blog`
 | `brief deep [<url_or_id>]` | Deep-dive a YouTube video or engineering blog URL (omit URL to paste interactively without `zsh` quotes, or pass `--demo`) |
 | `brief source <add\|delete> [<url>]` | Add custom YouTube channel / RSS blog URLs, or delete custom / disable starter sources by URL (re-adding restores) |
 | `brief config [show\|set]` | Launch the 4-step interactive keyboard wizard (default), inspect boxed config (`show [--json]`), or update a key (`set`) |
-| `brief doctor` | Live concurrent health scan: Python, config, local AI engines, keys, LLM endpoint & feed/YouTube caption connectivity |
+| `brief doctor` | Live concurrent health scan: Python, config, release updates, local AI engines, keys, LLM endpoint & feed/YouTube caption connectivity |
+| `brief update [--check]` | Check for new releases or safely fast-forward this git clone (`--ff-only`, auto-reinstalls `.venv` if dependencies change) |
 
 > **Zero-Key Cloud Feeds vs. Standalone CLI Drafting & BYOK**: Starter sources (X, YouTube, Blog RSS, and GitHub & HN) run free (`$0`) via the rolling central `feeds` branch. Run `brief config` to pick a signed-in local Agent CLI or an API key from 8 mainstream providers (Google, Anthropic, OpenAI, xAI, Kimi, Z.ai, DeepSeek, MiniMax, plus custom endpoints) with live model discovery and per-family Thinking Effort. When no engine or key is configured, `brief morning` renders today's read-only **Live Cloud Signal Radar** at `$0`. To track your own X List live, add `SOCIALDATA_API_KEY` (~`$3–4/mo`) or `X_BEARER_TOKEN` in `~/.awesome-builder-brief/.env`.
 
@@ -234,7 +236,7 @@ Official engineering labs paired with independent practitioner essays across sys
 ## Docs & Advanced Reference
 
 - **Turnkey Delivery Recipes (Telegram, Email, Feishu, Slack, Discord, Obsidian)**: [`docs/DELIVERY_RECIPES.md`](./docs/DELIVERY_RECIPES.md)
-- **Full 5-Command CLI, 3-Layer Verification, BYOK & Headless Automation**: [`docs/REFERENCE.md`](./docs/REFERENCE.md)
+- **Full 6-Command CLI, 3-Layer Verification, BYOK & Headless Automation**: [`docs/REFERENCE.md`](./docs/REFERENCE.md)
 - **Contributing, Module Map & Verification Gates**: [`CONTRIBUTING.md`](./CONTRIBUTING.md)
 - **Verbatim Transcripts & Long-Form Illustrated Articles**: [`youtube-transcript-scraper-and-summary`](https://github.com/hishirley421/youtube-transcript-scraper-and-summary)
 - **Agent Skill, Prompts & Config**: [`SKILL.md`](./SKILL.md) · [`prompts/`](./prompts/) · [`.env.example`](./.env.example) · [`LICENSE`](./LICENSE)

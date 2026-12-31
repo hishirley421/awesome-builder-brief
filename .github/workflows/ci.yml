@@ -88,3 +88,6 @@ jobs:
 
       - name: Offline CLI smoke check (doctor)
         run: brief doctor
+
+      - name: Offline CLI smoke check (update --check)
+        run: brief update --check

@@ -1,4 +1,4 @@
-"""Thin deterministic 5-command CLI (`brief` / `python3 -m builder_brief`)."""
+"""Thin deterministic 6-command CLI (`brief` / `python3 -m builder_brief`)."""
 
 from __future__ import annotations
 
@@ -73,9 +73,11 @@ from builder_brief.terminal_ui import (
     render_home_screen,
     render_live_radar_notice,
     render_markdown_for_terminal,
+    render_update_panel,
     resolve_terminal_width,
     supports_color,
 )
+from builder_brief.updater import check_latest_release, run_update
 from builder_brief.verify_digest import verify_digest_markdown
 from builder_brief.x_fetcher import record_x_digest
 from builder_brief.youtube_transcript import _fetch_from_free_source, extract_video_id
@@ -1053,10 +1055,12 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
 
     discovered: list[Any] = []
     connectivity: list[dict[str, Any]] = []
+    update_info: dict[str, Any] = {}
     online_ok = True
 
     if not run_online:
         discovered = discover_local_engines(eff_env, check_auth=False)
+        update_info = check_latest_release(user_dir=u_dir, current_version=__version__, allow_network=False)
     else:
         http_checks = (
             ("central_feed", f"{CENTRAL_FEED_BASE}/feed-x.json"),
@@ -1136,7 +1140,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         conn_order = [lbl for lbl, _ in http_checks] + ["youtube_captions"]
         if llm_key:
             conn_order.append("llm_endpoint")
-        pending_order = ["ai_engines", *conn_order]
+        pending_order = ["ai_engines", "update_check", *conn_order]
         pending_tags: set[str] = set(pending_order)
         total_probes = len(pending_order)
         conn_results: dict[str, dict[str, Any]] = {}
@@ -1151,9 +1155,18 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         with progress_ctx as doc_progress:
             if doc_progress is not None:
                 doc_progress.update(0, "Checking AI engines & live connectivity", boost_velocity=1.0)
-            with ThreadPoolExecutor(max_workers=min(8, total_probes)) as pool:
+            with ThreadPoolExecutor(max_workers=min(9, total_probes)) as pool:
                 fut_map: dict[concurrent.futures.Future[Any], str] = {}
                 fut_map[pool.submit(discover_local_engines, eff_env, check_auth=True)] = "ai_engines"
+                fut_map[
+                    pool.submit(
+                        check_latest_release,
+                        user_dir=u_dir,
+                        current_version=__version__,
+                        allow_network=True,
+                        session_factory=get_thread_session,
+                    )
+                ] = "update_check"
                 for lbl, check_url in http_checks:
                     fut_map[pool.submit(_check_http_probe, lbl, check_url)] = lbl
                 fut_map[pool.submit(_check_yt_captions_probe)] = "youtube_captions"
@@ -1170,10 +1183,21 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
                     except Exception as exc:
                         if tag == "ai_engines":
                             res_val = []
+                        elif tag == "update_check":
+                            res_val = {
+                                "status": "unavailable",
+                                "current_version": __version__,
+                                "latest_version": None,
+                                "update_available": False,
+                                "cached": False,
+                                "checked_at": None,
+                            }
                         else:
                             res_val = {"label": tag, "ok": False, "detail": _scrub_doctor_text(exc, secret_values)}
                     if tag == "ai_engines":
                         discovered = list(res_val)
+                    elif tag == "update_check":
+                        update_info = res_val if isinstance(res_val, dict) else {}
                     else:
                         conn_results[tag] = res_val
                     if doc_progress is not None:
@@ -1277,6 +1301,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         "optional_keys": optional_keys,
         "llm": llm_info,
         "connectivity": connectivity,
+        "update": update_info,
         "notes": notes,
         "overall_ok": overall_ok,
     }
@@ -1289,11 +1314,42 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     return 0 if overall_ok else 1
 
 
+def _cmd_update(args: argparse.Namespace) -> int:
+    u_dir = _resolve_user_dir(args.user_dir)
+    repo_root = _resolve_repo_root(args.repo_root)
+    parsed_env = load_env_file(u_dir / ".env")
+    eff_env: dict[str, str] = {k: v for k, v in parsed_env.items() if v.strip()}
+    for k, v in os.environ.items():
+        if v.strip():
+            eff_env[k] = v
+    secret_values = list(
+        {
+            *_collect_env_secrets(parsed_env),
+            *_collect_env_secrets(os.environ),
+        }
+    )
+    allow_network = _should_run_doctor_online(eff_env)
+    result = run_update(
+        repo_root=repo_root,
+        user_dir=u_dir,
+        check_only=bool(args.check),
+        allow_network=allow_network,
+        session_factory=get_thread_session,
+    )
+    result["message"] = _scrub_doctor_text(result.get("message", ""), secret_values)
+    if args.json:
+        _write_json_output(result, None)
+    else:
+        w = resolve_terminal_width(sys.stdout, default=88, min_width=72, max_width=104)
+        print(render_update_panel(result, version=__version__, color=supports_color(sys.stdout), width=w))
+    return 0 if result.get("ok") else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
-    """Construct the clean 5-command `brief` CLI parser."""
+    """Construct the clean 6-command `brief` CLI parser."""
     parser = argparse.ArgumentParser(
         prog="brief",
-        description="Awesome Builder Brief CLI (morning, deep, source, config, doctor)",
+        description="Awesome Builder Brief CLI (morning, deep, source, config, doctor, update)",
     )
     sub = parser.add_subparsers(dest="command", required=False)
 
@@ -1308,9 +1364,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_mo.add_argument("--include-weekly", action="store_true", help="Include weekly Podcast + Blog radar on any day")
     p_mo.add_argument("--live", action="store_true", help="Force live BYOK fetch")
-    p_mo.add_argument("--window", choices=("daily", "weekly"), default=None, help="Override X window (scope=x)")
-    p_mo.add_argument("--days", type=int, choices=(1, 3, 7, 14), default=None, help="Override window days (blog|podcast)")
-    p_mo.add_argument("--since", choices=("auto", "daily", "weekly"), default=None, help="Override GitHub Trending cadence")
+    p_mo.add_argument("--window", choices=("daily", "weekly"), default=None, help=argparse.SUPPRESS)
+    p_mo.add_argument("--days", type=int, choices=(1, 3, 7, 14), default=None, help=argparse.SUPPRESS)
+    p_mo.add_argument("--since", choices=("auto", "daily", "weekly"), default=None, help=argparse.SUPPRESS)
     mo_mode = p_mo.add_mutually_exclusive_group()
     mo_mode.add_argument("--demo", action="store_true", help="Print bundled offline sample Markdown brief")
     mo_mode.add_argument("--prepare", action="store_true", help=argparse.SUPPRESS)
@@ -1318,8 +1374,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_mo.add_argument("--archive", action="store_true", help=argparse.SUPPRESS)
     p_mo.add_argument("--input", default=None, help=argparse.SUPPRESS)
     p_mo.add_argument("--out", default=None, help="Write output atomically to FILE")
-    p_mo.add_argument("--lang", default=None, help="Override --demo sample language (defaults to config.language)")
-    p_mo.add_argument("--raw", action="store_true", help="Emit raw unstyled Markdown even on interactive TTY")
+    p_mo.add_argument("--lang", default=None, help=argparse.SUPPRESS)
+    p_mo.add_argument("--raw", action="store_true", help=argparse.SUPPRESS)
     p_mo.add_argument("--user-dir", default=None, help=argparse.SUPPRESS)
     p_mo.add_argument("--repo-root", default=None, help=argparse.SUPPRESS)
     p_mo.set_defaults(handler=_cmd_morning)
@@ -1338,8 +1394,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_dp.add_argument("--meta", default=None, help=argparse.SUPPRESS)
     p_dp.add_argument("--input", default=None, help=argparse.SUPPRESS)
     p_dp.add_argument("--out", default=None, help="Write output atomically to FILE")
-    p_dp.add_argument("--lang", default=None, help="Override --demo sample language (defaults to config.language)")
-    p_dp.add_argument("--raw", action="store_true", help="Emit raw unstyled Markdown even on interactive TTY")
+    p_dp.add_argument("--lang", default=None, help=argparse.SUPPRESS)
+    p_dp.add_argument("--raw", action="store_true", help=argparse.SUPPRESS)
     p_dp.add_argument("--user-dir", default=None, help=argparse.SUPPRESS)
     p_dp.add_argument("--repo-root", default=None, help=argparse.SUPPRESS)
     p_dp.set_defaults(handler=_cmd_deep)
@@ -1392,6 +1448,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_dc.add_argument("--json", action="store_true", help="Emit pure machine-readable JSON")
     p_dc.add_argument("--user-dir", default=None, help=argparse.SUPPRESS)
     p_dc.set_defaults(handler=_cmd_doctor)
+
+    # 6. update
+    p_up = sub.add_parser("update", help="Check for updates or safely fast-forward local git clone")
+    p_up.add_argument("--check", action="store_true", help="Check for available updates without modifying files")
+    p_up.add_argument("--json", action="store_true", help="Emit pure machine-readable JSON")
+    p_up.add_argument("--user-dir", default=None, help=argparse.SUPPRESS)
+    p_up.add_argument("--repo-root", default=None, help=argparse.SUPPRESS)
+    p_up.set_defaults(handler=_cmd_update)
 
     return parser
 

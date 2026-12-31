@@ -17,7 +17,8 @@ Always keep `PYTHONUTF8=1` on Windows and avoid installing dependencies into sys
 ## Module Map
 
 - **CLI & Maintainer Entrypoints**
-  - [`src/builder_brief/cli.py`](src/builder_brief/cli.py) — 5-command user CLI (`morning`, `deep`, `source`, `config`, `doctor`) and bare `brief` landing screen
+  - [`src/builder_brief/cli.py`](src/builder_brief/cli.py) — 6-command user CLI (`morning`, `deep`, `source`, `config`, `doctor`, `update`) and bare `brief` landing screen
+  - [`src/builder_brief/updater.py`](src/builder_brief/updater.py) — safe `git pull --ff-only` self-update, conditional `.venv` reinstall, and 24h-cached GitHub Release check
   - [`src/builder_brief/maintainer.py`](src/builder_brief/maintainer.py) — maintainer-only CLI (`python -m builder_brief.maintainer feed-build` and `sync-roster`)
   - [`src/builder_brief/terminal_ui.py`](src/builder_brief/terminal_ui.py) — pure-stdlib TrueColor/256-color gradient wordmark, Wall Breaker mascot, boxed panels, and `stderr` progress bar
 - **Config, State & Security Utilities**

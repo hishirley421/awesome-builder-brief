@@ -117,7 +117,7 @@
 请把 https://github.com/hishirley421/awesome-builder-brief 完整克隆安装到你的技能目录，阅读仓库里的 SKILL.md 自动创建独立环境并完成配置，先帮我跑一份今天的中文简报。
 ```
 
-*（习惯终端命令行安装也可先运行 `npx skills add hishirley421/awesome-builder-brief`，再让 Agent 按 `SKILL.md` 完成配置并生成简报。）*
+*（后续随时对 Agent 说“帮我更新 awesome-builder-brief”或运行 `brief update`，即可安全快进同步最新代码，并在依赖变化时自动重装 `.venv`。）*
 
 ### 像聊天一样随时调整
 
@@ -165,9 +165,10 @@ source .venv/bin/activate
 # 3. 体验欢迎页、运行键盘交互配置向导、一键实时体检与预览排版示例
 brief
 brief config                      # 交互向导：语言、时区、本地 AI 订阅 / API Key、模型与思考深度
-brief doctor                      # 默认并发实时扫描：配置、本地 AI 引擎与在线连通性
-brief morning --demo              # 预览早报终端排版（加 --raw 或重定向可输出纯标准 Markdown）
+brief doctor                      # 默认并发实时扫描：配置、新版检测、本地 AI 引擎与在线连通性
+brief morning --demo              # 预览早报终端排版（通过管道或重定向可输出纯标准 Markdown）
 brief deep --demo                 # 预览播客深度导读排版（加 blog 可预览技术博客精读示例）
+brief update                      # 后续一键快进更新本地仓库与依赖（加 --check 仅检查不改动）
 ```
 
 | 命令 | 用途 |
@@ -176,7 +177,8 @@ brief deep --demo                 # 预览播客深度导读排版（加 blog �
 | `brief deep [<url_or_id>]` | 深度导读 YouTube 视频或技术博客（直接回车可免引号粘贴 URL，规避 `zsh` 转义坑；支持 `--demo`） |
 | `brief source <add\|delete> [<url>]` | 按 URL 添加自定义 YouTube 频道 / RSS 博客，或删除自定义源 / 禁用默认源（再次 `add` 自动恢复） |
 | `brief config [show\|set]` | 启动 4 步键盘交互向导（默认）、查看配置面板（`show [--json]`），或按 Schema 更新单项配置（`set`） |
-| `brief doctor` | 默认并发实时体检：Python、配置、本地 AI 引擎登录态、密钥、LLM 端点及公共源 / YouTube 字幕连通性 |
+| `brief doctor` | 默认并发实时体检：Python、配置、新版检测、本地 AI 引擎登录态、密钥、LLM 端点及公共源 / YouTube 字幕连通性 |
+| `brief update [--check]` | 检查新版本或安全快进更新本地 git 仓库（`--ff-only`，依赖变更时自动重装 `.venv`） |
 
 > **零密钥云端公共源 vs. 独立 CLI 写稿与 BYOK**：默认起始信源（X、YouTube、博客 RSS 与 GitHub & HN）完全免费（`$0`，直读托管 `feeds` 公共源）。运行 `brief config` 可自动扫描本机已登录的 Agent CLI，或选择 8 家主流厂商 API Key（Google、Anthropic、OpenAI、xAI、Kimi、Z.ai、DeepSeek、MiniMax 及自定义接口），支持实时拉取模型、按家族联动 Thinking Effort 与国内备用端点自动切换；未配置模型或密钥时，`brief morning` 自动 0 密钥直读当日**云端实时信号雷达**（只读不污染账本）。如需换自己的 X List 实时抓 X，再于 `~/.awesome-builder-brief/.env` 填入 `SOCIALDATA_API_KEY`（约 `$3–4/月`）或 `X_BEARER_TOKEN`。
 
@@ -236,7 +238,7 @@ brief deep --demo                 # 预览播客深度导读排版（加 blog �
 ## 完整技术参考
 
 - **即插即用推送配方（Telegram、邮件、飞书、Slack、Discord、Obsidian）**：[`docs/DELIVERY_RECIPES.md`](./docs/DELIVERY_RECIPES.md)
-- **5 命令 CLI、三层验真机制、BYOK 与无头定时任务**：[`docs/REFERENCE.md`](./docs/REFERENCE.md)
+- **6 命令 CLI、三层验真机制、BYOK 与无头定时任务**：[`docs/REFERENCE.md`](./docs/REFERENCE.md)
 - **参与贡献、模块结构与离线校验门禁**：[`CONTRIBUTING.md`](./CONTRIBUTING.md)
 - **完整逐字稿与图文出版级长文**：[`youtube-transcript-scraper-and-summary`](https://github.com/hishirley421/youtube-transcript-scraper-and-summary)
 - **Agent 技能、写稿提示词与配置模板**：[`SKILL.md`](./SKILL.md) · [`prompts/`](./prompts/) · [`.env.example`](./.env.example) · [`LICENSE`](./LICENSE)

@@ -49,9 +49,10 @@ class TestTerminalUI(unittest.TestCase):
             plain = strip_ansi(rendered)
 
             self.assertIn("Awesome Builder Brief — Only for REAL Builders.", plain)
-            for cmd in ("brief morning", "brief deep", "brief source", "brief config", "brief doctor"):
+            for cmd in ("brief morning", "brief deep", "brief source", "brief config", "brief doctor", "brief update"):
                 self.assertIn(cmd, plain)
-            self.assertIn("brief morning --demo", plain)
+            self.assertIn("Weekdays: X + GH/HN; Weekends: +Podcast & Blog lists & briefs", plain)
+            self.assertNotIn("brief morning --demo", plain)
             self.assertIn('brief deep "https://..."', plain)
             self.assertNotIn("<youtube-url>", plain)
             self.assertNotIn("brief doctor --online", plain)
@@ -70,7 +71,7 @@ class TestTerminalUI(unittest.TestCase):
                 for row in rendered.splitlines()
                 if strip_ansi(row).startswith(("┌", "│", "├", "└"))
             ]
-            self.assertGreaterEqual(len(box_rows), 7)
+            self.assertGreaterEqual(len(box_rows), 8)
             widths = {len(strip_ansi(row)) for row in box_rows}
             self.assertEqual(len(widths), 1, f"Mismatched box widths: {widths}")
             self.assertEqual(next(iter(widths)), 72)

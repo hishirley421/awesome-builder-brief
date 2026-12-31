@@ -148,12 +148,13 @@ _HOME_COMMANDS: tuple[tuple[str, str], ...] = (
     ("brief source", "Add or delete custom YouTube / blog URLs"),
     ("brief config", "Interactive setup wizard (or `brief config show`)"),
     ("brief doctor", "Live health scan: config, AI engines & connectivity"),
+    ("brief update", "Check for updates or fast-forward local git clone"),
 )
 
 _QUICK_START: tuple[tuple[str, str], ...] = (
-    ("brief config", "Set language, timezone, AI subscription/API key & model"),
-    ("brief doctor", "Run full live health & connectivity check"),
-    ("brief morning --demo", "Preview a formatted Morning Brief sample"),
+    ("brief config", "Set language, timezone, AI CLI / API key & model"),
+    ("brief doctor", "Verify config, updates, AI engines & live connectivity"),
+    ("brief morning", "Weekdays: X + GH/HN; Weekends: +Podcast & Blog lists & briefs"),
     ("brief deep", 'Paste any YouTube/blog URL (or brief deep "https://...")'),
 )
 
@@ -759,7 +760,7 @@ def render_logo(*, color: bool = True) -> str:
 
 
 def render_home_screen(*, color: bool = True, width: int = 72) -> str:
-    """Render the bare ``brief`` home screen with aligned Wall Breaker lockup and 5 commands."""
+    """Render the bare ``brief`` home screen with aligned Wall Breaker lockup and 6 commands."""
     box_w = max(68, int(width))
     logo_rows = [_gradient_line(row, color=color, bold=True) for row in _LOGO_LINES]
     logo_w = max(_display_width(row) for row in _LOGO_LINES)
@@ -942,13 +943,23 @@ def render_doctor_panel(report: Mapping[str, Any], *, version: str, color: bool 
 
     env_rows: list[tuple[str, str]] = [
         ("Version", f"v{version}"),
-        ("Python", _format_status_badge(py_ok, py_ver or "unknown", color=color)),
-        ("User Dir", _collapse_home_display(str(report.get("user_dir") or "~/.awesome-builder-brief"))),
-        ("Config", _format_status_badge(cfg_ok, _collapse_home_display(cfg_status), color=color)),
-        ("Timezone / Lang", f"{tz_label} | {report.get('language', 'en')}"),
-        ("Modes", mode_summary),
-        ("Retention", str(report.get("retention_label") or "7d")),
     ]
+    update_info = report.get("update")
+    if isinstance(update_info, Mapping) and update_info.get("update_available") and update_info.get("latest_version"):
+        latest_ver = str(update_info.get("latest_version")).strip().lstrip("vV")
+        env_rows.append(
+            ("Update", _format_engine_badge("warn", f"v{latest_ver} available — run `brief update`", color=color))
+        )
+    env_rows.extend(
+        [
+            ("Python", _format_status_badge(py_ok, py_ver or "unknown", color=color)),
+            ("User Dir", _collapse_home_display(str(report.get("user_dir") or "~/.awesome-builder-brief"))),
+            ("Config", _format_status_badge(cfg_ok, _collapse_home_display(cfg_status), color=color)),
+            ("Timezone / Lang", f"{tz_label} | {report.get('language', 'en')}"),
+            ("Modes", mode_summary),
+            ("Retention", str(report.get("retention_label") or "7d")),
+        ]
+    )
 
     engine_rows: list[tuple[str, str]] = []
     ai_engines = report.get("ai_engines") or []
@@ -1002,6 +1013,71 @@ def render_doctor_panel(report: Mapping[str, Any], *, version: str, color: bool 
     return _build_sectioned_box(
         f"BRIEF Doctor (v{version}) — {status_word}",
         sections,
+        width=width,
+        color=color,
+        title_rgb=title_rgb,
+    )
+
+
+def render_update_panel(result: Mapping[str, Any], *, version: str, color: bool = True, width: int = 72) -> str:
+    """Render ``brief update`` / ``brief update --check`` results in an aligned boxed panel."""
+    ok = bool(result.get("ok", False))
+    status = str(result.get("status") or "unknown").strip().lower()
+    check_only = bool(result.get("check_only", False))
+    is_git_repo = bool(result.get("is_git_repo", False))
+    cur_ver = str(result.get("current_version") or version).strip().lstrip("vV")
+    upd_ver = str(result.get("updated_version") or cur_ver).strip().lstrip("vV")
+    latest_ver_raw = result.get("latest_version")
+    latest_ver = str(latest_ver_raw).strip().lstrip("vV") if latest_ver_raw else ""
+
+    if not ok:
+        status_badge = _format_status_badge(False, status, color=color)
+        title_status = "ACTION NEEDED"
+        title_rgb = (239, 68, 68)
+    elif status in ("update_available", "offline", "not_git_repo"):
+        status_badge = _format_engine_badge("warn", status, color=color)
+        title_status = "UPDATE AVAILABLE" if status == "update_available" else status.upper().replace("_", " ")
+        title_rgb = (245, 158, 11)
+    else:
+        status_badge = _format_status_badge(True, status, color=color)
+        title_status = "UPDATED" if status == "updated" else "UP TO DATE"
+        title_rgb = (132, 204, 22)
+
+    ver_display = f"v{cur_ver} -> v{upd_ver}" if upd_ver and upd_ver != cur_ver else f"v{cur_ver}"
+    rows: list[tuple[str, str]] = [
+        ("Status", status_badge),
+        ("Version", ver_display),
+    ]
+    if latest_ver:
+        rows.append(("Latest Release", f"v{latest_ver}"))
+    repo_root = str(result.get("repo_root") or "").strip()
+    if repo_root:
+        rows.append(("Repository", _collapse_home_display(repo_root)))
+    if is_git_repo:
+        branch = str(result.get("branch") or "HEAD")
+        before_sha = str(result.get("before_sha") or "").strip()
+        after_sha = str(result.get("after_sha") or "").strip()
+        remote_sha = str(result.get("remote_sha") or "").strip()
+        if before_sha and after_sha and after_sha != before_sha:
+            commit_part = f"{branch} @ {before_sha} -> {after_sha}"
+        elif before_sha:
+            commit_part = f"{branch} @ {before_sha}"
+        else:
+            commit_part = branch
+        if remote_sha and remote_sha != (after_sha or before_sha):
+            commit_part += f" (remote {remote_sha})"
+        rows.append(("Branch / Commit", commit_part))
+    if not check_only and is_git_repo and status in ("updated", "up_to_date", "pip_failed"):
+        dep_label = "reinstalled (.venv)" if result.get("deps_reinstalled") else "unchanged"
+        rows.append(("Dependencies", dep_label))
+    message = str(result.get("message") or "").strip()
+    if message:
+        rows.append(("Details", message))
+
+    panel_ver = upd_ver or cur_ver or version
+    return _build_sectioned_box(
+        f"BRIEF Update (v{panel_ver}) — {title_status}",
+        [("Update", rows)],
         width=width,
         color=color,
         title_rgb=title_rgb,
@@ -2364,6 +2440,7 @@ __all__ = [
     "render_live_radar_notice",
     "render_logo",
     "render_markdown_for_terminal",
+    "render_update_panel",
     "render_wall_breaker_frame",
     "resolve_terminal_width",
     "strip_ansi",

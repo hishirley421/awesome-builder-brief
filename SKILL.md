@@ -11,7 +11,7 @@ Resolve the skill installation directory (`SKILL_DIR`, the folder containing thi
 
 **Violating the letter of the verification and state-commit gates is violating the spirit of the pipeline.**
 
-## Quick Reference (5 User Commands + Maintainer Entrypoint)
+## Quick Reference (6 User Commands + Maintainer Entrypoint)
 
 | Task | Command / Action | Mandatory Gate |
 | :--- | :--- | :--- |
@@ -27,6 +27,7 @@ Resolve the skill installation directory (`SKILL_DIR`, the folder containing thi
 | Source Management | `.venv/bin/brief source add <url>` · `.venv/bin/brief source delete <url>` | Auto-detects YouTube channel vs. Blog URL; deleting a starter disables it and re-adding restores it |
 | Safe Config Updates | `.venv/bin/brief config` · `.venv/bin/brief config show [--json]` · `.venv/bin/brief config set <key> <val>` | Interactive setup wizard (language, TZ, AI engine, model & effort) or schema-validated atomic edits to `config.json` |
 | Headless Cron Runner | `.venv/bin/brief morning [x\|podcast\|blog\|gh-hn]` or `.venv/bin/brief deep "<url>"` | Auto-reuses healthy local AI CLI/key, `AGENT_CMD`, or `LLM_API_KEY`; see [`.env.example`](./.env.example); Wall Breaker progress runs on `stderr` |
+| Self-Update | `.venv/bin/brief update` (or `--check` / `--json`) | Fast-forwards local git clone (--ff-only), skips dirty worktrees, reinstalls `.venv` only when `pyproject.toml` changes |
 | Maintainer Ops | `.venv/bin/python -m builder_brief.maintainer feed-build --out-dir DIR` / `sync-roster` | Maintainer-only central feed & README roster tooling |
 
 ## 1. Platform Detection, Skill Directory & `.venv` Bootstrap

@@ -117,7 +117,7 @@ Ouvrez n'importe quel chat d'agent IA disposant d'un terminal local (comme **Cla
 Clone et installe l'intégralité du dépôt https://github.com/hishirley421/awesome-builder-brief dans ton dossier de skills, suis le fichier SKILL.md pour créer l'environnement isolé et la configuration, puis génère mon premier brief du jour en français.
 ```
 
-*(Vous préférez le terminal ? Exécutez `npx skills add hishirley421/awesome-builder-brief`, puis demandez à votre agent de suivre `SKILL.md` et de générer votre premier brief.)*
+*(Pour mettre à jour à tout moment, demandez simplement à votre agent d'exécuter `brief update` : le dépôt git avance en sécurité et `.venv` n'est réinstallé que si les dépendances changent.)*
 
 ### Pilotez votre veille en langage naturel
 
@@ -165,9 +165,10 @@ source .venv/bin/activate
 # 3. Découvrir, lancer l'assistant interactif, diagnostiquer en direct et prévisualiser
 brief
 brief config                      # assistant clavier : langue, fuseau, CLI/clé API IA, modèle & effort
-brief doctor                      # scan parallèle en direct : config, moteurs IA & connectivité
-brief morning --demo              # aperçu du Morning Brief (--raw ou redirection pour du Markdown brut)
+brief doctor                      # scan parallèle en direct : config, mises à jour, moteurs IA & connectivité
+brief morning --demo              # aperçu du Morning Brief (pipe ou redirection pour du Markdown brut)
 brief deep --demo                 # aperçu du guide podcast (ajoutez `blog` pour l'analyse d'article)
+brief update                      # mettre à jour ce clone git en avance rapide (`--check` pour vérifier)
 ```
 
 | Commande | Rôle |
@@ -176,7 +177,8 @@ brief deep --demo                 # aperçu du guide podcast (ajoutez `blog` pou
 | `brief deep [<url_or_id>]` | Analyser une vidéo YouTube ou un billet technique (sans URL, collage interactif sans guillemets `zsh` ; `--demo` inclus) |
 | `brief source <add\|delete> [<url>]` | Ajouter ou supprimer des chaînes YouTube / flux RSS par URL (ré-ajouter restaure une source par défaut) |
 | `brief config [show\|set]` | Lancer l'assistant clavier en 4 étapes (défaut), inspecter la configuration (`show [--json]`) ou modifier une clé (`set`) |
-| `brief doctor` | Diagnostic parallèle en direct : Python, config, moteurs IA locaux, clés, endpoint LLM et flux / sous-titres YouTube |
+| `brief doctor` | Diagnostic parallèle en direct : Python, config, nouvelles versions, moteurs IA locaux, clés, endpoint LLM et flux / sous-titres YouTube |
+| `brief update [--check]` | Vérifier les nouvelles versions ou mettre à jour le dépôt git en avance rapide (`--ff-only`, réinstalle `.venv` si les dépendances changent) |
 
 > **Flux cloud zéro clé vs. Rédaction CLI autonome & BYOK** : Les sources de départ (X, YouTube, blogs RSS et GitHub & HN) fonctionnent gratuitement (`$0`) via la branche centrale `feeds`. Lancez `brief config` pour sélectionner un Agent CLI local connecté ou une clé API parmi 8 fournisseurs majeurs (Google, Anthropic, OpenAI, xAI, Kimi, Z.ai, DeepSeek, MiniMax ou endpoint personnalisé) avec découverte live des modèles et Thinking Effort par famille. Sans moteur ni clé configurée, `brief morning` affiche directement le **Radar Cloud en direct** du jour (`$0`, lecture seule). Pour suivre votre propre liste X en direct, ajoutez `SOCIALDATA_API_KEY` (~`$3–4/mois`) ou `X_BEARER_TOKEN` dans `~/.awesome-builder-brief/.env`.
 
@@ -234,7 +236,7 @@ Laboratoires d'ingénierie officiels et essais de praticiens indépendants sur l
 ## Documentation et référence
 
 - **Recettes de livraison clés en main (Telegram, Email, Feishu, Slack, Discord, Obsidian)** : [`docs/DELIVERY_RECIPES.md`](./docs/DELIVERY_RECIPES.md)
-- **Référence complète (CLI 5 commandes, vérification 3 couches, BYOK & automatisation headless)** : [`docs/REFERENCE.md`](./docs/REFERENCE.md)
+- **Référence complète (CLI 6 commandes, vérification 3 couches, BYOK & automatisation headless)** : [`docs/REFERENCE.md`](./docs/REFERENCE.md)
 - **Contribuer, architecture des modules & vérifications hors ligne** : [`CONTRIBUTING.md`](./CONTRIBUTING.md)
 - **Transcriptions intégrales & articles longs illustrés** : [`youtube-transcript-scraper-and-summary`](https://github.com/hishirley421/youtube-transcript-scraper-and-summary)
 - **Skill, prompts & configuration** : [`SKILL.md`](./SKILL.md) · [`prompts/`](./prompts/) · [`.env.example`](./.env.example) · [`LICENSE`](./LICENSE)

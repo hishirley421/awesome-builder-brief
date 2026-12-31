@@ -441,7 +441,8 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             self.assertNotIn("https://github.com/tw93/kami", text, fname)
             self.assertNotIn("https://runcat-dev.github.io/RunnerGallery/", text, fname)
             self.assertNotIn("custsly", text, fname)
-            self.assertIn("npx skills add hishirley421/awesome-builder-brief", text, fname)
+            self.assertNotIn("npx skills add", text, fname)
+            self.assertIn("git clone https://github.com/hishirley421/awesome-builder-brief.git", text, fname)
 
             # No legacy commands, competitor table, composable block, or noisy parentheticals
             for forbidden_tok in (
@@ -469,8 +470,8 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
             ):
                 self.assertNotIn(forbidden_tok, text, f"{fname} must not contain {forbidden_tok!r}")
 
-            # 5-command CLI table + 4 CLI preview images (localized zh-CN cards on README.zh-CN.md)
-            for cmd_tok in ("brief morning", "brief deep", "brief source", "brief config", "brief doctor"):
+            # 6-command CLI table + 4 CLI preview images (localized zh-CN cards on README.zh-CN.md)
+            for cmd_tok in ("brief morning", "brief deep", "brief source", "brief config", "brief doctor", "brief update"):
                 self.assertIn(cmd_tok, text, f"{fname} missing CLI command {cmd_tok}")
             expected_cli_previews = cli_previews_zh if fname == "README.zh-CN.md" else cli_previews_en
             for cli_webp in expected_cli_previews:
