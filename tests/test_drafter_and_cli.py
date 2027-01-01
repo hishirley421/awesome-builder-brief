@@ -1279,6 +1279,15 @@ class DrafterAndCliTests(unittest.TestCase):
         for cmd in ("brief morning", "brief deep", "brief source", "brief config", "brief doctor", "brief update"):
             self.assertIn(cmd, out_home)
 
+    def test_bare_brief_handles_keyboard_interrupt_during_intro_animation(self) -> None:
+        from unittest import mock
+
+        from builder_brief import cli
+
+        with mock.patch.object(cli, "render_home_screen_interactive", side_effect=KeyboardInterrupt):
+            rc = cli.main([])
+        self.assertEqual(rc, 130)
+
     def test_cli_auto_detection_for_deep_and_source(self) -> None:
         from builder_brief import cli
 

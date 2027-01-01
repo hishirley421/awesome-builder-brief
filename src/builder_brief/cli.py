@@ -70,7 +70,7 @@ from builder_brief.terminal_ui import (
     build_live_signal_radar_markdown,
     render_config_panel,
     render_doctor_panel,
-    render_home_screen,
+    render_home_screen_interactive,
     render_live_radar_notice,
     render_markdown_for_terminal,
     render_update_panel,
@@ -1467,7 +1467,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if not getattr(args, "command", None):
         w = resolve_terminal_width(sys.stdout, default=84, min_width=72, max_width=96)
-        print(render_home_screen(color=supports_color(sys.stdout), width=w))
+        try:
+            render_home_screen_interactive(stream=sys.stdout, width=w)
+        except KeyboardInterrupt:
+            return 130
         return 0
     handler = getattr(args, "handler", None)
     if not callable(handler):

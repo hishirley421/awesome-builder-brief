@@ -686,6 +686,114 @@ class TestTerminalUI(unittest.TestCase):
             self.assertNotIn("\033", "\n".join(lines))
         self.assertEqual(plain_frames[-1][0], render_home_screen(color=False, width=72).splitlines()[:6])
 
+    def test_render_home_screen_interactive_static_fallback_has_no_cursor_escapes(self) -> None:
+        from builder_brief.terminal_ui import render_home_screen, render_home_screen_interactive
+
+        buf = io.StringIO()
+        waits: list[float] = []
+        render_home_screen_interactive(
+            stream=buf,
+            width=72,
+            env={"TERM": "xterm-256color"},
+            sleep_or_wait=lambda d: (waits.append(d), False)[1],
+        )
+        self.assertEqual(waits, [])
+        self.assertEqual(buf.getvalue(), render_home_screen(color=False, width=72) + "\n")
+        self.assertNotIn("\033[?25l", buf.getvalue())
+        self.assertNotIn("\033[6A", buf.getvalue())
+
+    def test_render_home_screen_interactive_plays_frames_and_restores_cursor(self) -> None:
+        from builder_brief.terminal_ui import (
+            build_home_intro_frames,
+            render_home_screen,
+            render_home_screen_interactive,
+            strip_ansi,
+        )
+
+        tty = _FakeTTYStream()
+        waits: list[float] = []
+        render_home_screen_interactive(
+            stream=tty,
+            width=72,
+            color=True,
+            animate=True,
+            sleep_or_wait=lambda d: (waits.append(d), False)[1],
+        )
+        out = tty.getvalue()
+        expected_frames = build_home_intro_frames(width=72, color=True)
+        self.assertEqual(len(waits), sum(1 for _, d in expected_frames if d > 0))
+        self.assertIn("\033[?25l", out)
+        self.assertIn("\033[6A\r", out)
+        self.assertTrue(out.endswith("\033[?25h"))
+        # Tail lines (tagline + Commands + Quick Start) appear once after hero settles.
+        tail = "\n".join(render_home_screen(color=True, width=72).splitlines()[6:]) + "\n"
+        self.assertEqual(strip_ansi(out).count("Awesome Builder Brief"), 1)
+        self.assertIn(tail, out)
+
+    def test_render_home_screen_interactive_keypress_skips_to_final_frame(self) -> None:
+        from builder_brief.terminal_ui import render_home_screen, render_home_screen_interactive
+
+        tty = _FakeTTYStream()
+        waits: list[float] = []
+
+        def _skip_on_second(delay: float) -> bool:
+            waits.append(delay)
+            return len(waits) >= 2
+
+        render_home_screen_interactive(
+            stream=tty,
+            width=72,
+            color=True,
+            animate=True,
+            sleep_or_wait=_skip_on_second,
+        )
+        out = tty.getvalue()
+        self.assertEqual(len(waits), 2)
+        self.assertTrue(out.endswith("\033[?25h"))
+        final_lines = render_home_screen(color=True, width=72).splitlines()
+        self.assertIn(final_lines[5], out)
+        self.assertIn("brief morning", out)
+        self.assertIn("Quick Start", out)
+
+    def test_render_home_screen_interactive_ctrl_c_restores_cursor_and_finishes_screen(self) -> None:
+        from builder_brief.terminal_ui import render_home_screen, render_home_screen_interactive
+
+        tty = _FakeTTYStream()
+        calls = 0
+
+        def _interrupt_midway(delay: float) -> bool:
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise KeyboardInterrupt
+            return False
+
+        with self.assertRaises(KeyboardInterrupt):
+            render_home_screen_interactive(
+                stream=tty,
+                width=72,
+                color=True,
+                animate=True,
+                sleep_or_wait=_interrupt_midway,
+            )
+        out = tty.getvalue()
+        self.assertIn("\033[?25l", out)
+        self.assertTrue(out.endswith("\033[?25h"))
+        final_lines = render_home_screen(color=True, width=72).splitlines()
+        self.assertIn(final_lines[5], out)
+        self.assertIn("Quick Start", out)
+
+    def test_render_home_screen_interactive_handles_non_tty_stdin_without_termios_error(self) -> None:
+        from unittest import mock
+
+        from builder_brief.terminal_ui import render_home_screen_interactive
+
+        tty = _FakeTTYStream()
+        with mock.patch("sys.stdin", io.StringIO("")), mock.patch("builder_brief.terminal_ui.time.sleep") as mock_sleep:
+            render_home_screen_interactive(stream=tty, width=72, color=True, animate=True)
+        self.assertGreater(mock_sleep.call_count, 0)
+        self.assertTrue(tty.getvalue().endswith("\033[?25h"))
+
 
 if __name__ == "__main__":
     unittest.main()

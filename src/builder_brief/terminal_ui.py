@@ -11,16 +11,28 @@ RunnerGallery (Apache-2.0).
 
 from __future__ import annotations
 
+import contextlib
 import math
 import os
 import re
+import select
 import shutil
 import sys
 import threading
 import time
 import unicodedata
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Iterator, Mapping, Sequence
+
+try:
+    import termios  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover - Windows
+    termios = None  # type: ignore[assignment]
+
+try:
+    import msvcrt  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover - POSIX
+    msvcrt = None  # type: ignore[assignment]
 
 TAGLINE = "Awesome Builder Brief — Only for REAL Builders."
 
@@ -765,29 +777,29 @@ _HOME_HERO_GAP = 6
 # Storyboard beats for bare `brief` hero reveal (~1.035s total):
 # (reveal_col, sprite_idx [-1 = victory sparkle], sprite_left, impact_col, spark_phase, delay_s)
 _HOME_INTRO_STORYBOARD: tuple[tuple[int, int, int, int | None, int, float], ...] = (
-    # Wall intact + jump-in from left edge
-    (0, 0, -5, None, 0, 0.070),
+    # Wall intact + jump-in at left edge (hat & vest immediately visible)
+    (0, 0, -1, None, 0, 0.070),
     # B (cols 0..7)
-    (0, 1, -4, None, 0, 0.055),
-    (4, 2, -2, 6, 1, 0.075),
-    (8, 3, 0, 8, 2, 0.055),
+    (0, 1, 0, None, 0, 0.055),
+    (4, 2, -1, 7, 1, 0.075),
+    (8, 3, 1, 8, 2, 0.055),
     # R (cols 8..15)
-    (8, 1, 4, None, 0, 0.055),
-    (12, 2, 6, 14, 1, 0.075),
-    (16, 3, 8, 16, 2, 0.055),
+    (8, 1, 5, None, 0, 0.055),
+    (12, 2, 7, 15, 1, 0.075),
+    (16, 3, 9, 16, 2, 0.055),
     # I (cols 16..18 — narrow snap smash)
     (17, 2, 10, 18, 1, 0.065),
-    (19, 3, 11, 19, 2, 0.050),
+    (19, 3, 12, 19, 2, 0.050),
     # E (cols 19..26)
-    (19, 1, 15, None, 0, 0.055),
-    (23, 2, 17, 25, 1, 0.075),
-    (27, 3, 19, 27, 2, 0.055),
+    (19, 1, 16, None, 0, 0.055),
+    (23, 2, 18, 26, 1, 0.075),
+    (27, 3, 20, 27, 2, 0.055),
     # F (cols 27..34 — heavy final wall collapse)
-    (27, 1, 23, None, 0, 0.055),
-    (31, 2, 25, 33, 1, 0.085),
-    (35, 3, 28, 35, 2, 0.065),
-    # Victory sparkle at final resting position
-    (35, -1, 41, None, 0, 0.090),
+    (27, 1, 24, None, 0, 0.055),
+    (31, 2, 26, 34, 1, 0.085),
+    (35, 3, 30, 35, 2, 0.065),
+    # Victory sparkle aligned over final resting hard-hat center
+    (35, -1, 42, None, 0, 0.090),
 )
 
 _HOME_IMPACT_BURSTS: dict[int, tuple[tuple[int, int, str, str], ...]] = {
@@ -964,6 +976,169 @@ def build_home_intro_frames(*, width: int = 72, color: bool = True) -> list[tupl
         frames.append((frame_lines, delay))
     frames.append((_render_home_hero_lines(color=color, width=width), 0.0))
     return frames
+
+
+@contextlib.contextmanager
+def _home_intro_key_waiter() -> Iterator[Callable[[float], bool]]:
+    """Yield a cancellable ``wait(delay_s) -> skipped`` function for home intro playback."""
+    stdin = sys.stdin
+    isatty_fn = getattr(stdin, "isatty", None)
+    stdin_is_tty = False
+    if callable(isatty_fn):
+        try:
+            stdin_is_tty = bool(isatty_fn())
+        except Exception:
+            stdin_is_tty = False
+
+    if stdin_is_tty and termios is not None:
+        fd: int | None = None
+        old_attrs: Any = None
+        try:
+            fd = stdin.fileno()
+            old_attrs = termios.tcgetattr(fd)
+            new_attrs = termios.tcgetattr(fd)
+            # Non-canonical + no-echo so a single keypress skips cleanly without echoing,
+            # while keeping ISIG intact so Ctrl+C still raises KeyboardInterrupt.
+            new_attrs[3] = new_attrs[3] & ~(termios.ICANON | termios.ECHO)
+            new_attrs[6][termios.VMIN] = 1
+            new_attrs[6][termios.VTIME] = 0
+            termios.tcsetattr(fd, termios.TCSADRAIN, new_attrs)
+        except Exception:
+            fd = None
+            old_attrs = None
+
+        if fd is not None and old_attrs is not None:
+            def _wait_posix(delay: float) -> bool:
+                remaining = max(0.0, float(delay))
+                if remaining <= 0.0:
+                    return False
+                ready, _, _ = select.select([fd], [], [], remaining)
+                if not ready:
+                    return False
+                try:
+                    os.read(fd, 64)
+                    while select.select([fd], [], [], 0.0)[0]:
+                        if not os.read(fd, 64):
+                            break
+                except OSError:
+                    pass
+                return True
+
+            try:
+                yield _wait_posix
+            finally:
+                try:
+                    termios.tcsetattr(fd, termios.TCSADRAIN, old_attrs)
+                except Exception:
+                    pass
+            return
+
+    if stdin_is_tty and msvcrt is not None:
+        def _wait_windows(delay: float) -> bool:
+            deadline = time.monotonic() + max(0.0, float(delay))
+            while True:
+                if msvcrt.kbhit():
+                    while msvcrt.kbhit():
+                        try:
+                            msvcrt.getwch()
+                        except Exception:
+                            break
+                    return True
+                remaining = deadline - time.monotonic()
+                if remaining <= 0.0:
+                    return False
+                time.sleep(min(0.015, remaining))
+
+        yield _wait_windows
+        return
+
+    def _wait_sleep(delay: float) -> bool:
+        if delay > 0.0:
+            time.sleep(delay)
+        return False
+
+    yield _wait_sleep
+
+
+def render_home_screen_interactive(
+    *,
+    stream: Any = None,
+    width: int = 72,
+    color: bool | None = None,
+    animate: bool | None = None,
+    env: Mapping[str, str] | None = None,
+    sleep_or_wait: Callable[[float], bool] | None = None,
+) -> None:
+    """Render bare ``brief`` home screen, playing the Wall Breaker intro on color TTYs."""
+    target = sys.stdout if stream is None else stream
+    use_color = supports_color(target, env) if color is None else bool(color)
+    do_animate = (
+        should_animate_home_screen(target, env) and use_color
+        if animate is None
+        else bool(animate and use_color)
+    )
+    full_screen = render_home_screen(color=use_color, width=width)
+
+    def _flush() -> None:
+        flush_fn = getattr(target, "flush", None)
+        if callable(flush_fn):
+            try:
+                flush_fn()
+            except Exception:
+                pass
+
+    if not do_animate:
+        target.write(f"{full_screen}\n")
+        _flush()
+        return
+
+    frames = build_home_intro_frames(width=width, color=True)
+    final_hero = frames[-1][0]
+    hero_height = len(final_hero)
+    rest_lines = full_screen.splitlines()[hero_height:]
+    rest_block = "\n".join(rest_lines) + "\n" if rest_lines else ""
+
+    def _draw_hero(lines: Sequence[str], *, rewind: bool) -> None:
+        if rewind:
+            target.write(f"\033[{hero_height}A\r")
+        for line in lines:
+            target.write(f"{line}\033[K\n")
+        _flush()
+
+    rendered_hero = False
+    drew_final_hero = False
+    wrote_rest = False
+
+    wait_ctx = contextlib.nullcontext(sleep_or_wait) if sleep_or_wait is not None else _home_intro_key_waiter()
+    target.write("\033[?25l")
+    _flush()
+    try:
+        with wait_ctx as wait_fn:
+            for hero_lines, delay in frames[:-1]:
+                _draw_hero(hero_lines, rewind=rendered_hero)
+                rendered_hero = True
+                if delay > 0.0 and wait_fn(delay):
+                    break
+        _draw_hero(final_hero, rewind=rendered_hero)
+        rendered_hero = True
+        drew_final_hero = True
+        if rest_block:
+            target.write(rest_block)
+            wrote_rest = True
+            _flush()
+    except KeyboardInterrupt:
+        if not drew_final_hero:
+            _draw_hero(final_hero, rewind=rendered_hero)
+            rendered_hero = True
+            drew_final_hero = True
+        if rest_block and not wrote_rest:
+            target.write(rest_block)
+            wrote_rest = True
+            _flush()
+        raise
+    finally:
+        target.write("\033[?25h")
+        _flush()
 
 
 def render_home_screen(*, color: bool = True, width: int = 72) -> str:
@@ -2622,6 +2797,7 @@ __all__ = [
     "render_config_panel",
     "render_doctor_panel",
     "render_home_screen",
+    "render_home_screen_interactive",
     "render_live_radar_notice",
     "render_logo",
     "render_markdown_for_terminal",
