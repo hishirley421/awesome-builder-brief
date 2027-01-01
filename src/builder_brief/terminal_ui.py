@@ -509,6 +509,30 @@ def _gradient_line(text: str, *, color: bool = True, bold: bool = False) -> str:
     return "".join(parts)
 
 
+def _render_halfblock_cell(top_ch: str, bot_ch: str, *, color: bool = True) -> str | None:
+    top_rgb = _PALETTE.get(top_ch)
+    bot_rgb = _PALETTE.get(bot_ch)
+    if top_rgb is None and bot_rgb is None:
+        return None
+    if not color:
+        if top_rgb is not None and bot_rgb is not None:
+            return "█"
+        return "▀" if top_rgb is not None else "▄"
+    if top_rgb is not None and bot_rgb is not None:
+        if top_rgb == bot_rgb:
+            r, g, b = top_rgb
+            return f"\033[38;2;{r};{g};{b}m█\033[0m"
+        tr, tg, tb = top_rgb
+        br, bg, bb = bot_rgb
+        return f"\033[38;2;{tr};{tg};{tb};48;2;{br};{bg};{bb}m▀\033[0m"
+    if top_rgb is not None:
+        r, g, b = top_rgb
+        return f"\033[38;2;{r};{g};{b}m▀\033[0m"
+    assert bot_rgb is not None
+    r, g, b = bot_rgb
+    return f"\033[38;2;{r};{g};{b}m▄\033[0m"
+
+
 def _render_halfblock_grid(grid: Sequence[str], *, color: bool = True) -> list[str]:
     if len(grid) % 2 != 0:
         raise ValueError("Half-block pixel grid must have an even number of rows.")
@@ -518,34 +542,10 @@ def _render_halfblock_grid(grid: Sequence[str], *, color: bool = True) -> list[s
         bot_row = grid[row_idx + 1]
         if len(top_row) != len(bot_row):
             raise ValueError("Half-block pixel rows must have uniform width.")
-        cells: list[str] = []
-        for top_ch, bot_ch in zip(top_row, bot_row):
-            top_rgb = _PALETTE.get(top_ch)
-            bot_rgb = _PALETTE.get(bot_ch)
-            if top_rgb is None and bot_rgb is None:
-                cells.append(" ")
-            elif not color:
-                if top_rgb is not None and bot_rgb is not None:
-                    cells.append("█")
-                elif top_rgb is not None:
-                    cells.append("▀")
-                else:
-                    cells.append("▄")
-            elif top_rgb is not None and bot_rgb is not None:
-                if top_rgb == bot_rgb:
-                    r, g, b = top_rgb
-                    cells.append(f"\033[38;2;{r};{g};{b}m█\033[0m")
-                else:
-                    tr, tg, tb = top_rgb
-                    br, bg, bb = bot_rgb
-                    cells.append(f"\033[38;2;{tr};{tg};{tb};48;2;{br};{bg};{bb}m▀\033[0m")
-            elif top_rgb is not None:
-                r, g, b = top_rgb
-                cells.append(f"\033[38;2;{r};{g};{b}m▀\033[0m")
-            else:
-                assert bot_rgb is not None
-                r, g, b = bot_rgb
-                cells.append(f"\033[38;2;{r};{g};{b}m▄\033[0m")
+        cells = [
+            _render_halfblock_cell(top_ch, bot_ch, color=color) or " "
+            for top_ch, bot_ch in zip(top_row, bot_row)
+        ]
         rows.append("".join(cells))
     return rows
 
@@ -759,8 +759,82 @@ def render_logo(*, color: bool = True) -> str:
     return "\n".join(rendered_logo + ["", tagline])
 
 
-def render_home_screen(*, color: bool = True, width: int = 72) -> str:
-    """Render the bare ``brief`` home screen with aligned Wall Breaker lockup and 6 commands."""
+_TRUTHY_ENV_VALUES = frozenset({"1", "true", "yes", "on"})
+_HOME_HERO_GAP = 6
+
+# Storyboard beats for bare `brief` hero reveal (~1.035s total):
+# (reveal_col, sprite_idx [-1 = victory sparkle], sprite_left, impact_col, spark_phase, delay_s)
+_HOME_INTRO_STORYBOARD: tuple[tuple[int, int, int, int | None, int, float], ...] = (
+    # Wall intact + jump-in from left edge
+    (0, 0, -5, None, 0, 0.070),
+    # B (cols 0..7)
+    (0, 1, -4, None, 0, 0.055),
+    (4, 2, -2, 6, 1, 0.075),
+    (8, 3, 0, 8, 2, 0.055),
+    # R (cols 8..15)
+    (8, 1, 4, None, 0, 0.055),
+    (12, 2, 6, 14, 1, 0.075),
+    (16, 3, 8, 16, 2, 0.055),
+    # I (cols 16..18 — narrow snap smash)
+    (17, 2, 10, 18, 1, 0.065),
+    (19, 3, 11, 19, 2, 0.050),
+    # E (cols 19..26)
+    (19, 1, 15, None, 0, 0.055),
+    (23, 2, 17, 25, 1, 0.075),
+    (27, 3, 19, 27, 2, 0.055),
+    # F (cols 27..34 — heavy final wall collapse)
+    (27, 1, 23, None, 0, 0.055),
+    (31, 2, 25, 33, 1, 0.085),
+    (35, 3, 28, 35, 2, 0.065),
+    # Victory sparkle at final resting position
+    (35, -1, 41, None, 0, 0.090),
+)
+
+_HOME_IMPACT_BURSTS: dict[int, tuple[tuple[int, int, str, str], ...]] = {
+    1: (
+        (0, 0, ".", "Y"),
+        (1, -1, "O", "Y"),
+        (1, 0, "Y", "O"),
+        (2, -1, "O", "."),
+        (2, 0, "Y", "O"),
+        (2, 1, ".", "O"),
+    ),
+    2: (
+        (0, 1, "L", "."),
+        (1, 0, ".", "R"),
+        (1, 1, "R", "L"),
+        (2, 0, "L", "R"),
+        (2, 1, ".", "L"),
+    ),
+}
+
+
+def _env_is_truthy(env_map: Mapping[str, str], key: str) -> bool:
+    return str(env_map.get(key) or "").strip().lower() in _TRUTHY_ENV_VALUES
+
+
+def should_animate_home_screen(
+    stream: Any = None,
+    env: Mapping[str, str] | None = None,
+    *,
+    min_rows: int = 10,
+) -> bool:
+    """Return True when bare ``brief`` should play the Wall Breaker intro animation."""
+    target = sys.stdout if stream is None else stream
+    env_map = os.environ if env is None else env
+    if not supports_color(target, env_map):
+        return False
+    if _env_is_truthy(env_map, "CI") or _env_is_truthy(env_map, "BUILDER_BRIEF_NO_ANIM"):
+        return False
+    try:
+        rows = shutil.get_terminal_size((84, 24)).lines
+    except Exception:
+        rows = 24
+    return rows >= max(6, int(min_rows))
+
+
+def _render_home_hero_lines(*, color: bool = True, width: int = 72) -> list[str]:
+    """Render the static 6-row ``BRIEF`` + perched Wall Breaker hero lockup."""
     box_w = max(68, int(width))
     logo_rows = [_gradient_line(row, color=color, bold=True) for row in _LOGO_LINES]
     logo_w = max(_display_width(row) for row in _LOGO_LINES)
@@ -776,16 +850,126 @@ def render_home_screen(*, color: bool = True, width: int = 72) -> str:
     # Align BRIEF (35 cols) + gap (6 cols) + Wall Breaker (16 cols) = 57 cols
     # horizontally so they match the 57-col framed pixel tagline underneath,
     # centered over the Commands box with a clean breathing row before the frame.
-    hero_gap = 6
-    hero_w = logo_w + hero_gap + mascot_w
+    hero_w = logo_w + _HOME_HERO_GAP + mascot_w
     hero_pad = " " * max(0, (box_w - hero_w) // 2)
     hero_lines: list[str] = []
     for idx, logo_row in enumerate(logo_rows):
         if idx >= mascot_offset:
             m_row = mascot_rows[idx - mascot_offset]
-            hero_lines.append(f"{hero_pad}{logo_row}{' ' * hero_gap}{m_row}")
+            hero_lines.append(f"{hero_pad}{logo_row}{' ' * _HOME_HERO_GAP}{m_row}")
         else:
             hero_lines.append(f"{hero_pad}{logo_row}")
+    return hero_lines
+
+
+def _render_brick_cell(row_idx: int, col_idx: int, *, color: bool) -> str:
+    if not color:
+        return "#"
+    dark = _PALETTE["R"]
+    light = _PALETTE["L"]
+    is_light = ((col_idx + row_idx) % 2) == 0
+    tr, tg, tb = light if is_light else dark
+    br, bg, bb = dark if is_light else light
+    return f"\033[38;2;{tr};{tg};{tb};48;2;{br};{bg};{bb}m▀\033[0m"
+
+
+def _composite_home_intro_frame(
+    *,
+    reveal_col: int,
+    sprite_grid: Sequence[str],
+    sprite_left: int,
+    impact_col: int | None,
+    spark_phase: int,
+    width: int,
+    color: bool,
+) -> list[str]:
+    """Composite one 6-row hero animation frame over the centered 57-column stage."""
+    box_w = max(68, int(width))
+    logo_w = len(_LOGO_LINES[0])
+    mascot_final_w = len(_HOME_MASCOT_GRID[0])
+    hero_w = logo_w + _HOME_HERO_GAP + mascot_final_w
+    hero_pad = " " * max(0, (box_w - hero_w) // 2)
+    denom = max(1, logo_w - 1)
+
+    # Background layer: revealed gradient BRIEF on the left, pixel brick wall on the right.
+    canvas: list[list[str]] = []
+    for row_idx, raw_logo_row in enumerate(_LOGO_LINES):
+        row_cells: list[str] = [" "] * hero_w
+        for col_idx in range(logo_w):
+            if col_idx < reveal_col:
+                ch = raw_logo_row[col_idx]
+                if ch == " ":
+                    row_cells[col_idx] = " "
+                elif color:
+                    r, g, b = _interpolate_gradient(col_idx / denom)
+                    row_cells[col_idx] = f"\033[1;38;2;{r};{g};{b}m{ch}\033[0m"
+                else:
+                    row_cells[col_idx] = ch
+            else:
+                row_cells[col_idx] = _render_brick_cell(row_idx, col_idx, color=color)
+        canvas.append(row_cells)
+
+    # Upper-wall spark & flying rubble accents on rows 0..2 around the impact edge.
+    if impact_col is not None and spark_phase in _HOME_IMPACT_BURSTS:
+        for row_idx, dx, top_ch, bot_ch in _HOME_IMPACT_BURSTS[spark_phase]:
+            c = impact_col + dx
+            if 0 <= row_idx < len(canvas) and 0 <= c < hero_w:
+                cell = _render_halfblock_cell(top_ch, bot_ch, color=color)
+                if cell is not None:
+                    canvas[row_idx][c] = cell
+
+    # Foreground sprite layer (bottom-aligned to row 5; transparent '.' preserves background).
+    sprite_term_rows = len(sprite_grid) // 2
+    row_offset = max(0, len(canvas) - sprite_term_rows)
+    for local_row in range(sprite_term_rows):
+        top_row = sprite_grid[local_row * 2]
+        bot_row = sprite_grid[local_row * 2 + 1]
+        term_row = row_offset + local_row
+        if not (0 <= term_row < len(canvas)):
+            continue
+        for local_col, (top_ch, bot_ch) in enumerate(zip(top_row, bot_row)):
+            c = sprite_left + local_col
+            if 0 <= c < hero_w:
+                cell = _render_halfblock_cell(top_ch, bot_ch, color=color)
+                if cell is not None:
+                    canvas[term_row][c] = cell
+
+    lines: list[str] = []
+    for row_cells in canvas:
+        end = len(row_cells)
+        while end > 0 and row_cells[end - 1] == " ":
+            end -= 1
+        lines.append(f"{hero_pad}{''.join(row_cells[:end])}")
+    return lines
+
+
+def build_home_intro_frames(*, width: int = 72, color: bool = True) -> list[tuple[list[str], float]]:
+    """Build the Wall Breaker left-to-right ``BRIEF`` wall-smash intro storyboard.
+
+    Returns ordered ``(six_hero_lines, delay_seconds)`` pairs ending on the exact
+    static 6-row hero rendered by :func:`render_home_screen` with ``delay=0.0``.
+    """
+    frames: list[tuple[list[str], float]] = []
+    for reveal_col, sprite_idx, sprite_left, impact_col, spark_phase, delay in _HOME_INTRO_STORYBOARD:
+        sprite_grid = _PROGRESS_COMPLETE_GRID if sprite_idx < 0 else _PROGRESS_FRAMES_GRID[sprite_idx]
+        frame_lines = _composite_home_intro_frame(
+            reveal_col=reveal_col,
+            sprite_grid=sprite_grid,
+            sprite_left=sprite_left,
+            impact_col=impact_col,
+            spark_phase=spark_phase,
+            width=width,
+            color=color,
+        )
+        frames.append((frame_lines, delay))
+    frames.append((_render_home_hero_lines(color=color, width=width), 0.0))
+    return frames
+
+
+def render_home_screen(*, color: bool = True, width: int = 72) -> str:
+    """Render the bare ``brief`` home screen with aligned Wall Breaker lockup and 6 commands."""
+    box_w = max(68, int(width))
+    hero_lines = _render_home_hero_lines(color=color, width=box_w)
 
     tagline_line = _render_tagline(color=color, framed=True)
     tag_pad = " " * max(0, (box_w - _display_width(tagline_line)) // 2)
@@ -2432,6 +2616,7 @@ def build_live_signal_radar_markdown(
 __all__ = [
     "TAGLINE",
     "WallBreakerProgress",
+    "build_home_intro_frames",
     "build_live_signal_radar_markdown",
     "compute_frame_interval",
     "render_config_panel",
@@ -2443,6 +2628,7 @@ __all__ = [
     "render_update_panel",
     "render_wall_breaker_frame",
     "resolve_terminal_width",
+    "should_animate_home_screen",
     "strip_ansi",
     "supports_color",
     "supports_osc8",

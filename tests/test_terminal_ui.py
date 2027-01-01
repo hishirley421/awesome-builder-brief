@@ -627,6 +627,65 @@ class TestTerminalUI(unittest.TestCase):
             self.assertLessEqual(_display_width(plain), 20, f"Overflowed line: {plain!r}")
             self.assertFalse(plain.startswith(forbidden_starts), f"Leading punctuation orphan: {plain!r}")
 
+    def test_should_animate_home_screen_guards_env_tty_and_height(self) -> None:
+        import os
+        from unittest import mock
+
+        from builder_brief.terminal_ui import should_animate_home_screen
+
+        tty = _FakeTTYStream()
+        non_tty = io.StringIO()
+
+        with mock.patch("builder_brief.terminal_ui.shutil.get_terminal_size", return_value=os.terminal_size((100, 30))):
+            self.assertTrue(should_animate_home_screen(tty, {"TERM": "xterm-256color"}))
+            self.assertFalse(should_animate_home_screen(non_tty, {"TERM": "xterm-256color"}))
+            self.assertFalse(should_animate_home_screen(tty, {"TERM": "xterm-256color", "NO_COLOR": "1"}))
+            self.assertFalse(should_animate_home_screen(tty, {"TERM": "dumb"}))
+            self.assertFalse(should_animate_home_screen(tty, {"TERM": "xterm-256color", "CI": "true"}))
+            self.assertFalse(should_animate_home_screen(tty, {"TERM": "xterm-256color", "BUILDER_BRIEF_NO_ANIM": "1"}))
+
+        with mock.patch("builder_brief.terminal_ui.shutil.get_terminal_size", return_value=os.terminal_size((100, 8))):
+            self.assertFalse(should_animate_home_screen(tty, {"TERM": "xterm-256color"}))
+
+    def test_build_home_intro_frames_geometry_timing_and_final_parity(self) -> None:
+        from builder_brief.terminal_ui import (
+            _display_width,
+            build_home_intro_frames,
+            render_home_screen,
+            strip_ansi,
+        )
+
+        for width in (68, 72, 96):
+            frames = build_home_intro_frames(width=width, color=True)
+            self.assertGreaterEqual(len(frames), 14)
+            self.assertLessEqual(len(frames), 20)
+
+            total_duration = sum(delay for _, delay in frames)
+            self.assertGreaterEqual(total_duration, 0.85)
+            self.assertLessEqual(total_duration, 1.35)
+            self.assertEqual(frames[-1][1], 0.0)
+
+            # Every frame is exactly 6 terminal rows and never exceeds box width.
+            for idx, (lines, delay) in enumerate(frames):
+                self.assertEqual(len(lines), 6, msg=f"width={width} frame={idx}")
+                self.assertGreaterEqual(delay, 0.0)
+                for row in lines:
+                    self.assertLessEqual(_display_width(row), width, msg=f"width={width} frame={idx} overflow")
+                    self.assertNotIn("\033", strip_ansi(row))
+
+            # First frame shows brick wall before BRIEF is revealed; mid frames evolve;
+            # final frame matches render_home_screen() hero rows character-for-character.
+            expected_final_hero = render_home_screen(color=True, width=width).splitlines()[:6]
+            self.assertEqual(frames[-1][0], expected_final_hero)
+            self.assertNotEqual(frames[0][0], expected_final_hero)
+            distinct_frames = {tuple(lines) for lines, _ in frames}
+            self.assertGreaterEqual(len(distinct_frames), 12)
+
+        plain_frames = build_home_intro_frames(width=72, color=False)
+        for lines, _ in plain_frames:
+            self.assertNotIn("\033", "\n".join(lines))
+        self.assertEqual(plain_frames[-1][0], render_home_screen(color=False, width=72).splitlines()[:6])
+
 
 if __name__ == "__main__":
     unittest.main()
