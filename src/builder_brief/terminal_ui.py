@@ -774,51 +774,79 @@ def render_logo(*, color: bool = True) -> str:
 _TRUTHY_ENV_VALUES = frozenset({"1", "true", "yes", "on"})
 _HOME_HERO_GAP = 6
 
-# Storyboard beats for bare `brief` hero reveal (~1.035s total):
-# (reveal_col, sprite_idx [-1 = victory sparkle], sprite_left, impact_col, spark_phase, delay_s)
-_HOME_INTRO_STORYBOARD: tuple[tuple[int, int, int, int | None, int, float], ...] = (
-    # Wall intact + jump-in at left edge (hat & vest immediately visible)
-    (0, 0, -1, None, 0, 0.070),
-    # B (cols 0..7)
-    (0, 1, 0, None, 0, 0.055),
-    (4, 2, -1, 7, 1, 0.075),
-    (8, 3, 1, 8, 2, 0.055),
-    # R (cols 8..15)
-    (8, 1, 5, None, 0, 0.055),
-    (12, 2, 7, 15, 1, 0.075),
-    (16, 3, 9, 16, 2, 0.055),
-    # I (cols 16..18 — narrow snap smash)
-    (17, 2, 10, 18, 1, 0.065),
-    (19, 3, 12, 19, 2, 0.050),
-    # E (cols 19..26)
-    (19, 1, 16, None, 0, 0.055),
-    (23, 2, 18, 26, 1, 0.075),
-    (27, 3, 20, 27, 2, 0.055),
-    # F (cols 27..34 — heavy final wall collapse)
-    (27, 1, 24, None, 0, 0.055),
-    (31, 2, 26, 34, 1, 0.085),
-    (35, 3, 30, 35, 2, 0.065),
-    # Victory sparkle aligned over final resting hard-hat center
-    (35, -1, 42, None, 0, 0.090),
+# Additional 12x6 half-block arcade sprites for smooth Mario-style run & jump cycles
+# (hard hat anchored on local cols 2..5, matching _PROGRESS_FRAMES_GRID[0, 2, 3]).
+_HOME_RUN_FRAME_A: tuple[str, ...] = (
+    "..HHHH......",
+    "..BBBB......",
+    "..SSES...M..",
+    ".VVVVGGWWM..",
+    "..TTTT...M..",
+    "KK....KK....",
 )
 
-_HOME_IMPACT_BURSTS: dict[int, tuple[tuple[int, int, str, str], ...]] = {
-    1: (
-        (0, 0, ".", "Y"),
-        (1, -1, "O", "Y"),
-        (1, 0, "Y", "O"),
-        (2, -1, "O", "."),
-        (2, 0, "Y", "O"),
-        (2, 1, ".", "O"),
-    ),
-    2: (
-        (0, 1, "L", "."),
-        (1, 0, ".", "R"),
-        (1, 1, "R", "L"),
-        (2, 0, "L", "R"),
-        (2, 1, ".", "L"),
-    ),
-}
+_HOME_RUN_FRAME_B: tuple[str, ...] = (
+    "..HHHH......",
+    "..BBBB......",
+    "..SSES..MM..",
+    ".VVVVGGWW...",
+    "..TTTT......",
+    "...KK.KK....",
+)
+
+_HOME_JUMP_FRAME: tuple[str, ...] = (
+    "..HHHH..MMM.",
+    "..BBBB..MWM.",
+    "..SSES.GGW..",
+    ".VVVVVV.....",
+    "..TTTT......",
+    ".KK...KK....",
+)
+
+# 13 crisp hammer-strike slices across the 35-col BRIEF brick wall
+# (B: 3 hits, R: 3 hits, I: 1 snap hit, E: 3 hits, F: 3 hits).
+_HOME_STRIKE_CHUNKS: tuple[tuple[int, int], ...] = (
+    (0, 3),
+    (3, 6),
+    (6, 8),
+    (8, 11),
+    (11, 14),
+    (14, 16),
+    (16, 19),
+    (19, 22),
+    (22, 25),
+    (25, 27),
+    (27, 30),
+    (30, 33),
+    (33, 35),
+)
+
+# Deterministic Mario brick-shatter particle templates: (dx, start_py, vx, vy, kind, ttl)
+# kind: 'brick' tumbles L/R along parabola; 'spark' flashes Y/O near hammer impact.
+_HOME_SMASH_PARTICLES: tuple[tuple[float, float, float, float, str, int], ...] = (
+    (0.0, 2.5, 0.85, -1.85, "brick", 6),
+    (1.0, 4.5, 1.45, -1.45, "brick", 6),
+    (0.5, 6.5, 0.55, -1.25, "brick", 5),
+    (1.5, 8.0, 1.15, -1.05, "brick", 5),
+    (0.5, 4.0, 0.70, -1.10, "spark", 2),
+    (1.2, 5.5, 1.20, -0.35, "spark", 2),
+    (-0.2, 7.0, -0.35, -0.80, "spark", 2),
+)
+
+_HOME_CRUMBLE_PARTICLES: tuple[tuple[float, float, float, float, str, int], ...] = (
+    (0.2, 1.2, 0.80, -1.05, "brick", 5),
+    (1.4, 2.8, 1.35, -0.75, "brick", 5),
+)
+
+_HOME_FINALE_PARTICLES: tuple[tuple[float, float, float, float, str, int], ...] = (
+    (0.5, 1.5, 1.65, -2.05, "brick", 7),
+    (1.0, 3.5, 2.15, -1.70, "brick", 7),
+    (0.0, 5.5, 1.25, -1.55, "brick", 6),
+    (1.5, 7.5, 1.85, -1.20, "brick", 6),
+    (0.8, 2.5, 1.35, -1.35, "spark", 3),
+    (1.6, 4.5, 1.80, -0.60, "spark", 3),
+    (0.4, 6.5, 0.90, -0.90, "spark", 3),
+)
 
 
 def _env_is_truthy(env_map: Mapping[str, str], key: str) -> bool:
@@ -887,95 +915,250 @@ def _render_brick_cell(row_idx: int, col_idx: int, *, color: bool) -> str:
     return f"\033[38;2;{tr};{tg};{tb};48;2;{br};{bg};{bb}m▀\033[0m"
 
 
-def _composite_home_intro_frame(
+def _render_cracked_brick_cell(row_idx: int, col_idx: int, *, color: bool) -> str:
+    if not color:
+        return ":"
+    dark = _PALETTE["R"]
+    crack = _PALETTE["E"]
+    is_top_brick = ((col_idx + row_idx) % 2) == 0
+    tr, tg, tb = dark if is_top_brick else crack
+    br, bg, bb = crack if is_top_brick else dark
+    return f"\033[38;2;{tr};{tg};{tb};48;2;{br};{bg};{bb}m▀\033[0m"
+
+
+def _composite_mario_hero_frame(
     *,
-    reveal_col: int,
-    sprite_grid: Sequence[str],
-    sprite_left: int,
-    impact_col: int | None,
-    spark_phase: int,
-    width: int,
+    wall_hp: Sequence[Sequence[int]],
+    sprite_grid: Sequence[str] | None,
+    sprite_x: int,
+    sprite_y_offset: int,
+    particles: Sequence[list[Any]],
+    logo_x0: int,
+    stage_w: int,
+    logo_cells: Sequence[Sequence[str]],
     color: bool,
 ) -> list[str]:
-    """Composite one 6-row hero animation frame over the centered 57-column stage."""
-    box_w = max(68, int(width))
+    """Composite one 6-row Mario wall-carving frame using a 12-pixel-tall foreground layer."""
+    term_rows = len(_LOGO_LINES)
     logo_w = len(_LOGO_LINES[0])
-    mascot_final_w = len(_HOME_MASCOT_GRID[0])
-    hero_w = logo_w + _HOME_HERO_GAP + mascot_final_w
-    hero_pad = " " * max(0, (box_w - hero_w) // 2)
-    denom = max(1, logo_w - 1)
+    px_rows = term_rows * 2
 
-    # Background layer: revealed gradient BRIEF on the left, pixel brick wall on the right.
-    canvas: list[list[str]] = []
-    for row_idx, raw_logo_row in enumerate(_LOGO_LINES):
-        row_cells: list[str] = [" "] * hero_w
-        for col_idx in range(logo_w):
-            if col_idx < reveal_col:
-                ch = raw_logo_row[col_idx]
-                if ch == " ":
-                    row_cells[col_idx] = " "
-                elif color:
-                    r, g, b = _interpolate_gradient(col_idx / denom)
-                    row_cells[col_idx] = f"\033[1;38;2;{r};{g};{b}m{ch}\033[0m"
-                else:
-                    row_cells[col_idx] = ch
+    # 1. Background layer: intact/cracked brick tilemap covering uncarved BRIEF glyphs.
+    bg: list[list[str]] = [[" "] * stage_w for _ in range(term_rows)]
+    for r in range(term_rows):
+        hp_row = wall_hp[r]
+        glyph_row = logo_cells[r]
+        bg_row = bg[r]
+        for c in range(logo_w):
+            sx = logo_x0 + c
+            if sx >= stage_w:
+                break
+            hp = hp_row[c]
+            if hp >= 2:
+                bg_row[sx] = _render_brick_cell(r, c, color=color)
+            elif hp == 1:
+                bg_row[sx] = _render_cracked_brick_cell(r, c, color=color)
             else:
-                row_cells[col_idx] = _render_brick_cell(row_idx, col_idx, color=color)
-        canvas.append(row_cells)
+                bg_row[sx] = glyph_row[c]
 
-    # Upper-wall spark & flying rubble accents on rows 0..2 around the impact edge.
-    if impact_col is not None and spark_phase in _HOME_IMPACT_BURSTS:
-        for row_idx, dx, top_ch, bot_ch in _HOME_IMPACT_BURSTS[spark_phase]:
-            c = impact_col + dx
-            if 0 <= row_idx < len(canvas) and 0 <= c < hero_w:
-                cell = _render_halfblock_cell(top_ch, bot_ch, color=color)
-                if cell is not None:
-                    canvas[row_idx][c] = cell
+    # 2. 12-pixel-tall foreground layer: parabolic debris/sparks first, then mascot sprite on top.
+    fg: list[list[str]] = [["."] * stage_w for _ in range(px_rows)]
+    for part in particles:
+        px = int(round(part[0]))
+        py = int(round(part[1]))
+        if 0 <= py < px_rows and 0 <= px < stage_w:
+            kind = part[4]
+            ttl = int(part[5])
+            if kind == "brick":
+                fg[py][px] = "L" if (ttl % 2 == 0) else "R"
+            elif kind == "spark":
+                fg[py][px] = "Y" if (ttl % 2 == 0) else "O"
+            else:
+                fg[py][px] = str(kind)
 
-    # Foreground sprite layer (bottom-aligned to row 5; transparent '.' preserves background).
-    sprite_term_rows = len(sprite_grid) // 2
-    row_offset = max(0, len(canvas) - sprite_term_rows)
-    for local_row in range(sprite_term_rows):
-        top_row = sprite_grid[local_row * 2]
-        bot_row = sprite_grid[local_row * 2 + 1]
-        term_row = row_offset + local_row
-        if not (0 <= term_row < len(canvas)):
-            continue
-        for local_col, (top_ch, bot_ch) in enumerate(zip(top_row, bot_row)):
-            c = sprite_left + local_col
-            if 0 <= c < hero_w:
-                cell = _render_halfblock_cell(top_ch, bot_ch, color=color)
-                if cell is not None:
-                    canvas[term_row][c] = cell
+    if sprite_grid is not None:
+        base_py = px_rows - len(sprite_grid) + sprite_y_offset
+        for local_py, s_row in enumerate(sprite_grid):
+            py = base_py + local_py
+            if not (0 <= py < px_rows):
+                continue
+            fg_row = fg[py]
+            for local_px, ch in enumerate(s_row):
+                if ch == ".":
+                    continue
+                px = sprite_x + local_px
+                if 0 <= px < stage_w:
+                    fg_row[px] = ch
 
+    # 3. Merge half-block foreground onto background and trim trailing plain spaces.
     lines: list[str] = []
-    for row_cells in canvas:
-        end = len(row_cells)
-        while end > 0 and row_cells[end - 1] == " ":
+    for r in range(term_rows):
+        top_px = fg[r * 2]
+        bot_px = fg[r * 2 + 1]
+        bg_row = bg[r]
+        merged: list[str] = []
+        for c in range(stage_w):
+            cell = _render_halfblock_cell(top_px[c], bot_px[c], color=color)
+            merged.append(bg_row[c] if cell is None else cell)
+        end = len(merged)
+        while end > 0 and merged[end - 1] == " ":
             end -= 1
-        lines.append(f"{hero_pad}{''.join(row_cells[:end])}")
+        lines.append("".join(merged[:end]))
     return lines
 
 
 def build_home_intro_frames(*, width: int = 72, color: bool = True) -> list[tuple[list[str], float]]:
-    """Build the Wall Breaker left-to-right ``BRIEF`` wall-smash intro storyboard.
+    """Build a smooth Mario-style Wall Breaker wall-carving intro storyboard (~2.9s).
 
-    Returns ordered ``(six_hero_lines, delay_seconds)`` pairs ending on the exact
-    static 6-row hero rendered by :func:`render_home_screen` with ``delay=0.0``.
+    The mascot sprints in from the left runway, continuously hammers through the
+    35-column pixel brick wall across 13 strikes with cracked-brick fractures and
+    parabolic flying rubble, jogs across the gap, executes a victory jump into
+    its final perched stance, and lands on the exact 6-row hero rendered by
+    :func:`render_home_screen` with ``delay=0.0``.
     """
+    box_w = max(68, int(width))
+    logo_w = len(_LOGO_LINES[0])
+    mascot_final_w = len(_HOME_MASCOT_GRID[0])
+    hero_w = logo_w + _HOME_HERO_GAP + mascot_final_w
+    logo_x0 = max(0, (box_w - hero_w) // 2)
+    stage_w = min(box_w, logo_x0 + hero_w)
+    denom = max(1, logo_w - 1)
+
+    # Precompute styled BRIEF glyphs so revealed letters keep exact final gradient stops.
+    logo_cells: list[list[str]] = []
+    for raw_logo_row in _LOGO_LINES:
+        row_glyphs: list[str] = []
+        for col_idx, ch in enumerate(raw_logo_row):
+            if ch == " ":
+                row_glyphs.append(" ")
+            elif color:
+                r, g, b = _interpolate_gradient(col_idx / denom)
+                row_glyphs.append(f"\033[1;38;2;{r};{g};{b}m{ch}\033[0m")
+            else:
+                row_glyphs.append(ch)
+        logo_cells.append(row_glyphs)
+
+    wall_hp: list[list[int]] = [[2] * logo_w for _ in range(len(_LOGO_LINES))]
+    particles: list[list[Any]] = []
     frames: list[tuple[list[str], float]] = []
-    for reveal_col, sprite_idx, sprite_left, impact_col, spark_phase, delay in _HOME_INTRO_STORYBOARD:
-        sprite_grid = _PROGRESS_COMPLETE_GRID if sprite_idx < 0 else _PROGRESS_FRAMES_GRID[sprite_idx]
-        frame_lines = _composite_home_intro_frame(
-            reveal_col=reveal_col,
+
+    def _tick_particles() -> None:
+        nxt: list[list[Any]] = []
+        for part in particles:
+            part[0] += part[2]
+            part[1] += part[3]
+            part[3] += 0.48
+            part[5] -= 1
+            if part[5] > 0 and -1.0 <= part[1] < 12.5:
+                nxt.append(part)
+        particles[:] = nxt
+
+    def _spawn(origin_x: float, templates: Sequence[tuple[float, float, float, float, str, int]]) -> None:
+        for dx, py, vx, vy, kind, ttl in templates:
+            particles.append([origin_x + dx, py, vx, vy, kind, ttl])
+
+    def _emit(
+        sprite_grid: Sequence[str] | None,
+        sprite_rel_x: int,
+        delay: float,
+        *,
+        y_offset: int = 0,
+    ) -> None:
+        frame_lines = _composite_mario_hero_frame(
+            wall_hp=wall_hp,
             sprite_grid=sprite_grid,
-            sprite_left=sprite_left,
-            impact_col=impact_col,
-            spark_phase=spark_phase,
-            width=width,
+            sprite_x=logo_x0 + sprite_rel_x,
+            sprite_y_offset=y_offset,
+            particles=particles,
+            logo_x0=logo_x0,
+            stage_w=stage_w,
+            logo_cells=logo_cells,
             color=color,
         )
         frames.append((frame_lines, delay))
+        _tick_particles()
+
+    # Phase 1: Solid brick wall establishes, then Wall Breaker sprints in from the left.
+    _emit(None, 0, 0.075)
+    run_phase = 0
+    body_rel_x = -14
+    for step_x in range(-14, -6):
+        body_rel_x = step_x
+        sprite = _HOME_RUN_FRAME_A if (run_phase % 2 == 0) else _HOME_RUN_FRAME_B
+        bounce = 0 if (run_phase % 2 == 0) else -1
+        _emit(sprite, body_rel_x, 0.032, y_offset=bounce)
+        run_phase += 1
+
+    # Phase 2: Continuous Mario "凿凿凿" hammering across all 13 wall slices (B->R->I->E->F).
+    for idx, (c_start, c_end) in enumerate(_HOME_STRIKE_CHUNKS):
+        target_x = c_start - 7
+        while body_rel_x < target_x:
+            body_rel_x = min(target_x, body_rel_x + 2)
+            sprite = _HOME_RUN_FRAME_A if (run_phase % 2 == 0) else _HOME_RUN_FRAME_B
+            bounce = 0 if (run_phase % 2 == 0) else -1
+            _emit(sprite, body_rel_x, 0.030, y_offset=bounce)
+            run_phase += 1
+
+        # 2a. Overhead wind-up (offset -2 keeps boots planted on exact same column).
+        _emit(_PROGRESS_FRAMES_GRID[1], body_rel_x - 2, 0.034)
+
+        # 2b. SMASH! Lower/mid bricks shatter immediately; upper rows and leading edge crack.
+        for c in range(c_start, c_end):
+            for r in range(2, len(_LOGO_LINES)):
+                wall_hp[r][c] = 0
+            for r in range(0, 2):
+                wall_hp[r][c] = min(wall_hp[r][c], 1)
+        if c_end < logo_w:
+            for r in range(1, 5):
+                wall_hp[r][c_end] = min(wall_hp[r][c_end], 1)
+        is_final_slice = idx == len(_HOME_STRIKE_CHUNKS) - 1
+        _spawn(float(logo_x0 + c_start), _HOME_FINALE_PARTICLES if is_final_slice else _HOME_SMASH_PARTICLES)
+        _emit(_PROGRESS_FRAMES_GRID[2], body_rel_x, 0.040)
+
+        # 2c. Crumble follow-through: upper cracked rows finish shattering with falling rubble.
+        for c in range(c_start, c_end):
+            for r in range(0, 2):
+                wall_hp[r][c] = 0
+        _spawn(float(logo_x0 + c_start), _HOME_CRUMBLE_PARTICLES)
+        _emit(_PROGRESS_FRAMES_GRID[3], body_rel_x, 0.034)
+        if is_final_slice:
+            _emit(_HOME_RUN_FRAME_A, body_rel_x, 0.038)
+
+    # Phase 3: Smooth victory jog across the right gap, then Mario victory jump into resting stance.
+    jump_rel_x = 43
+    while body_rel_x < jump_rel_x:
+        body_rel_x = min(jump_rel_x, body_rel_x + 2)
+        sprite = _HOME_RUN_FRAME_A if (run_phase % 2 == 0) else _HOME_RUN_FRAME_B
+        bounce = 0 if (run_phase % 2 == 0) else -1
+        _emit(sprite, body_rel_x, 0.030, y_offset=bounce)
+        run_phase += 1
+
+    # Classic Mario air-jump arc (-2 -> -4 -> -5 peak with stars -> -4 -> -2 -> landing thud).
+    _emit(_HOME_JUMP_FRAME, jump_rel_x, 0.038, y_offset=-2)
+    _spawn(
+        float(logo_x0 + jump_rel_x + 4),
+        (
+            (-1.5, 2.0, -0.7, -0.9, "Y", 3),
+            (0.0, 1.0, 0.0, -1.1, "Y", 3),
+            (1.8, 2.0, 0.8, -0.9, "Y", 3),
+        ),
+    )
+    _emit(_HOME_JUMP_FRAME, jump_rel_x, 0.042, y_offset=-4)
+    _emit(_PROGRESS_COMPLETE_GRID, jump_rel_x, 0.052, y_offset=-5)
+    _emit(_PROGRESS_COMPLETE_GRID, jump_rel_x, 0.038, y_offset=-4)
+    _emit(_HOME_JUMP_FRAME, jump_rel_x, 0.038, y_offset=-2)
+
+    # Touchdown in exact resting mascot position with subtle boot dust puffs.
+    _spawn(
+        float(logo_x0 + logo_w + _HOME_HERO_GAP),
+        (
+            (0.5, 11.0, -0.6, -0.5, "L", 2),
+            (11.5, 11.0, 0.6, -0.5, "R", 2),
+        ),
+    )
+    _emit(_HOME_MASCOT_GRID, logo_w + _HOME_HERO_GAP, 0.064, y_offset=0)
+
+    # Exact final resting hero frame matching render_home_screen() character-for-character.
     frames.append((_render_home_hero_lines(color=color, width=width), 0.0))
     return frames
 

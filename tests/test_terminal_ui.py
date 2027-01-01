@@ -657,34 +657,52 @@ class TestTerminalUI(unittest.TestCase):
 
         for width in (68, 72, 96):
             frames = build_home_intro_frames(width=width, color=True)
-            self.assertGreaterEqual(len(frames), 14)
-            self.assertLessEqual(len(frames), 20)
+            self.assertGreaterEqual(len(frames), 55)
+            self.assertLessEqual(len(frames), 95)
 
             total_duration = sum(delay for _, delay in frames)
-            self.assertGreaterEqual(total_duration, 0.85)
-            self.assertLessEqual(total_duration, 1.35)
+            self.assertGreaterEqual(total_duration, 2.65)
+            self.assertLessEqual(total_duration, 3.35)
             self.assertEqual(frames[-1][1], 0.0)
 
-            # Every frame is exactly 6 terminal rows and never exceeds box width.
+            required_cols = max(68, ((max(68, width) - 57) // 2) + 57)
+            # Every frame is exactly 6 terminal rows and never exceeds required_cols or box width.
             for idx, (lines, delay) in enumerate(frames):
                 self.assertEqual(len(lines), 6, msg=f"width={width} frame={idx}")
                 self.assertGreaterEqual(delay, 0.0)
                 for row in lines:
-                    self.assertLessEqual(_display_width(row), width, msg=f"width={width} frame={idx} overflow")
+                    self.assertLessEqual(_display_width(row), min(width, required_cols), msg=f"width={width} frame={idx} overflow")
                     self.assertNotIn("\033", strip_ansi(row))
 
-            # First frame shows brick wall before BRIEF is revealed; mid frames evolve;
-            # final frame matches render_home_screen() hero rows character-for-character.
+            # First frame shows intact brick wall before mascot reaches it;
+            # on wide terminals (96 cols), early run-in frames draw the mascot in the left runway (< logo_x0=19).
             expected_final_hero = render_home_screen(color=True, width=width).splitlines()[:6]
             self.assertEqual(frames[-1][0], expected_final_hero)
             self.assertNotEqual(frames[0][0], expected_final_hero)
-            distinct_frames = {tuple(lines) for lines, _ in frames}
-            self.assertGreaterEqual(len(distinct_frames), 12)
+            if width == 96:
+                early_run_plain = [strip_ansi(r) for r in frames[4][0]]
+                self.assertTrue(
+                    any(r[:19].strip() for r in early_run_plain),
+                    "Expected Wall Breaker running in across left runway before hitting brick wall",
+                )
 
-        plain_frames = build_home_intro_frames(width=72, color=False)
+            distinct_frames = {tuple(lines) for lines, _ in frames}
+            self.assertGreaterEqual(len(distinct_frames), 50)
+
+        # In plain mode, verify continuous brick-by-brick erosion (no 4-col wipe teleports)
+        # and zero ANSI escape sequences.
+        plain_frames = build_home_intro_frames(width=84, color=False)
+        brick_counts: list[int] = []
         for lines, _ in plain_frames:
-            self.assertNotIn("\033", "\n".join(lines))
-        self.assertEqual(plain_frames[-1][0], render_home_screen(color=False, width=72).splitlines()[:6])
+            joined = "\n".join(lines)
+            self.assertNotIn("\033", joined)
+            brick_counts.append(joined.count("#"))
+        self.assertEqual(brick_counts[0], 35 * 6)
+        self.assertEqual(brick_counts[-1], 0)
+        # Brick wall erodes across many small hammer hits rather than a few giant vertical slices.
+        distinct_mid_brick_counts = {c for c in brick_counts if 0 < c < 35 * 6}
+        self.assertGreaterEqual(len(distinct_mid_brick_counts), 20)
+        self.assertEqual(plain_frames[-1][0], render_home_screen(color=False, width=84).splitlines()[:6])
 
     def test_render_home_screen_interactive_static_fallback_has_no_cursor_escapes(self) -> None:
         from builder_brief.terminal_ui import render_home_screen, render_home_screen_interactive
