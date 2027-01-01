@@ -794,6 +794,114 @@ class TestTerminalUI(unittest.TestCase):
         self.assertGreater(mock_sleep.call_count, 0)
         self.assertTrue(tty.getvalue().endswith("\033[?25h"))
 
+    def test_should_animate_home_screen_and_interactive_guard_narrow_columns(self) -> None:
+        import os
+        from unittest import mock
+
+        from builder_brief.terminal_ui import (
+            render_home_screen,
+            render_home_screen_interactive,
+            should_animate_home_screen,
+        )
+
+        tty = _FakeTTYStream()
+        for narrow_cols in (50, 60):
+            with mock.patch(
+                "builder_brief.terminal_ui.shutil.get_terminal_size",
+                return_value=os.terminal_size((narrow_cols, 24)),
+            ):
+                self.assertFalse(should_animate_home_screen(tty, {"TERM": "xterm-256color"}))
+
+        # At width=96, centered 57-col hero extends to col 76 (hero_pad=19 + 57); a 74-col pane must not animate.
+        tty_74 = _FakeTTYStream()
+        waits: list[float] = []
+        with mock.patch(
+            "builder_brief.terminal_ui.shutil.get_terminal_size",
+            return_value=os.terminal_size((74, 24)),
+        ):
+            render_home_screen_interactive(
+                stream=tty_74,
+                width=96,
+                env={"TERM": "xterm-256color"},
+                sleep_or_wait=lambda d: (waits.append(d), False)[1],
+            )
+        self.assertEqual(waits, [])
+        self.assertNotIn("\033[6A", tty_74.getvalue())
+        self.assertEqual(tty_74.getvalue(), render_home_screen(color=True, width=96) + "\n")
+
+    def test_home_intro_key_waiter_windows_handles_skip_and_ctrl_c(self) -> None:
+        from unittest import mock
+
+        from builder_brief.terminal_ui import _home_intro_key_waiter
+
+        class _FakeMsvcrt:
+            def __init__(self, keys: list[str]) -> None:
+                self._keys = list(keys)
+
+            def kbhit(self) -> bool:
+                return bool(self._keys)
+
+            def getwch(self) -> str:
+                return self._keys.pop(0)
+
+        fake_stdin = _FakeTTYStream()
+        with mock.patch("sys.stdin", fake_stdin), mock.patch("builder_brief.terminal_ui.termios", None):
+            with mock.patch("builder_brief.terminal_ui.msvcrt", _FakeMsvcrt([" "])):
+                with _home_intro_key_waiter() as wait_fn:
+                    self.assertTrue(wait_fn(0.05))
+
+            with mock.patch("builder_brief.terminal_ui.msvcrt", _FakeMsvcrt(["\x03"])):
+                with _home_intro_key_waiter() as wait_fn:
+                    with self.assertRaises(KeyboardInterrupt):
+                        wait_fn(0.05)
+
+    def test_render_home_screen_interactive_buffers_frame_writes_and_protects_cursor_hide(self) -> None:
+        from builder_brief.terminal_ui import render_home_screen_interactive
+
+        class _RecordingTTY(_FakeTTYStream):
+            def __init__(self, *, interrupt_on_first_flush: bool = False) -> None:
+                super().__init__()
+                self.writes: list[str] = []
+                self._interrupt_on_first_flush = interrupt_on_first_flush
+                self._flush_count = 0
+
+            def write(self, s: str) -> int:
+                self.writes.append(s)
+                return super().write(s)
+
+            def flush(self) -> None:
+                self._flush_count += 1
+                if self._interrupt_on_first_flush and self._flush_count == 1:
+                    raise KeyboardInterrupt
+                super().flush()
+
+        # 1. Every frame rewind is emitted in a single atomic write containing all 6 rows.
+        tty_ok = _RecordingTTY()
+        render_home_screen_interactive(
+            stream=tty_ok,
+            width=72,
+            color=True,
+            animate=True,
+            sleep_or_wait=lambda _d: False,
+        )
+        rewind_writes = [chunk for chunk in tty_ok.writes if "\033[6A\r" in chunk]
+        self.assertGreaterEqual(len(rewind_writes), 10)
+        for chunk in rewind_writes:
+            self.assertEqual(chunk.count("\n"), 6)
+
+        # 2. KeyboardInterrupt immediately after cursor-hide flush still restores cursor in finally.
+        tty_early = _RecordingTTY(interrupt_on_first_flush=True)
+        with self.assertRaises(KeyboardInterrupt):
+            render_home_screen_interactive(
+                stream=tty_early,
+                width=72,
+                color=True,
+                animate=True,
+                sleep_or_wait=lambda _d: False,
+            )
+        self.assertIn("\033[?25l", tty_early.getvalue())
+        self.assertTrue(tty_early.getvalue().endswith("\033[?25h"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -830,6 +830,7 @@ def should_animate_home_screen(
     env: Mapping[str, str] | None = None,
     *,
     min_rows: int = 10,
+    min_cols: int = 68,
 ) -> bool:
     """Return True when bare ``brief`` should play the Wall Breaker intro animation."""
     target = sys.stdout if stream is None else stream
@@ -839,10 +840,11 @@ def should_animate_home_screen(
     if _env_is_truthy(env_map, "CI") or _env_is_truthy(env_map, "BUILDER_BRIEF_NO_ANIM"):
         return False
     try:
-        rows = shutil.get_terminal_size((84, 24)).lines
+        size = shutil.get_terminal_size((84, 24))
+        cols, rows = size.columns, size.lines
     except Exception:
-        rows = 24
-    return rows >= max(6, int(min_rows))
+        cols, rows = 84, 24
+    return rows >= max(6, int(min_rows)) and cols >= max(57, int(min_cols))
 
 
 def _render_home_hero_lines(*, color: bool = True, width: int = 72) -> list[str]:
@@ -1038,11 +1040,16 @@ def _home_intro_key_waiter() -> Iterator[Callable[[float], bool]]:
             deadline = time.monotonic() + max(0.0, float(delay))
             while True:
                 if msvcrt.kbhit():
+                    saw_ctrl_c = False
                     while msvcrt.kbhit():
                         try:
-                            msvcrt.getwch()
+                            ch = msvcrt.getwch()
                         except Exception:
                             break
+                        if ch == "\x03":
+                            saw_ctrl_c = True
+                    if saw_ctrl_c:
+                        raise KeyboardInterrupt
                     return True
                 remaining = deadline - time.monotonic()
                 if remaining <= 0.0:
@@ -1072,8 +1079,11 @@ def render_home_screen_interactive(
     """Render bare ``brief`` home screen, playing the Wall Breaker intro on color TTYs."""
     target = sys.stdout if stream is None else stream
     use_color = supports_color(target, env) if color is None else bool(color)
+    box_w = max(68, int(width))
+    hero_w = len(_LOGO_LINES[0]) + _HOME_HERO_GAP + len(_HOME_MASCOT_GRID[0])
+    required_cols = max(68, ((box_w - hero_w) // 2) + hero_w)
     do_animate = (
-        should_animate_home_screen(target, env) and use_color
+        should_animate_home_screen(target, env, min_cols=required_cols) and use_color
         if animate is None
         else bool(animate and use_color)
     )
@@ -1099,20 +1109,21 @@ def render_home_screen_interactive(
     rest_block = "\n".join(rest_lines) + "\n" if rest_lines else ""
 
     def _draw_hero(lines: Sequence[str], *, rewind: bool) -> None:
-        if rewind:
-            target.write(f"\033[{hero_height}A\r")
-        for line in lines:
-            target.write(f"{line}\033[K\n")
+        prefix = f"\033[{hero_height}A\r" if rewind else ""
+        payload = prefix + "".join(f"{line}\033[K\n" for line in lines)
+        target.write(payload)
         _flush()
 
     rendered_hero = False
     drew_final_hero = False
     wrote_rest = False
+    cursor_hidden = False
 
     wait_ctx = contextlib.nullcontext(sleep_or_wait) if sleep_or_wait is not None else _home_intro_key_waiter()
-    target.write("\033[?25l")
-    _flush()
     try:
+        cursor_hidden = True
+        target.write("\033[?25l")
+        _flush()
         with wait_ctx as wait_fn:
             for hero_lines, delay in frames[:-1]:
                 _draw_hero(hero_lines, rewind=rendered_hero)
@@ -1137,8 +1148,9 @@ def render_home_screen_interactive(
             _flush()
         raise
     finally:
-        target.write("\033[?25h")
-        _flush()
+        if cursor_hidden:
+            target.write("\033[?25h")
+            _flush()
 
 
 def render_home_screen(*, color: bool = True, width: int = 72) -> str:
