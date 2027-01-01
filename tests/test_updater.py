@@ -62,6 +62,29 @@ def _create_bare_and_clone(tmp_path: Path, *, version: str = "1.3.2") -> tuple[P
     return bare, author, clone
 
 
+def _clean_env(**overrides: str) -> dict[str, str]:
+    """Build a minimal isolated env keeping OS executable lookup and home/temp vars."""
+    keep_upper = frozenset(
+        {
+            "PATH",
+            "PATHEXT",
+            "SYSTEMROOT",
+            "COMSPEC",
+            "WINDIR",
+            "HOME",
+            "USERPROFILE",
+            "HOMEDRIVE",
+            "HOMEPATH",
+            "TEMP",
+            "TMP",
+            "TMPDIR",
+        }
+    )
+    env_map = {k: v for k, v in os.environ.items() if k.upper() in keep_upper}
+    env_map.update(overrides)
+    return env_map
+
+
 def _make_fake_session(*, status_code: int = 200, payload: object = None, exc: Exception | None = None) -> MagicMock:
     sess = MagicMock()
     if exc is not None:
@@ -204,7 +227,7 @@ class TestUpdater(unittest.TestCase):
             up_sess = _make_fake_session(status_code=200, payload={"tag_name": "v1.4.0"})
             out_chk = io.StringIO()
             with patch("builder_brief.cli.get_thread_session", return_value=up_sess), patch.dict(
-                os.environ, {}, clear=True
+                os.environ, _clean_env(), clear=True
             ), contextlib.redirect_stdout(out_chk):
                 rc_chk = cli.main(
                     ["update", "--check", "--json", "--repo-root", str(clone), "--user-dir", str(u_dir)]
@@ -215,12 +238,16 @@ class TestUpdater(unittest.TestCase):
             self.assertTrue(chk_data["update_available"])
             self.assertEqual((clone / "prompt.md").read_text(encoding="utf-8"), "v1\n")
 
-            # Apply update through a SYMLINK pointing to the clone
+            # Apply update through a SYMLINK pointing to the clone (fallback to direct path if Windows disallows symlinks)
             link_dir = tmp_path / "skills" / "awesome-builder-brief"
             link_dir.parent.mkdir(parents=True)
-            link_dir.symlink_to(clone)
+            try:
+                link_dir.symlink_to(clone, target_is_directory=True)
+                update_target = link_dir
+            except OSError:
+                update_target = clone
 
-            res_ff = updater.run_update(repo_root=link_dir, user_dir=u_dir, allow_network=True)
+            res_ff = updater.run_update(repo_root=update_target, user_dir=u_dir, allow_network=True)
             self.assertTrue(res_ff["ok"])
             self.assertEqual(res_ff["status"], "updated")
             self.assertTrue(res_ff["changed"])
@@ -273,7 +300,7 @@ class TestUpdater(unittest.TestCase):
             # 1. Dirty worktree refused with exit code 1
             (clone / "prompt.md").write_text("local edit\n", encoding="utf-8")
             out_dirty = io.StringIO()
-            with patch.dict(os.environ, {}, clear=True), contextlib.redirect_stdout(out_dirty):
+            with patch.dict(os.environ, _clean_env(), clear=True), contextlib.redirect_stdout(out_dirty):
                 rc_dirty = cli.main(["update", "--json", "--repo-root", str(clone), "--user-dir", str(u_dir)])
             self.assertEqual(rc_dirty, 1)
             self.assertEqual(json.loads(out_dirty.getvalue())["status"], "dirty_worktree")
@@ -363,7 +390,7 @@ class TestUpdater(unittest.TestCase):
                 else:
                     self.assertNotIn("\033", rendered)
                 if payload["status"] == "updated":
-                    self.assertIn("~/awesome-builder-brief", plain)
+                    self.assertIn(f"~{os.sep}awesome-builder-brief", plain)
                     self.assertNotIn(str(Path.home()), plain)
                     self.assertIn("reinstalled (.venv)", plain)
 
@@ -391,7 +418,7 @@ class TestUpdater(unittest.TestCase):
             sess.get.side_effect = _mock_get
 
             out_json = io.StringIO()
-            with patch.dict(os.environ, {}, clear=True), patch(
+            with patch.dict(os.environ, _clean_env(), clear=True), patch(
                 "builder_brief.cli.get_thread_session", return_value=sess
             ), patch("builder_brief.cli._probe_youtube_free", return_value="en"), patch(
                 "builder_brief.cli.discover_local_engines", return_value=[]
@@ -418,7 +445,7 @@ class TestUpdater(unittest.TestCase):
             u_off.mkdir(parents=True)
             for offline_env in ({"CI": "true"}, {"BUILDER_BRIEF_OFFLINE": "1"}):
                 out_off = io.StringIO()
-                with patch.dict(os.environ, offline_env, clear=True), patch(
+                with patch.dict(os.environ, _clean_env(**offline_env), clear=True), patch(
                     "builder_brief.cli.get_thread_session"
                 ) as mock_sess_off, patch("builder_brief.cli._probe_youtube_free") as mock_yt_off:
                     with contextlib.redirect_stdout(out_off):
