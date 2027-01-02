@@ -56,6 +56,7 @@ from builder_brief.io_utils import (
     redact_secret_values,
     tz_now,
 )
+from builder_brief.podcast_funnel import PODCAST_DESC_MAX_CHARS, clean_podcast_description
 from builder_brief.verify_digest import (
     extract_allowed_url_keys,
     sanitize_draft_markdown,
@@ -290,9 +291,9 @@ def _format_podcast_episodes_context(payload: dict[str, Any]) -> str:
         vid = str(ep.get("video_id") or "")
         lines.append(f"--- {idx}. {title} ({channel})")
         lines.append(f"[Video ID] {vid} | [URL] {url} | [Published] {pub} | [Duration] {dur}s")
-        desc = str(ep.get("description") or "").strip()
+        desc = clean_podcast_description(str(ep.get("description") or ""), max_chars=PODCAST_DESC_MAX_CHARS)
         if desc:
-            lines.append(f"[Description] {desc[:1200]}")
+            lines.append(f"[Description] {desc}")
         chapters = ep.get("chapters") or []
         if isinstance(chapters, list) and chapters:
             chap_str = ", ".join(

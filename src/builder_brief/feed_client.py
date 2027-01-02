@@ -78,8 +78,10 @@ from builder_brief.io_utils import (
     url_key,
 )
 from builder_brief.podcast_funnel import (
+    PODCAST_DESC_MAX_CHARS,
     PODCAST_PER_CHANNEL_CAP,
     attach_step1_transcripts,
+    clean_podcast_description,
     enrich_videos_metadata,
     load_podcast_state,
     poll_channels_rss,
@@ -372,6 +374,9 @@ def _strip_creator_analytics(
         item = copy.deepcopy(ep)
         for key in _CREATOR_ANALYTICS_KEYS:
             item.pop(key, None)
+        raw_desc = str(item.get("description") or "").strip()
+        if raw_desc:
+            item["description"] = clean_podcast_description(raw_desc, max_chars=PODCAST_DESC_MAX_CHARS)
         transcript_text = item.pop("transcript", None)
         if "transcript_for_step1" not in item:
             item["transcript_for_step1"] = str(transcript_text or "")
@@ -908,9 +913,9 @@ def _format_morning_podcast_metadata_context(podcast_payload: dict[str, Any]) ->
         radar_tag = f" [Radar #{ep['radar_index']}]" if ep.get("radar_index") else ""
         lines.append(f"--- {idx}.{radar_tag} {title} ({channel})")
         lines.append(f"[Video ID] {vid} | [URL] {url} | [Published] {pub} | [Duration] {_format_duration_compact(dur)}")
-        desc = str(ep.get("description") or "").strip()
+        desc = clean_podcast_description(str(ep.get("description") or ""), max_chars=PODCAST_DESC_MAX_CHARS)
         if desc:
-            lines.append(f"[Description] {desc[:1200]}")
+            lines.append(f"[Description] {desc}")
         chapters = ep.get("chapters") or []
         if isinstance(chapters, list) and chapters:
             chap_str = ", ".join(

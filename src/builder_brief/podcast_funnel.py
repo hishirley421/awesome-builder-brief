@@ -71,8 +71,116 @@ from builder_brief.youtube_transcript import (
 )
 
 PODCAST_PER_CHANNEL_CAP = 5
+PODCAST_DESC_MAX_CHARS = 4_000
 STEP1_TOTAL_CHAR_BUDGET = 120_000
 STEP1_TRANSCRIPT_MAX_WORKERS = 3
+
+_DESC_NOISE_SECTION_RE = re.compile(
+    r"""^\s*[*_#\-•—–=]*\s*(?:
+        sponsors?|sponsored\s+by|brought\s+to\s+you\s+by|this\s+episode\s+is\s+(?:brought|sponsored)|
+        chapters?|timestamps?|outline|in\s+this\s+episode,?\s+we\s+cover|
+        episode\s+links?|podcast\s+links?|social\s+links?|links?(?:\s+(?:mentioned|and\s+resources|from\s+the\s+episode))?|
+        contact\s+\w+|follow\s+(?:us|me|the)|connect\s+with|where\s+to\s+find|find\s+.+\s+online|
+        sources?|referenced|resources|show\s+notes|for\s+full\s+show\s+notes|
+        recommended\s+books?|books?\s+mentioned|
+        episode\s+transcript|transcript|mcp\s+of\s+all|highlights|listen\s+(?:on|to)|watch\s+(?:on|more)|
+        subscribe|newsletter|the\s+pragmatic\s+engineer\s+(?:deepdives|newsletter)|
+        produced\s+by|production\s+and\s+marketing|for\s+inquiries|business\s+inquiries|
+        to\s+sponsor|sponsorship\s+and\s+business|
+        more\s+(?:on|from)\s+|further\s+reading|related\s+episodes?|credits|disclosure|disclaimer
+    )\b""",
+    re.IGNORECASE | re.VERBOSE,
+)
+_DESC_EDITORIAL_HEADER_RE = re.compile(
+    r"^\s*[*_#\-•]*\s*(?:in\s+this\s+episode|we\s+discuss|three\s+stories|since\s+we\s+recorded|"
+    r"about\s+the\s+guest|overview|summary|topics\s+covered)\b",
+    re.IGNORECASE,
+)
+_DESC_DIVIDER_RE = re.compile(r"^[\s\-—–_=*•~]+$")
+_DESC_TIMESTAMP_LINE_RE = re.compile(
+    r"^\s*(?:[\(\[]?\d{1,2}:\d{2}(?::\d{2})?[\)\]]?\s*[-–—|:]?\s*.+|"
+    r".+\s+[-–—|]\s*[\(\[]?\d{1,2}:\d{2}(?::\d{2})?[\)\]]?)\s*$"
+)
+_DESC_INLINE_NOISE_RE = re.compile(
+    r"(?:thank\s+you\s+for\s+listening|check\s+out\s+our\s+sponsors|see\s+below\s+for\s+timestamps|"
+    r"utm_medium=sponsor|sponsored_podcast|use\s+code\s+\w+|promo\s+code|"
+    r"for\s+inquiries\s+about\s+sponsoring|may\s+be\s+an\s+investor|not\s+financial\s+advice|"
+    r"to\s+sponsor\s+a\s+future\s+episode|sponsorship\s+and\s+business\s+inquiries|"
+    r"^\s*(?:•|\-|\*)?\s*(?:X|Twitter|LinkedIn|Instagram|YouTube|TikTok|Spotify|"
+    r"Apple\s+Podcasts|Website|Substack|Newsletter)\s*:\s*https?://)",
+    re.IGNORECASE,
+)
+
+
+def _truncate_at_boundary(text: str, max_chars: int) -> str:
+    clean = (text or "").strip()
+    if max_chars <= 0 or len(clean) <= max_chars:
+        return clean
+    if max_chars <= 3:
+        return clean[:max_chars]
+    limit = max_chars - 3
+    prefix = clean[:limit]
+    para_cut = prefix.rfind("\n\n")
+    if para_cut >= int(limit * 0.45):
+        return prefix[:para_cut].rstrip() + "..."
+    line_cut = prefix.rfind("\n")
+    if line_cut >= int(limit * 0.6):
+        return prefix[:line_cut].rstrip() + "..."
+    space_cut = prefix.rfind(" ")
+    if space_cut >= int(limit * 0.7):
+        return prefix[:space_cut].rstrip() + "..."
+    return prefix.rstrip() + "..."
+
+
+def clean_podcast_description(description: str, *, max_chars: int = PODCAST_DESC_MAX_CHARS) -> str:
+    """Strip sponsor reads, social/contact boilerplate, and duplicate chapter lists while keeping editorial prose."""
+    raw = str(description or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not raw:
+        return ""
+
+    paras = [p.strip() for p in re.split(r"\n\s*\n", raw) if p.strip()]
+    kept: list[str] = []
+    in_noise_section = False
+
+    for para in paras:
+        raw_lines = [ln.strip() for ln in para.splitlines() if ln.strip()]
+        while raw_lines and _DESC_DIVIDER_RE.match(raw_lines[0]):
+            raw_lines.pop(0)
+        if not raw_lines:
+            continue
+
+        norm_first = unicodedata.normalize("NFKC", raw_lines[0]).strip()
+        ts_lines = sum(
+            1 for ln in raw_lines if _DESC_TIMESTAMP_LINE_RE.match(unicodedata.normalize("NFKC", ln))
+        )
+        if ts_lines >= 2 and ts_lines >= len(raw_lines) * 0.5:
+            in_noise_section = True
+            continue
+
+        if _DESC_EDITORIAL_HEADER_RE.match(norm_first):
+            in_noise_section = False
+            kept.append("\n".join(raw_lines))
+            continue
+
+        if _DESC_NOISE_SECTION_RE.match(norm_first):
+            in_noise_section = True
+            continue
+
+        if in_noise_section:
+            continue
+
+        clean_lines = [
+            ln
+            for ln in raw_lines
+            if not _DESC_INLINE_NOISE_RE.search(unicodedata.normalize("NFKC", ln))
+        ]
+        if clean_lines:
+            kept.append("\n".join(clean_lines))
+
+    cleaned = "\n\n".join(kept).strip()
+    if not cleaned:
+        return _truncate_at_boundary(raw, max_chars)
+    return _truncate_at_boundary(cleaned, max_chars)
 
 QUALITY_FLOOR = 0.75
 MATURE_AGE_DAYS = 21.0

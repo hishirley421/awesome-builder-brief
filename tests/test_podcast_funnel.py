@@ -1167,6 +1167,133 @@ class PodcastFunnelTests(unittest.TestCase):
             self.assertFalse(attached[ok_idx]["transcript_unavailable"])
             self.assertIn(f"concVid{ok_idx:04d}", attached[ok_idx]["transcript"])
 
+    def test_clean_podcast_description_strips_sponsors_nfkc_lex_and_caps_at_4000(self) -> None:
+        from builder_brief import drafter, feed_client
+        from builder_brief.podcast_funnel import PODCAST_DESC_MAX_CHARS, clean_podcast_description
+
+        self.assertEqual(PODCAST_DESC_MAX_CHARS, 4000)
+
+        # 1. Dwarkesh-style Unicode mathematical bold headers + >2000-char editorial prose
+        dwarkesh_intro = (
+            "Sergey Levine is a co-founder of Physical Intelligence and a professor at UC Berkeley.\n\n"
+            + ("Simulation helps iterate fast, but physical robot data remains the ultimate bottleneck. " * 25).strip()
+        )
+        dwarkesh_raw = (
+            dwarkesh_intro
+            + "\n\n𝐄𝐏𝐈𝐒𝐎𝐃𝐄 𝐋𝐈𝐍𝐊𝐒\nhttps://physicalintelligence.company\n\n"
+            + "𝐒𝐏𝐎𝐍𝐒𝐎𝐑𝐒\n* WorkOS Atlas helps enterprises ship auth fast.\n\n"
+            + "* Jane Street builds quantitative trading systems.\n\n"
+            + "To sponsor a future episode, visit https://dwarkesh.com/advertise.\n\n"
+            + "𝐓𝐈𝐌𝐄𝐒𝐓𝐀𝐌𝐏𝐒\n00:00 Intro\n12:30 Simulation\n45:00 Real-world data"
+        )
+        dwarkesh_clean = clean_podcast_description(dwarkesh_raw)
+        self.assertGreater(len(dwarkesh_clean), 2000)
+        self.assertIn("Sergey Levine", dwarkesh_clean)
+        self.assertNotIn("WorkOS", dwarkesh_clean)
+        self.assertNotIn("Jane Street", dwarkesh_clean)
+        self.assertNotIn("dwarkesh.com/advertise", dwarkesh_clean)
+        self.assertNotIn("00:00 Intro", dwarkesh_clean)
+
+        # 2. Pragmatic Engineer-style leading "—" divider paragraphs
+        pe_raw = (
+            "Shawn Wang co-founded the AI Engineer conference and Latent Space.\n\n"
+            "We discuss career luck, engineering mental models, and generational fumbles.\n\n"
+            "—\n*Brought to you by:*\n• turbopuffer – vector and full-text search engine.\n\n"
+            "—\n*Where to find swyx:*\n• Website: https://swyx.io/\n\n"
+            "—\n*Timestamps:*\n00:00 Intro\n05:10 Career luck\n18:40 AI Engineer"
+        )
+        pe_clean = clean_podcast_description(pe_raw)
+        self.assertIn("Shawn Wang", pe_clean)
+        self.assertIn("generational fumbles", pe_clean)
+        self.assertNotIn("turbopuffer", pe_clean)
+        self.assertNotIn("Where to find", pe_clean)
+        self.assertNotIn("05:10 Career luck", pe_clean)
+
+        # 3. Lex Fridman-style single-newline promo inside P00 + *CONTACT LEX:* / *SPONSORS:* / *OUTLINE:*
+        lex_raw = (
+            "Boris Cherny is the creator & lead of Claude Code at Anthropic. "
+            "Katelyn Lesse leads Claude platform engineering.\n"
+            "Thank you for listening ❤ Check out our sponsors: https://lexfridman.com/sponsors/ep507-sb\n"
+            "See below for timestamps, transcript, and to give feedback, submit questions, contact Lex, etc.\n\n"
+            "*CONTACT LEX:*\n*Feedback* - https://lexfridman.com/survey\n\n"
+            "*EPISODE LINKS:*\nBoris's X: https://x.com/bcherny\n\n"
+            "*SPONSORS:*\n*LMNT:* Zero-sugar electrolyte drink mix.\n\n"
+            "*OUTLINE:*\n0:00 - Introduction\n15:20 - Claude Code\n2:23:07 - Future\n\n"
+            "*PODCAST LINKS:*\n- Apple Podcasts: https://apple.co/2lwqZIr\n\n"
+            "*SOCIAL LINKS:*\n- X: https://x.com/lexfridman"
+        )
+        lex_clean = clean_podcast_description(lex_raw)
+        self.assertEqual(
+            lex_clean,
+            "Boris Cherny is the creator & lead of Claude Code at Anthropic. "
+            "Katelyn Lesse leads Claude platform engineering.",
+        )
+
+        # 4. Latent Space-style editorial resumption after noise + Sources/Chapters stripping
+        ls_raw = (
+            "Daniel Balsam (Goodfire CTO) discusses activation probes for reward hacking.\n\n"
+            "Sponsors\nAcme Cloud gives you $500 free credits.\n\n"
+            "In this episode\n• How to test alignment with open loopholes\n• Compressing activations 100x\n\n"
+            "Sources\nReplay experiment — https://goodfire.com/research/replay\n\n"
+            "Chapters\n00:00 Intro\n10:00 Probes\n40:49 Attention"
+        )
+        ls_clean = clean_podcast_description(ls_raw)
+        self.assertIn("activation probes", ls_clean)
+        self.assertIn("In this episode", ls_clean)
+        self.assertIn("Compressing activations 100x", ls_clean)
+        self.assertNotIn("Acme Cloud", ls_clean)
+        self.assertNotIn("goodfire.com/research/replay", ls_clean)
+        self.assertNotIn("40:49 Attention", ls_clean)
+
+        # 5. All-noise input falls back to bounded raw description instead of empty string
+        all_noise = "SPONSORS:\nOnly sponsor text with no editorial paragraph."
+        fallback = clean_podcast_description(all_noise)
+        self.assertTrue(fallback)
+        self.assertIn("Only sponsor text", fallback)
+
+        # 6. Oversized editorial prose (>4500 chars) truncates cleanly at paragraph boundary <=4000 with ...
+        long_paras = "\n\n".join(
+            f"Paragraph {i}: " + ("Detailed engineering architecture analysis. " * 14).strip()
+            for i in range(1, 11)
+        )
+        self.assertGreater(len(long_paras), 4500)
+        capped = clean_podcast_description(long_paras, max_chars=4000)
+        self.assertLessEqual(len(capped), 4000)
+        self.assertTrue(capped.endswith("..."))
+        self.assertIn("Paragraph 1:", capped)
+
+        # 7. Wiring: _strip_creator_analytics, _format_morning_podcast_metadata_context, and drafter keep >1200 clean chars
+        with tempfile.TemporaryDirectory() as tmp:
+            ep = {
+                "video_id": "dwarkesh123",
+                "title": "Robotics Deep Dive",
+                "channel_name": "Dwarkesh Patel",
+                "url": "https://youtu.be/dwarkesh123",
+                "published_at": "2026-12-22T12:00:00+00:00",
+                "duration_seconds": 4200,
+                "description": dwarkesh_raw,
+                "chapters": [{"timestamp": "00:00", "title": "Intro"}],
+                "views": 100000,
+            }
+            stripped = feed_client._strip_creator_analytics([ep], cache_dir=Path(tmp))
+            self.assertNotIn("views", stripped[0])
+            self.assertGreater(len(stripped[0]["description"]), 2000)
+            self.assertNotIn("WorkOS", stripped[0]["description"])
+
+            morning_ctx = feed_client._format_morning_podcast_metadata_context(
+                {"mode": "central_feed", "days": 7, "episodes": [ep]}
+            )
+            self.assertIn("Sergey Levine", morning_ctx)
+            self.assertNotIn("WorkOS", morning_ctx)
+            self.assertGreater(len(morning_ctx), 2000)
+
+            drafter_ctx = drafter._format_podcast_episodes_context(
+                {"mode": "central_feed", "days": 7, "date": "2026-12-26", "stats": {"metadata_only": True}, "episodes": [ep]}
+            )
+            self.assertIn("Sergey Levine", drafter_ctx)
+            self.assertNotIn("WorkOS", drafter_ctx)
+            self.assertGreater(len(drafter_ctx), 2000)
+
 
 if __name__ == "__main__":
     unittest.main()
