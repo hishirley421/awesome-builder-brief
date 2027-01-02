@@ -398,9 +398,9 @@ def prepare_podcast_week_payload(
     youtube_api_key: str | None = None,
     paid_transcript_api_key: str | None = None,
     now: datetime | None = None,
-    include_transcripts: bool = True,
+    include_transcripts: bool = False,
 ) -> dict[str, Any]:
-    """Prepare weekly/biweekly Podcast shortlist payload via central pool or local BYOK, stripping creator analytics."""
+    """Prepare weekly/biweekly Podcast shortlist payload (metadata-only by default) via central pool or local BYOK, stripping creator analytics."""
     u_dir = Path(user_dir) if user_dir is not None else DEFAULT_USER_DIR
     base_cfg = cfg if cfg is not None else load_config(u_dir)
     eff_cfg = _deep_merge_dicts(default_config(), base_cfg)

@@ -510,12 +510,24 @@ class FeedClientAndRosterTests(unittest.TestCase):
                 stack.enter_context(patch("builder_brief.podcast_funnel.poll_channels_rss", side_effect=AssertionError("must not poll RSS")))
                 stack.enter_context(patch("builder_brief.podcast_funnel.enrich_videos_metadata", side_effect=AssertionError("must not enrich metadata")))
                 stack.enter_context(patch("builder_brief.youtube_transcript.fetch_watch_metadata", side_effect=AssertionError("must not touch watch pages")))
-                mock_tx = stack.enter_context(patch("builder_brief.podcast_funnel.fetch_transcript", side_effect=_fake_fetch_transcript))
+                stack.enter_context(
+                    patch(
+                        "builder_brief.feed_client.attach_step1_transcripts",
+                        side_effect=AssertionError("Step 1 podcast shortlist must be metadata-only by default"),
+                    )
+                )
+                stack.enter_context(
+                    patch(
+                        "builder_brief.podcast_funnel.fetch_transcript",
+                        side_effect=AssertionError("Step 1 podcast shortlist must not fetch transcripts by default"),
+                    )
+                )
                 payload = prepare_podcast_week_payload(
                     cfg,
                     user_dir=user_dir,
                     repo_root=repo_root,
                     feed_base_url="https://feeds.example.test/feeds",
+                    paid_transcript_api_key="paid_quota_must_not_be_spent",
                     now=now,
                 )
 
@@ -524,6 +536,10 @@ class FeedClientAndRosterTests(unittest.TestCase):
             self.assertEqual(payload["kind"], "podcast-week")
             self.assertEqual(payload["mode"], "central_feed")
             self.assertEqual(payload["days"], 14)
+            self.assertTrue(payload["stats"]["metadata_only"])
+            self.assertEqual(payload["stats"]["transcripts_available"], 0)
+            self.assertEqual(payload["stats"]["transcripts_unavailable"], 0)
+            self.assertNotIn("transcript_hint", payload["stats"])
             self.assertIn("podcast-weekly", payload["prompts"])
             self.assertIn("translate", payload["prompts"])
 
@@ -535,7 +551,6 @@ class FeedClientAndRosterTests(unittest.TestCase):
             # AI Engineer capped at 3 (top 3: aie_talk_4, aie_talk_3, aie_talk_2)
             aie_ids = [eid for eid in ep_ids if eid.startswith("aie_talk_")]
             self.assertEqual(aie_ids, ["aie_talk_4", "aie_talk_3", "aie_talk_2"])
-            self.assertEqual(mock_tx.call_count, 4)
 
             # Raw creator analytics MUST be stripped from reader-facing episodes
             forbidden_keys = {
@@ -556,17 +571,40 @@ class FeedClientAndRosterTests(unittest.TestCase):
                 for fk in forbidden_keys:
                     self.assertNotIn(fk, ep, f"Creator analytics key {fk!r} leaked into episode payload")
                 self.assertIn("chapters", ep)
-                self.assertIn("transcript_for_step1", ep)
-                self.assertIn("Grounded transcript content", ep["transcript_for_step1"])
+                self.assertEqual(ep["transcript_for_step1"], "")
                 self.assertIn("transcript_budgeted", ep)
                 self.assertFalse(ep["transcript_unavailable"])
                 self.assertEqual(ep["transcript_error"], "")
+                self.assertFalse(ep["transcript_cached"])
+
+            # Explicit include_transcripts=True opt-in still attaches transcripts when requested programmatically
+            session.get.return_value = _make_http_resp(200, json_data=pool_doc)
+            with contextlib.ExitStack() as stack:
+                stack.enter_context(patch("builder_brief.feed_client.get_thread_session", return_value=session))
+                mock_tx = stack.enter_context(
+                    patch("builder_brief.podcast_funnel.fetch_transcript", side_effect=_fake_fetch_transcript)
+                )
+                payload_with_tx = prepare_podcast_week_payload(
+                    cfg,
+                    user_dir=user_dir,
+                    repo_root=repo_root,
+                    feed_base_url="https://feeds.example.test/feeds",
+                    include_transcripts=True,
+                    now=now,
+                )
+            self.assertEqual(mock_tx.call_count, 4)
+            self.assertFalse(payload_with_tx["stats"]["metadata_only"])
+            for ep in payload_with_tx["episodes"]:
+                self.assertIn("Grounded transcript content", ep["transcript_for_step1"])
                 self.assertTrue(ep["transcript_cached"])
 
-            # Verify days_override=7 excludes 9d/11d uploads from the same 14d pool
+            # Verify days_override=7 excludes 9d/11d uploads from the same 14d pool (metadata-only)
             session.get.return_value = _make_http_resp(200, json_data=pool_doc)
             with patch("builder_brief.feed_client.get_thread_session", return_value=session):
-                with patch("builder_brief.podcast_funnel.fetch_transcript", side_effect=_fake_fetch_transcript):
+                with patch(
+                    "builder_brief.podcast_funnel.fetch_transcript",
+                    side_effect=AssertionError("must not fetch transcripts"),
+                ):
                     payload_7d = prepare_podcast_week_payload(
                         cfg,
                         user_dir=user_dir,
@@ -576,9 +614,10 @@ class FeedClientAndRosterTests(unittest.TestCase):
                         now=now,
                     )
             self.assertEqual(payload_7d["days"], 7)
+            self.assertTrue(payload_7d["stats"]["metadata_only"])
             self.assertEqual(payload_7d["episodes"], [])
 
-            # Verify custom_channels routes to local BYOK (poll_channels_rss + enrich_videos_metadata)
+            # Verify custom_channels routes to local BYOK (poll_channels_rss + enrich_videos_metadata, metadata-only)
             cfg_byok = default_config()
             cfg_byok["podcast"]["custom_channels"] = [
                 {
@@ -605,7 +644,12 @@ class FeedClientAndRosterTests(unittest.TestCase):
                 stack.enter_context(patch("builder_brief.feed_client.resolve_channel_handle", return_value="UCResolvedMock00001"))
                 mock_poll = stack.enter_context(patch("builder_brief.feed_client.poll_channels_rss", return_value=(fake_state, fake_poll_stats)))
                 mock_enrich = stack.enter_context(patch("builder_brief.feed_client.enrich_videos_metadata", side_effect=lambda vids, **kw: vids))
-                stack.enter_context(patch("builder_brief.podcast_funnel.fetch_transcript", side_effect=_fake_fetch_transcript))
+                stack.enter_context(
+                    patch(
+                        "builder_brief.podcast_funnel.fetch_transcript",
+                        side_effect=AssertionError("BYOK Step 1 must not fetch transcripts by default"),
+                    )
+                )
                 payload_byok = prepare_podcast_week_payload(
                     cfg_byok,
                     user_dir=user_dir,
@@ -614,6 +658,7 @@ class FeedClientAndRosterTests(unittest.TestCase):
                     now=now,
                 )
             self.assertEqual(payload_byok["mode"], "byok")
+            self.assertTrue(payload_byok["stats"]["metadata_only"])
             self.assertEqual(mock_poll.call_count, 1)
             self.assertEqual(mock_poll.call_args.kwargs["db_path"], user_dir / "state" / "podcast_radar.db")
             self.assertEqual(mock_enrich.call_count, 1)
@@ -1076,7 +1121,12 @@ class FeedClientAndRosterTests(unittest.TestCase):
                 mock_resolve = stack.enter_context(patch("builder_brief.podcast_funnel.resolve_channel_handle", return_value="UCXUPKJO5MZQN11PqgIvyuvQ"))
                 stack.enter_context(patch("builder_brief.podcast_funnel.get_thread_session", return_value=rss_session_1))
                 mock_watch = stack.enter_context(patch("builder_brief.podcast_funnel.fetch_watch_metadata", return_value=watch_meta))
-                stack.enter_context(patch("builder_brief.podcast_funnel.fetch_transcript", side_effect=_fake_fetch_transcript))
+                stack.enter_context(
+                    patch(
+                        "builder_brief.podcast_funnel.fetch_transcript",
+                        side_effect=AssertionError("Step 1 BYOK must not fetch transcripts"),
+                    )
+                )
                 payload_1 = prepare_podcast_week_payload(
                     cfg,
                     user_dir=user_dir,
@@ -1133,7 +1183,12 @@ class FeedClientAndRosterTests(unittest.TestCase):
                 mock_watch_2 = stack.enter_context(
                     patch("builder_brief.podcast_funnel.fetch_watch_metadata", side_effect=AssertionError("must not re-scrape enriched video"))
                 )
-                stack.enter_context(patch("builder_brief.podcast_funnel.fetch_transcript", side_effect=_fake_fetch_transcript))
+                stack.enter_context(
+                    patch(
+                        "builder_brief.podcast_funnel.fetch_transcript",
+                        side_effect=AssertionError("Step 1 BYOK run 2 must not fetch transcripts"),
+                    )
+                )
                 payload_2 = prepare_podcast_week_payload(
                     cfg,
                     user_dir=user_dir,
@@ -1442,8 +1497,27 @@ class FeedClientAndRosterTests(unittest.TestCase):
             u_dir = root / "user"
             cfg = default_config()
 
-            # 1. Unavailable + no proxy/paid key -> emits transcript_hint
+            # 0. Default metadata-only mode skips transcript fetching completely and emits no transcript_hint
             sess = MagicMock()
+            sess.get.return_value = _make_http_resp(200, json_data=pool_doc)
+            with patch.dict(os.environ, {}, clear=True), patch(
+                "builder_brief.feed_client.get_thread_session", return_value=sess
+            ), patch(
+                "builder_brief.podcast_funnel.fetch_transcript",
+                side_effect=AssertionError("default Step 1 must not fetch transcripts"),
+            ):
+                p_meta = prepare_podcast_week_payload(
+                    cfg,
+                    user_dir=u_dir,
+                    repo_root=repo_root,
+                    feed_base_url="https://feeds.example.test/feeds",
+                    now=now,
+                )
+            self.assertTrue(p_meta["stats"]["metadata_only"])
+            self.assertEqual(p_meta["stats"]["transcripts_unavailable"], 0)
+            self.assertNotIn("transcript_hint", p_meta["stats"])
+
+            # 1. Opt-in include_transcripts=True + unavailable + no proxy/paid key -> emits transcript_hint
             sess.get.return_value = _make_http_resp(200, json_data=pool_doc)
             with patch.dict(os.environ, {}, clear=True), patch(
                 "builder_brief.feed_client.get_thread_session", return_value=sess
@@ -1456,12 +1530,13 @@ class FeedClientAndRosterTests(unittest.TestCase):
                     user_dir=u_dir,
                     repo_root=repo_root,
                     feed_base_url="https://feeds.example.test/feeds",
+                    include_transcripts=True,
                     now=now,
                 )
             self.assertEqual(p_hint["stats"]["transcripts_unavailable"], 1)
             self.assertIn("HTTPS_PROXY", p_hint["stats"].get("transcript_hint", ""))
 
-            # 2. Same failure with paid_api_key configured -> omits transcript_hint
+            # 2. Same opt-in failure with paid_api_key configured -> omits transcript_hint
             sess.get.return_value = _make_http_resp(200, json_data=pool_doc)
             with patch.dict(os.environ, {}, clear=True), patch(
                 "builder_brief.feed_client.get_thread_session", return_value=sess
@@ -1475,6 +1550,7 @@ class FeedClientAndRosterTests(unittest.TestCase):
                     repo_root=repo_root,
                     feed_base_url="https://feeds.example.test/feeds",
                     paid_transcript_api_key="paid_key_123",
+                    include_transcripts=True,
                     now=now,
                 )
             self.assertNotIn("transcript_hint", p_paid["stats"])

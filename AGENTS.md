@@ -27,7 +27,7 @@
   - **Layer 1 (`youtube_transcript.py`)**: Prefer free `youtube-transcript-api` (`--prefer-free`); enforce `>= 90%` duration coverage (`COVERAGE_THRESHOLD = 0.90`) and `>= 60%` Latin-character ratio (`LATIN_RATIO_THRESHOLD = 0.60`) for claimed English tracks before caching.
   - **Layer 2 (`prompts/podcast-deep-nav.md`)**: Ground claims in transcript segments, audit ASR-prone proper nouns against metadata, separate host questions from guest claims, and apply the AI-cliché blacklist.
   - **Layer 3 (`verify_digest.py` / `brief deep --verify`)**: Deterministically require exact `video_id`, exact `[MM:SS]`/`[H:MM:SS]` ↔ `?t=<S>` parity, `0 <= S < duration_seconds`, strictly monotonic chapters, `>= 3` jump links, and zero placeholders (`TBD`, `<VID>`, `<S>`, `VIDEO_ID`); across all modes, reject raw HTML/entities, HN score/comment leaks, creator metric leaks, AI clichés, chat CTAs, and ungrounded URLs.
-- **Pre-transcript funnel discipline**: Keep `PODCAST_PER_CHANNEL_CAP = 5` with zero global episode cap; never fetch transcripts before Stage-2 filtering completes.
+- **Pre-transcript funnel discipline**: Keep `PODCAST_PER_CHANNEL_CAP = 5` with zero global episode cap; keep Step-1 podcast shortlists (`brief morning` and `brief morning podcast`) strictly metadata-only and defer transcript fetching + `YOUTUBE_TRANSCRIPT_API_KEY` fallback exclusively to Step 2 (`brief deep`).
 
 ## 4. Public Repo Hygiene & Pre-Push Verification Gate
 

@@ -263,12 +263,14 @@ def _format_podcast_episodes_context(payload: dict[str, Any]) -> str:
 
     lines: list[str] = []
     stats = payload.get("stats") if isinstance(payload.get("stats"), dict) else {}
+    metadata_only = bool(stats.get("metadata_only"))
     if stats:
+        mode_tag = " metadata_only=true" if metadata_only else ""
         lines.append(
             f"[Podcast Shortlist Context] mode={stats.get('mode', payload.get('mode', ''))} "
             f"days={payload.get('days', stats.get('days', 7))} "
             f"date={payload.get('date', '')} "
-            f"episodes={len(episodes)}"
+            f"episodes={len(episodes)}{mode_tag}"
         )
         lines.append("")
 
@@ -299,6 +301,8 @@ def _format_podcast_episodes_context(payload: dict[str, Any]) -> str:
         if tx:
             lines.append("[Grounded Transcript Excerpt]")
             lines.append(tx)
+        elif metadata_only:
+            lines.append("[Metadata Only — Transcript deferred to Step 2]")
         else:
             err = str(ep.get("transcript_error") or "unavailable")
             lines.append(f"[Transcript Unavailable: {err}]")

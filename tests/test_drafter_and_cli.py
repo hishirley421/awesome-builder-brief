@@ -2772,6 +2772,150 @@ class DrafterAndCliTests(unittest.TestCase):
         self.assertEqual([b["output_config"]["effort"] for b in seen_ant], ["max", "xhigh", "high"])
         self.assertEqual(seen_ant[0].get("thinking"), {"type": "adaptive"})
 
+    def test_podcast_week_metadata_only_context_and_deep_paid_fallback(self) -> None:
+        from datetime import datetime, timezone
+        from builder_brief import cli, drafter
+        from builder_brief.config import default_config, load_starter_sources
+        from builder_brief.youtube_transcript import TranscriptError
+
+        # 1. Metadata-only podcast context does not emit misleading [Transcript Unavailable] error banner
+        meta_payload = {
+            "kind": "podcast-week",
+            "mode": "central_feed",
+            "days": 7,
+            "date": "2027-01-02",
+            "episodes": [
+                {
+                    "video_id": "abc123def45",
+                    "title": "Scaling Agent Memory",
+                    "channel_name": "Latent Space",
+                    "url": "https://youtu.be/abc123def45",
+                    "published_at": "2027-01-01T10:00:00Z",
+                    "duration_seconds": 3600,
+                    "description": "Deep discussion on memory hierarchies.",
+                    "chapters": [{"timestamp": "00:00", "title": "Intro", "start_seconds": 0}],
+                    "transcript_for_step1": "",
+                    "transcript_unavailable": False,
+                    "transcript_error": "",
+                }
+            ],
+            "stats": {"mode": "central_feed", "days": 7, "metadata_only": True},
+        }
+        ctx_meta = drafter._format_podcast_episodes_context(meta_payload)
+        self.assertIn("metadata_only=true", ctx_meta)
+        self.assertIn("[Metadata Only", ctx_meta)
+        self.assertNotIn("[Transcript Unavailable:", ctx_meta)
+
+        # Non-metadata-only payload with missing transcript still preserves [Transcript Unavailable: ...]
+        failed_payload = {
+            **meta_payload,
+            "stats": {"mode": "central_feed", "days": 7, "metadata_only": False},
+            "episodes": [{**meta_payload["episodes"][0], "transcript_unavailable": True, "transcript_error": "IP blocked"}],
+        }
+        ctx_failed = drafter._format_podcast_episodes_context(failed_payload)
+        self.assertIn("[Transcript Unavailable: IP blocked]", ctx_failed)
+
+        # 2. CLI `brief morning podcast --prepare` never fetches transcripts or spends YOUTUBE_TRANSCRIPT_API_KEY
+        #    while `brief deep <url> --prepare` tries free source first and falls back to YOUTUBE_TRANSCRIPT_API_KEY.
+        starter = load_starter_sources()
+        now_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        pool_doc = {
+            "generated_at": now_iso,
+            "window_days": 14,
+            "channels": starter["youtube_channels"],
+            "videos": [
+                {
+                    "video_id": "abc123def45",
+                    "channel_id": "UCxBcwypKK-W3GHd_RZ9FZrQ",
+                    "channel_handle": "latentspacepod",
+                    "channel_name": "Latent Space",
+                    "title": "Scaling Agent Memory",
+                    "url": "https://www.youtube.com/watch?v=abc123def45",
+                    "published_at": now_iso,
+                    "duration_seconds": 3600,
+                    "description": "00:00 Intro\n20:00 Architecture",
+                    "chapters": [
+                        {"title": "Intro", "start_seconds": 0, "timestamp": "00:00"},
+                        {"title": "Architecture", "start_seconds": 1200, "timestamp": "20:00"},
+                    ],
+                    "views": 80_000,
+                    "likes": 4_000,
+                    "comments": 200,
+                    "samples": [],
+                }
+            ],
+            "stats": {"channels_polled": 1},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            u_dir = _seed_user_dir(root, cfg=default_config())
+            (u_dir / ".env").write_text("YOUTUBE_TRANSCRIPT_API_KEY=paid_fallback_key_12345\n", encoding="utf-8")
+
+            out_pod = io.StringIO()
+            with patch.dict(os.environ, {}, clear=True), patch(
+                "builder_brief.feed_client._http_get_json", return_value=pool_doc
+            ), patch(
+                "builder_brief.feed_client.attach_step1_transcripts",
+                side_effect=AssertionError("morning podcast --prepare must not fetch transcripts"),
+            ), patch(
+                "builder_brief.youtube_transcript._fetch_from_paid_source",
+                side_effect=AssertionError("morning podcast --prepare must not call paid transcript API"),
+            ), contextlib.redirect_stdout(out_pod):
+                rc_pod = cli.main(["morning", "podcast", "--prepare", "--user-dir", str(u_dir)])
+            self.assertEqual(rc_pod, 0)
+            pod_json = json.loads(out_pod.getvalue())
+            self.assertTrue(pod_json["stats"]["metadata_only"])
+            self.assertEqual(len(pod_json["episodes"]), 1)
+            self.assertEqual(pod_json["episodes"][0]["transcript_for_step1"], "")
+
+            # Step 2 `brief deep <url> --prepare`: free source tried first -> fails -> paid fallback succeeds
+            call_order: list[str] = []
+
+            def _fail_free(vid: str, *, duration_seconds: int):
+                call_order.append("free")
+                raise TranscriptError("YouTube IP throttled")
+
+            def _ok_paid(vid: str, *, paid_api_key: str, duration_seconds: int, timeout: float = 20.0):
+                call_order.append(f"paid:{paid_api_key}")
+                return (
+                    [
+                        {"start": 0.0, "duration": 10.0, "text": "Welcome to the deep dive."},
+                        {"start": 580.0, "duration": 20.0, "text": "Wrapping up the benchmark."},
+                    ],
+                    "en",
+                    1.0,
+                    {"title": "Scaling Agent Memory", "channel": "Latent Space", "duration_seconds": 600},
+                )
+
+            watch_meta = {
+                "video_id": "abc123def45",
+                "title": "Scaling Agent Memory",
+                "channel": "Latent Space",
+                "duration_seconds": 600,
+                "description": "00:00 Intro\n05:00 Benchmarks",
+                "view_count": 0,
+                "like_count": None,
+                "chapters": [
+                    {"title": "Intro", "start_seconds": 0, "timestamp": "00:00"},
+                    {"title": "Benchmarks", "start_seconds": 300, "timestamp": "05:00"},
+                ],
+                "throttled": False,
+            }
+            out_deep = io.StringIO()
+            with patch.dict(os.environ, {}, clear=True), patch(
+                "builder_brief.youtube_transcript.fetch_watch_metadata", return_value=watch_meta
+            ), patch(
+                "builder_brief.youtube_transcript._fetch_from_free_source", side_effect=_fail_free
+            ), patch(
+                "builder_brief.youtube_transcript._fetch_from_paid_source", side_effect=_ok_paid
+            ), contextlib.redirect_stdout(out_deep):
+                rc_deep = cli.main(["deep", "https://youtu.be/abc123def45", "--prepare", "--user-dir", str(u_dir)])
+            self.assertEqual(rc_deep, 0)
+            deep_json = json.loads(out_deep.getvalue())
+            self.assertEqual(call_order, ["free", "paid:paid_fallback_key_12345"])
+            self.assertEqual(deep_json["source"], "paid")
+            self.assertIn("Welcome to the deep dive.", deep_json["transcript"])
+
 
 if __name__ == "__main__":
     unittest.main()

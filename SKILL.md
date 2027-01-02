@@ -19,7 +19,7 @@ Resolve the skill installation directory (`SKILL_DIR`, the folder containing thi
 | Offline Demo Previews | `.venv/bin/brief morning --demo` (or `x`/`podcast`/`blog`/`gh-hn` before `--demo`) · `.venv/bin/brief deep --demo` (`yt`) / `.venv/bin/brief deep --demo blog` | Zero network or API keys; pure Markdown on `stdout` |
 | Unified Morning Brief | `.venv/bin/brief morning --prepare --out /tmp/morning_payload.json` (`--include-weekly` on any day) | `morning --prepare` is read-only; run `brief morning --record --input /tmp/morning_digest.md` ONLY after delivery succeeds |
 | Mode 1: X Digest | `.venv/bin/brief morning x --prepare --out /tmp/x_payload.json` (`--live`, `--window daily\|weekly`) | Read-only; run `brief morning x --record --input /tmp/x_digest.md` ONLY after delivery succeeds |
-| Mode 2 Step 1: Podcast Shortlist | `.venv/bin/brief morning podcast --prepare --out /tmp/podcast_payload.json` (`--live`, `--days 7\|14`) | Strip/omit all creator analytics; never guess missing transcripts |
+| Mode 2 Step 1: Podcast Shortlist | `.venv/bin/brief morning podcast --prepare --out /tmp/podcast_payload.json` (`--live`, `--days 7\|14`) | Metadata-only (zero transcript fetch / zero API quota spend); strip/omit all creator analytics; never invent spoken claims |
 | Mode 2 Step 2: YouTube Deep-Nav | `.venv/bin/brief deep "<url>" --prepare --out /tmp/yt_fetch.json` | Run `brief deep --verify --input /tmp/yt_draft.md --meta /tmp/yt_fetch.json` BEFORE delivering |
 | Mode 3 Step 1: Blog RSS Shortlist | `.venv/bin/brief morning blog --prepare --out /tmp/blog_payload.json` (`--live`, `--days 1\|3\|7\|14`) | Read-only; run `brief morning blog --record --input /tmp/blog_digest.md` ONLY after delivery succeeds; never guess paywalled content |
 | Mode 3 Step 2: Blog Deep-Dive | `.venv/bin/brief deep "<url>" --prepare --out /tmp/blog_deep.json` | Disclose `[Paywalled / Excerpt Only]` honestly; optionally pair with `/socratic-tutor` |
@@ -120,10 +120,10 @@ Default daily entrypoint combining X Deep Debates + GitHub Trending & Hacker New
 
 ### Step 1: Weekly / Biweekly Shortlist
 
-1. Run `.venv/bin/brief morning podcast --prepare --out /tmp/podcast_payload.json` (pass `--live` for local BYOK RSS/API polling into `podcast_radar.db` or `--days 7|14`).
+1. Run `.venv/bin/brief morning podcast --prepare --out /tmp/podcast_payload.json` (strictly metadata-only by default — zero transcript fetch and zero `YOUTUBE_TRANSCRIPT_API_KEY` consumption; pass `--live` for local BYOK RSS/API polling into `podcast_radar.db` or `--days 7|14`).
 2. Follow the resolved `prompts["podcast-weekly"]` and `prompts["translate"]` from `/tmp/podcast_payload.json` (defaults in [`prompts/podcast-weekly.md`](./prompts/podcast-weekly.md)):
    - **Never print or fetch creator analytics** (`views`, `likes`, `comments`, `score`, `channel_baseline`, `true_velocity`).
-   - Include every qualifying survivor, stay strictly within `<= 5` summary sentences and adaptive bullet density (`3–5` for `< 60 min`, `6–8+` for `>= 60 min`), handle `[Transcript Unavailable: ...]` honestly without guessing spoken content, and keep the Markdown document clean and archival without embedded chat reply prompts.
+   - Include every qualifying survivor, ground every note strictly in verified episode metadata (`title`, `description`, `chapters`, `duration`) without inventing spoken claims, stay within `<= 5` summary sentences and adaptive bullet density (`3–5` for `< 60 min`, `6–8+` for `>= 60 min` when verified metadata/chapters support them), and keep the Markdown document clean and archival without embedded chat reply prompts.
 3. Deliver to the user's configured surface.
 
 ### Step 2: On-Demand Verified Deep-Nav Article
