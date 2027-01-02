@@ -920,6 +920,23 @@ class TestTerminalUI(unittest.TestCase):
         self.assertIn("\033[?25l", tty_early.getvalue())
         self.assertTrue(tty_early.getvalue().endswith("\033[?25h"))
 
+    def test_render_config_set_guide_boxes_grouped_keys_without_overflow(self) -> None:
+        from builder_brief.terminal_ui import _display_width, render_config_set_guide, strip_ansi
+
+        for color_flag in (True, False):
+            for width in (72, 88, 100):
+                rendered = render_config_set_guide(version="1.4.0", color=color_flag, width=width)
+                plain = strip_ansi(rendered)
+                self.assertIn("brief config set <key> <value>", plain)
+                self.assertIn("x.list_id", plain)
+                self.assertIn("delivery.command", plain)
+                self.assertIn("brief config", plain)
+                self.assertNotIn("{blog.enabled,", plain)
+                box_rows = [ln for ln in plain.splitlines() if ln.startswith(("┌", "│", "├", "└"))]
+                self.assertGreaterEqual(len(box_rows), 10)
+                widths = {_display_width(ln) for ln in box_rows}
+                self.assertEqual(widths, {width})
+
 
 if __name__ == "__main__":
     unittest.main()

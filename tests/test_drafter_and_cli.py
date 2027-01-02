@@ -3060,6 +3060,38 @@ class DrafterAndCliTests(unittest.TestCase):
             self.assertEqual(by_name["blog"].get("days_override"), 3)
             self.assertEqual(by_name["gh-hn"].get("since_override"), "weekly")
 
+    def test_cli_config_set_bare_prints_guide_and_missing_value_returns_clean_error(self) -> None:
+        from builder_brief import cli
+
+        with tempfile.TemporaryDirectory() as tmp:
+            u_dir = _seed_user_dir(Path(tmp), cfg={"language": "zh", "timezone": "Asia/Shanghai"})
+
+            # 1. Bare `brief config set` prints a clean grouped key guide (exit 0), never an argparse wall
+            out_bare, err_bare = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out_bare), contextlib.redirect_stderr(err_bare):
+                rc_bare = cli.main(["config", "set", "--user-dir", str(u_dir)])
+            self.assertEqual(rc_bare, 0)
+            self.assertEqual(err_bare.getvalue(), "")
+            self.assertIn("brief config set <key> <value>", out_bare.getvalue())
+            self.assertIn("x.list_id", out_bare.getvalue())
+            self.assertNotIn("{blog.enabled,", out_bare.getvalue())
+
+            # 2. `brief config set <key>` without value returns clean usage error (exit 2)
+            out_miss, err_miss = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out_miss), contextlib.redirect_stderr(err_miss):
+                rc_miss = cli.main(["config", "set", "x.list_id", "--user-dir", str(u_dir)])
+            self.assertEqual(rc_miss, 2)
+            self.assertIn("Missing value", err_miss.getvalue())
+            self.assertNotIn("{blog.enabled,", err_miss.getvalue())
+
+            # 3. Unknown key returns clean error (exit 1) via schema validation
+            out_bad, err_bad = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out_bad), contextlib.redirect_stderr(err_bad):
+                rc_bad = cli.main(["config", "set", "not.a.real.key", "123", "--user-dir", str(u_dir)])
+            self.assertEqual(rc_bad, 1)
+            self.assertIn("[ERROR]", err_bad.getvalue())
+            self.assertNotIn("{blog.enabled,", err_bad.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

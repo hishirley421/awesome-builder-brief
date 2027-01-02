@@ -36,8 +36,10 @@ from builder_brief.config import (
 )
 from builder_brief.feed_builder import (
     BLOG_POOL_WINDOW_DAYS as BLOG_POOL_WINDOW_DAYS,
+    GH_CENTRAL_POOL_MAX_REPOS as GH_CENTRAL_POOL_MAX_REPOS,
     PODCAST_POOL_WINDOW_DAYS as PODCAST_POOL_WINDOW_DAYS,
     WEEKLY_X_MAX_ITEMS as WEEKLY_X_MAX_ITEMS,
+    WEEKLY_X_PER_ACCOUNT_CAP as WEEKLY_X_PER_ACCOUNT_CAP,
     WEEKLY_X_WINDOW_DAYS as WEEKLY_X_WINDOW_DAYS,
     _compute_pool_channel_baselines as _compute_pool_channel_baselines,
     _ensure_channel_ids as _ensure_channel_ids,
@@ -520,7 +522,11 @@ def prepare_podcast_week_payload(
 
     dropped_sent = 0
     if exclude_video_ids:
-        excluded_norm = {str(v).strip() for v in exclude_video_ids if str(v).strip()}
+        excluded_norm = {
+            extract_video_id(str(v)) or str(v).strip()
+            for v in exclude_video_ids
+            if str(v).strip()
+        }
         if excluded_norm:
             unsent_survivors: list[dict[str, Any]] = []
             for ep in survivors:
@@ -987,17 +993,6 @@ def record_morning_podcast_ids(
     }
 
 
-def _read_morning_state(state_dir: Path) -> dict[str, Any]:
-    path = Path(state_dir) / "morning_state.json"
-    if not path.is_file():
-        return {}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
 def _format_duration_compact(seconds: int) -> str:
     sec = max(0, int(seconds or 0))
     if sec <= 0:
@@ -1239,11 +1234,18 @@ def prepare_morning_payload(
                 next_idx += 1
 
     has_weekly_data = (podcast_payload is not None) or (blog_payload is not None)
+    collapsed_weekly: set[str] = set()
+    if podcast_payload is None and "podcast" not in source_errors:
+        collapsed_weekly.add("podcast")
+    if blog_payload is None and "blog" not in source_errors:
+        collapsed_weekly.add("blog")
+    context_enabled = [s for s in enabled_sources if s not in collapsed_weekly]
+    context_succeeded = [s for s in succeeded_sources if s not in collapsed_weekly]
 
     ctx_parts: list[str] = [
         f"[Morning Brief Context] date={date_str} weekday={weekday_name} iso_week={iso_week_str} "
         f"included_weekly={str(has_weekly_data).lower()} language={language}",
-        f"[Enabled Sources] {', '.join(enabled_sources)} | [Succeeded Sources] {', '.join(succeeded_sources)}",
+        f"[Enabled Sources] {', '.join(context_enabled)} | [Succeeded Sources] {', '.join(context_succeeded)}",
     ]
 
     if source_errors:

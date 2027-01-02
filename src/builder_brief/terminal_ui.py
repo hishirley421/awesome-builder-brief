@@ -160,7 +160,7 @@ _HOME_COMMANDS: tuple[tuple[str, str], ...] = (
     ("brief source", "Add or delete custom YouTube / blog URLs"),
     ("brief config", "Interactive setup wizard (or `brief config show`)"),
     ("brief doctor", "Live health scan: config, AI engines & connectivity"),
-    ("brief update", "Check for updates or fast-forward local git clone"),
+    ("brief update", "Fast-forward local git clone (--check to inspect only)"),
 )
 
 _QUICK_START: tuple[tuple[str, str], ...] = (
@@ -667,7 +667,34 @@ def _build_sectioned_box(
     color: bool = True,
     border_rgb: tuple[int, int, int] = (71, 85, 105),
     title_rgb: tuple[int, int, int] = (56, 189, 248),
-    wrap_keys: frozenset[str] = frozenset({"Note", "Hint", "  Hint", "Tip", "Modes", "Config", "Interactive Setup", "Set Language", "Set Timezone"}),
+    wrap_keys: frozenset[str] = frozenset(
+        {
+            "Note",
+            "Hint",
+            "  Hint",
+            "Tip",
+            "Modes",
+            "Config",
+            "Interactive Setup",
+            "Advanced / BYOK",
+            "Set Language",
+            "Set Timezone",
+            "Syntax",
+            "Wizard",
+            "Custom X List",
+            "Local / Obsidian",
+            "Push Hook",
+            "Retention",
+            "Frequencies",
+            "Schedules",
+            "Source Caps",
+            "GH/HN Cadence",
+            "Quick Overrides",
+            "BYOK X List",
+            "Obsidian Vault",
+            "Inspect All",
+        }
+    ),
 ) -> str:
     box_w = max(56, int(width))
     lines = [
@@ -1455,13 +1482,53 @@ def render_config_panel(cfg: Mapping[str, Any], *, version: str, color: bool = T
         (
             "Customize",
             [
-                ("Interactive Setup", "brief config  (language, TZ, AI engine, model & effort)"),
-                ("Set Language", "brief config set language <en|zh|ja|fr|bilingual:lang>"),
-                ("Set Timezone", "brief config set timezone <IANA>  (e.g. Asia/Tokyo)"),
+                ("Interactive Setup", "brief config  (language, TZ, AI engine, model & YT fallback)"),
+                ("Advanced / BYOK", "brief config set <key> <value>  (run `brief config set` for keys)"),
             ],
         ),
     ]
     return _build_sectioned_box(f"BRIEF Config (v{version})", sections, width=width, color=color)
+
+
+def render_config_set_guide(*, version: str, color: bool = True, width: int = 80) -> str:
+    """Render a clean grouped key guide when running bare ``brief config set``."""
+    sections: list[tuple[str, list[tuple[str, str]]]] = [
+        (
+            "Usage",
+            [
+                ("Syntax", "brief config set <key> <value>"),
+                ("Wizard", "Run `brief config` instead for language, TZ, AI engine & YT fallback"),
+            ],
+        ),
+        (
+            "BYOK & Delivery",
+            [
+                ("Custom X List", "x.list_id <id> | x.mode <central_feed|byok>"),
+                ("Local / Obsidian", "delivery.mode local_file | delivery.local_dir <path>"),
+                ("Push Hook", 'delivery.mode custom_command | delivery.command "<cmd>"'),
+                ("Retention", "delivery.retention_days <days> (0 disables auto-prune)"),
+            ],
+        ),
+        (
+            "Pipelines & Schedule",
+            [
+                ("Frequencies", "x.frequency | podcast.frequency | blog.frequency | gh_hn.frequency"),
+                ("Schedules", "morning.schedule_time <HH:MM> | morning.include_weekly_on_weekend <bool>"),
+                ("Source Caps", "x.per_account_cap | podcast.per_channel_cap | blog.per_blog_cap"),
+                ("GH/HN Cadence", "gh_hn.since <auto|daily|weekly>"),
+            ],
+        ),
+        (
+            "Profile & Examples",
+            [
+                ("Quick Overrides", "language <en|zh|bilingual:lang> | timezone <IANA> | platform <name>"),
+                ("BYOK X List", "brief config set x.list_id 123456789 && brief config set x.mode byok"),
+                ("Obsidian Vault", "brief config set delivery.local_dir ~/Obsidian/BuilderBrief"),
+                ("Inspect All", "brief config show --json"),
+            ],
+        ),
+    ]
+    return _build_sectioned_box(f"BRIEF Config Set (v{version})", sections, width=width, color=color)
 
 
 def _format_status_badge(ok: bool, text: str, *, color: bool) -> str:
@@ -2990,6 +3057,7 @@ __all__ = [
     "build_live_signal_radar_markdown",
     "compute_frame_interval",
     "render_config_panel",
+    "render_config_set_guide",
     "render_doctor_panel",
     "render_home_screen",
     "render_home_screen_interactive",

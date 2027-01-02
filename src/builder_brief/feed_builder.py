@@ -33,8 +33,10 @@ from builder_brief.x_providers import redact_secret_values, resolve_x_credential
 
 WEEKLY_X_WINDOW_DAYS = 7
 WEEKLY_X_MAX_ITEMS = 30
+WEEKLY_X_PER_ACCOUNT_CAP = 3
 PODCAST_POOL_WINDOW_DAYS = 14
 BLOG_POOL_WINDOW_DAYS = 14
+GH_CENTRAL_POOL_MAX_REPOS = 25
 
 _X_STATUS_ID_RE = re.compile(r"/status/(\d+)")
 _LIST_ID_RE = re.compile(r"/lists/(\d+)")
@@ -136,11 +138,13 @@ def merge_weekly_x_feed(
     *,
     now: datetime | None = None,
     max_items: int = WEEKLY_X_MAX_ITEMS,
+    per_account_cap: int = WEEKLY_X_PER_ACCOUNT_CAP,
 ) -> dict[str, Any]:
-    """Merge previous rolling weekly X items with daily rows, pruning >7d, deduping, and keeping Top N."""
+    """Merge previous rolling weekly X items with daily rows, pruning >7d, deduping, capping per-author, and keeping Top N."""
     now_utc = _normalize_utc_now(now)
     cutoff = now_utc - timedelta(days=WEEKLY_X_WINDOW_DAYS)
     eff_max = max(0, int(max_items))
+    eff_per_cap = max(0, int(per_account_cap))
 
     if isinstance(previous_weekly, dict):
         raw_prev = previous_weekly.get("items") or previous_weekly.get("rows") or []
@@ -199,7 +203,23 @@ def merge_weekly_x_feed(
         key=lambda r: (int(r.get("heat_score") or 0), int(r.get("created_ts") or 0), str(r.get("id") or "")),
         reverse=True,
     )
-    final_items = ranked[:eff_max] if eff_max > 0 else []
+    author_cap_dropped = 0
+    if eff_per_cap > 0:
+        author_counts: dict[str, int] = {}
+        diverse_ranked: list[dict[str, Any]] = []
+        for item in ranked:
+            handle_key = str(item.get("author_handle") or item.get("handle") or "").lstrip("@").strip().lower()
+            if handle_key:
+                cnt = author_counts.get(handle_key, 0)
+                if cnt >= eff_per_cap:
+                    author_cap_dropped += 1
+                    continue
+                author_counts[handle_key] = cnt + 1
+            diverse_ranked.append(item)
+    else:
+        diverse_ranked = ranked
+
+    final_items = diverse_ranked[:eff_max] if eff_max > 0 else []
 
     return {
         "generated_at": now_utc.isoformat(),
@@ -211,10 +231,12 @@ def merge_weekly_x_feed(
             "daily_count": len(new_items),
             "pruned_expired": pruned_expired,
             "dedup_replaced": dedup_replaced,
-            "capped_dropped": max(0, len(ranked) - len(final_items)),
+            "author_cap_dropped": author_cap_dropped,
+            "capped_dropped": max(0, len(diverse_ranked) - len(final_items)),
             "total_items": len(final_items),
             "window_days": WEEKLY_X_WINDOW_DAYS,
             "max_items": eff_max,
+            "per_account_cap": eff_per_cap,
         },
     }
 
@@ -720,8 +742,22 @@ def build_central_feeds(
     hn_err = ""
 
     poll_gh_hn_fn = _resolve_client_callable("poll_gh_hn_live", poll_gh_hn_live, _ORIG_POLL_GH_HN_LIVE)
+    gh_pool_kwargs: dict[str, Any] = {}
     try:
-        d_snap, d_stats = poll_gh_hn_fn(since="daily", now=now_utc)
+        gh_sig_params = inspect.signature(poll_gh_hn_fn).parameters
+        has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in gh_sig_params.values())
+        if has_var_kw or "gh_max_fresh" in gh_sig_params:
+            gh_pool_kwargs["gh_max_fresh"] = GH_CENTRAL_POOL_MAX_REPOS
+        if has_var_kw or "gh_include_backfill" in gh_sig_params:
+            gh_pool_kwargs["gh_include_backfill"] = True
+    except (TypeError, ValueError):
+        gh_pool_kwargs = {
+            "gh_max_fresh": GH_CENTRAL_POOL_MAX_REPOS,
+            "gh_include_backfill": True,
+        }
+
+    try:
+        d_snap, d_stats = poll_gh_hn_fn(since="daily", now=now_utc, **gh_pool_kwargs)
         if isinstance(d_snap.get("github"), dict):
             gh_daily_data = copy.deepcopy(d_snap["github"])
         if isinstance(d_snap.get("hacker_news"), dict):
@@ -735,7 +771,7 @@ def build_central_feeds(
         print(f"[WARN] GitHub/HN daily feed build failed: {err_msg}", file=sys.stderr)
 
     try:
-        w_snap, w_stats = poll_gh_hn_fn(since="weekly", include_hn=False, now=now_utc)
+        w_snap, w_stats = poll_gh_hn_fn(since="weekly", include_hn=False, now=now_utc, **gh_pool_kwargs)
         if isinstance(w_snap.get("github"), dict):
             gh_weekly_data = copy.deepcopy(w_snap["github"])
         gh_weekly_err = str(w_stats.get("gh_error") or "").strip()

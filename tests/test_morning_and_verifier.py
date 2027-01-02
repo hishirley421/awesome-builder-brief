@@ -1156,6 +1156,55 @@ class MorningAndVerifierTests(unittest.TestCase):
             self.assertIn("=== SECTION: WEEKLY PODCAST HIGHLIGHTS (METADATA-ONLY) ===", sun_payload["context_text"])
             self.assertNotIn("=== SECTION: WEEKLY ENGINEERING BLOGS ===", sun_payload["context_text"])
 
+    def test_prepare_podcast_normalizes_exclude_urls_and_morning_omits_collapsed_sources_header(self) -> None:
+        from builder_brief import config, feed_client
+
+        with tempfile.TemporaryDirectory() as tmp:
+            u_dir = Path(tmp) / "user"
+            _seed_prompts(u_dir)
+            cfg = config.default_config()
+            config.save_config(cfg, u_dir)
+
+            sun_dt = datetime(2026, 12, 27, 9, 0, tzinfo=timezone.utc)
+
+            # 1. Direct caller passing full YouTube URLs in exclude_video_ids still excludes ZEheHVY89Iw
+            with patch("builder_brief.feed_client._http_get_json", side_effect=_fake_central_get):
+                pod_payload = feed_client.prepare_podcast_week_payload(
+                    cfg=cfg,
+                    user_dir=u_dir,
+                    repo_root=REPO_ROOT,
+                    now=sun_dt,
+                    exclude_video_ids={"https://www.youtube.com/watch?v=ZEheHVY89Iw&t=42"},
+                )
+            self.assertEqual(pod_payload["episodes"], [])
+            self.assertEqual(pod_payload["stats"]["dropped_sent"], 1)
+
+            # 2. When Sunday weekly sides both collapse empty (no errors), [Enabled Sources] header omits podcast/blog
+            def _empty_weekly_get(url: str, **kwargs):
+                doc = _fake_central_get(url, **kwargs)
+                if url.endswith("/feed-podcasts-pool.json"):
+                    return {"generated_at": "2026-12-27T08:00:00+00:00", "channels": [], "videos": []}
+                if url.endswith("/feed-blogs.json"):
+                    return {"generated_at": "2026-12-27T08:00:00+00:00", "items": [], "stats": {}}
+                return doc
+
+            with patch("builder_brief.feed_client._http_get_json", side_effect=_empty_weekly_get):
+                collapsed = feed_client.prepare_morning_payload(
+                    cfg=cfg,
+                    user_dir=u_dir,
+                    repo_root=REPO_ROOT,
+                    now=sun_dt,
+                )
+            self.assertFalse(collapsed["included_weekly"])
+            header_lines = [
+                ln for ln in collapsed["context_text"].splitlines() if ln.startswith("[Enabled Sources]")
+            ]
+            self.assertEqual(len(header_lines), 1)
+            self.assertIn("x", header_lines[0])
+            self.assertIn("gh_hn", header_lines[0])
+            self.assertNotIn("podcast", header_lines[0])
+            self.assertNotIn("blog", header_lines[0])
+
 
 if __name__ == "__main__":
     unittest.main()

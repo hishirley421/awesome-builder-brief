@@ -176,9 +176,9 @@ brief update                      # 后续一键快进更新本地仓库与依�
 | `brief morning [scope]` | 生成或 `--demo` 预览统一早报（或指定 `x` / `gh-hn` / `blog` / `podcast`），凿墙小人实时同步流式写稿进度 |
 | `brief deep [<url_or_id>]` | 深度导读 YouTube 视频或技术博客（直接回车可免引号粘贴 URL，规避 `zsh` 转义坑；支持 `--demo`） |
 | `brief source <add\|delete> [<url>]` | 按 URL 添加自定义 YouTube 频道 / RSS 博客，或删除自定义源 / 禁用默认源（再次 `add` 自动恢复） |
-| `brief config [show\|set]` | 启动键盘交互配置向导（默认）、查看配置面板（`show [--json]`），或按 Schema 更新单项配置（`set`） |
+| `brief config [show]` | 启动键盘交互配置向导（默认）或查看配置面板（`show [--json]`）；高阶 BYOK / 推送钩子可用 `brief config set <key> <value>` |
 | `brief doctor` | 默认并发实时体检：Python、配置、新版检测、本地 AI 引擎登录态、密钥、LLM 端点及公共源 / YouTube 字幕连通性 |
-| `brief update [--check]` | 检查新版本或安全快进更新本地 git 仓库（`--ff-only`，依赖变更时自动重装 `.venv`） |
+| `brief update` | 直接安全快进更新本地 git 仓库（`--ff-only`，依赖变更时自动重装 `.venv`；加 `--check` 仅检查不改动） |
 
 > **零密钥云端公共源 vs. 独立 CLI 写稿与 BYOK**：默认起始信源（X、YouTube、博客 RSS 与 GitHub & HN）完全免费（`$0`，直读托管 `feeds` 公共源；Step 1 播客清单仅使用元数据，不消耗字幕额度）。运行 `brief config` 可自动扫描本机已登录的 Agent CLI，或选择 8 家主流厂商 API Key（Google、Anthropic、OpenAI、xAI、Kimi、Z.ai、DeepSeek、MiniMax 及自定义接口），支持实时拉取模型、按家族联动 Thinking Effort、国内备用端点自动切换，以及可选配置 `YOUTUBE_TRANSCRIPT_API_KEY`（[youtube-transcript.io](https://www.youtube-transcript.io) 每月 25 条免费额度，仅在 `brief deep` 调用免费 [youtube-transcript-api](https://github.com/jdepoix/youtube-transcript-api) 失败时兜底消费）；未配置模型或密钥时，`brief morning` 自动 0 密钥直读当日 **GitHub 托管公共源**。如需换自己的 X List 实时抓 X，再于 `~/.awesome-builder-brief/.env` 填入 [`SOCIALDATA_API_KEY`](https://socialdata.tools)（约 `$3–4/月`）或 [`X_BEARER_TOKEN`](https://developer.x.com)（官方按量计费，每日运行约 `$80–120/月`）。
 

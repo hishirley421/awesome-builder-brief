@@ -681,7 +681,7 @@ def fetch_blog_feed(
             if not feed_url:
                 raise
             print(
-                f"[WARN] Primary HTML index failed for {blog_id or html_index_url} "
+                f"[WARN] Primary HTML index failed for {redact_secrets(blog_id or html_index_url)} "
                 f"({redact_secrets(str(exc))}); falling back to RSS feed_url",
                 file=sys.stderr,
             )
@@ -971,16 +971,20 @@ def enrich_blog_posts(
         prev = _lookup_prev(str(fallback.get("url") or "").strip())
         prev_content = str(prev.get("content") or "").strip() if isinstance(prev, dict) else ""
         best = existing_content if _plain_prose_len(existing_content) >= _plain_prose_len(rss_text) else rss_text
+        used_prev = False
         if _plain_prose_len(prev_content) > _plain_prose_len(best):
             best = prev_content
+            used_prev = True
         if max_chars > 0 and len(best) > max_chars:
             best = best[:max_chars]
         excerpt_only, excerpt_reason = detect_excerpt_only(best)
         fallback["content"] = best
         fallback["content_chars"] = len(best)
-        fallback["fetched_html"] = bool(isinstance(prev, dict) and prev_content and best == prev_content and prev.get("fetched_html"))
+        fallback["fetched_html"] = bool(used_prev and isinstance(prev, dict) and prev.get("fetched_html", True))
         fallback["excerpt_only"] = excerpt_only
-        fallback["excerpt_reason"] = excerpt_reason or "Full-text enrichment timed out; using feed text"
+        fallback["excerpt_reason"] = (
+            (excerpt_reason or "Full-text enrichment timed out; using feed text") if excerpt_only else ""
+        )
         enriched_out.append(fallback)
     return enriched_out
 

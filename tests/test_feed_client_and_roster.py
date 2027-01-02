@@ -203,6 +203,67 @@ class FeedClientAndRosterTests(unittest.TestCase):
         tied_res = merge_weekly_x_feed(None, [tied_old, tied_new], now=now, max_items=30)
         self.assertEqual([it["id"] for it in tied_res["items"]], ["t_new", "t_old"])
 
+    def test_merge_weekly_x_feed_enforces_per_account_cap_for_builder_diversity(self) -> None:
+        from collections import Counter
+        from builder_brief.feed_client import merge_weekly_x_feed
+
+        now = datetime(2026, 12, 16, 12, 0, 0, tzinfo=timezone.utc)
+        prev_items: list[dict] = []
+        daily_rows: list[dict] = []
+
+        # 2 hyper-active high-heat authors with 10 posts each (9000..9900 heat)
+        for idx in range(10):
+            prev_items.append(
+                _make_x_row(
+                    f"va_{idx}",
+                    "viral_a",
+                    created_dt=now - timedelta(days=idx % 5, hours=idx),
+                    heat_score=9000 + idx * 10,
+                )
+            )
+            daily_rows.append(
+                _make_x_row(
+                    f"vb_{idx}",
+                    "viral_b",
+                    created_dt=now - timedelta(hours=idx + 1),
+                    heat_score=8000 + idx * 10,
+                )
+            )
+        # 25 quieter builders with moderate heat (500..740)
+        for idx in range(25):
+            prev_items.append(
+                _make_x_row(
+                    f"quiet_{idx}",
+                    f"builder_{idx}",
+                    created_dt=now - timedelta(days=1, hours=idx),
+                    heat_score=500 + idx * 10,
+                )
+            )
+
+        merged = merge_weekly_x_feed({"items": prev_items}, daily_rows, now=now, max_items=30)
+        items = merged["items"]
+        self.assertEqual(len(items), 30)
+
+        counts = Counter(str(it["author_handle"]).lower() for it in items)
+        self.assertEqual(counts["viral_a"], 3)
+        self.assertEqual(counts["viral_b"], 3)
+        self.assertGreaterEqual(len(counts), 26)
+        self.assertEqual(merged["stats"]["author_cap_dropped"], 14)
+        # Retained posts for viral_a must be their top-3 highest-heat posts
+        va_ids = [it["id"] for it in items if it["author_handle"] == "viral_a"]
+        self.assertEqual(va_ids, ["va_9", "va_8", "va_7"])
+
+        # Custom per_account_cap=2 and per_account_cap=0 (disabled)
+        tight = merge_weekly_x_feed({"items": prev_items}, daily_rows, now=now, max_items=30, per_account_cap=2)
+        tight_counts = Counter(str(it["author_handle"]).lower() for it in tight["items"])
+        self.assertEqual(tight_counts["viral_a"], 2)
+        self.assertEqual(tight_counts["viral_b"], 2)
+
+        uncapped = merge_weekly_x_feed({"items": prev_items}, daily_rows, now=now, max_items=30, per_account_cap=0)
+        uncapped_counts = Counter(str(it["author_handle"]).lower() for it in uncapped["items"])
+        self.assertEqual(uncapped_counts["viral_a"], 10)
+        self.assertEqual(uncapped_counts["viral_b"], 10)
+
     def test_prepare_x_payload_routes_central_daily_weekly_and_byok(self) -> None:
         from builder_brief.config import DEFAULT_X_LIST_ID, default_config
         from builder_brief.feed_client import prepare_x_payload
@@ -1947,7 +2008,7 @@ class FeedClientAndRosterTests(unittest.TestCase):
             ), patch("builder_brief.feed_client.enrich_videos_metadata", return_value=[]), patch(
                 "builder_brief.feed_client.poll_blogs_live",
                 return_value=([], {"blogs_polled": 14, "blogs_succeeded": 14, "blogs_failed_count": 0, "failed_blogs": []}),
-            ), patch("builder_brief.feed_client.poll_gh_hn_live", side_effect=_partial_gh_hn):
+            ), patch("builder_brief.feed_client.poll_gh_hn_live", side_effect=_partial_gh_hn) as mock_gh_build:
                 summary = build_central_feeds(
                     out_dir,
                     x_api_key="x_key",
@@ -1955,6 +2016,11 @@ class FeedClientAndRosterTests(unittest.TestCase):
                     prev_feeds_dir=prev_dir,
                     now=thu,
                 )
+
+            self.assertEqual(mock_gh_build.call_count, 2)
+            for call in mock_gh_build.call_args_list:
+                self.assertGreaterEqual(int(call.kwargs.get("gh_max_fresh") or 0), 20)
+                self.assertTrue(call.kwargs.get("gh_include_backfill"))
 
             self.assertEqual(summary["gh_hn_status"], "partial")
             self.assertIn("HN timeout", summary["gh_hn_error"])

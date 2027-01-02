@@ -23,7 +23,6 @@ from builder_brief.config import (
     CENTRAL_FEED_BASE,
     DEFAULT_LOCAL_DIR,
     DEFAULT_USER_DIR,
-    SETTABLE_CONFIG_KEYS,
     _extract_youtube_channel_id,
     add_custom_blog,
     add_custom_youtube_channel,
@@ -69,6 +68,7 @@ from builder_brief.terminal_ui import (
     WallBreakerProgress,
     build_live_signal_radar_markdown,
     render_config_panel,
+    render_config_set_guide,
     render_doctor_panel,
     render_home_screen_interactive,
     render_live_radar_notice,
@@ -982,6 +982,17 @@ def _cmd_config(args: argparse.Namespace) -> int:
             print(render_config_panel(cfg, version=__version__, color=supports_color(sys.stdout), width=w))
         return 0
     if args.config_action == "set":
+        if not args.key:
+            w = resolve_terminal_width(sys.stdout, default=88, min_width=72, max_width=104)
+            print(render_config_set_guide(version=__version__, color=supports_color(sys.stdout), width=w))
+            return 0
+        if args.value is None:
+            print(
+                f"[ERROR] Missing value for '{args.key}'. "
+                "Usage: brief config set <key> <value> (run `brief config set` to view supported keys).",
+                file=sys.stderr,
+            )
+            return 2
         _cfg, coerced, saved_path = set_config_value(args.key, args.value, user_dir=u_dir)
         _write_json_output(
             {
@@ -1450,9 +1461,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_cf_show.add_argument("--user-dir", default=None, help=argparse.SUPPRESS)
     p_cf_show.set_defaults(handler=_cmd_config)
 
-    p_cf_set = cf_sub.add_parser("set", help="Validate and update a single dot-path setting")
-    p_cf_set.add_argument("key", choices=SETTABLE_CONFIG_KEYS, help="Dot-path config key")
-    p_cf_set.add_argument("value", help="New value (coerced and validated against config schema)")
+    p_cf_set = cf_sub.add_parser("set", help="Validate and update a single dot-path setting (omit args for key guide)")
+    p_cf_set.add_argument("key", nargs="?", default=None, metavar="KEY", help="Dot-path config key (omit to print grouped key guide)")
+    p_cf_set.add_argument("value", nargs="?", default=None, metavar="VALUE", help="New value (coerced and validated against config schema)")
     p_cf_set.add_argument("--user-dir", default=None, help=argparse.SUPPRESS)
     p_cf_set.set_defaults(handler=_cmd_config)
 

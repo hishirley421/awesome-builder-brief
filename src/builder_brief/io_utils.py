@@ -128,8 +128,6 @@ _RAW_TOKEN_RE = re.compile(
     r"xox[baprs]-[A-Za-z0-9-]{10,})\b"
 )
 
-_ARTICLE_BLOCK_RE = re.compile(r"(?is)<(script|style|noscript|nav|header|footer|aside|form)\b.*?</\1>")
-_ARTICLE_P_RE = re.compile(r"(?is)<p[ >].*?</p>")
 _ARTICLE_A_RE = re.compile(r"""(?is)<a\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>`]+))[^>]*>(.*?)</a>""")
 _ARTICLE_TAG_RE = re.compile(r"(?s)<[^>]+>")
 _ARTICLE_WS_RE = re.compile(r"\s+")
@@ -960,12 +958,19 @@ class _StructuredArticleHTMLParser(HTMLParser):
         if label.lower().startswith(("http://", "https://")):
             return abs_url
 
-        bucket = "article" if in_article else ("main" if in_main else "all")
+        primary_bucket = "article" if in_article else ("main" if in_main else "all")
         pair_key = (label.lower(), target_uk or abs_url)
-        if self._link_counts[bucket] >= self.max_links or pair_key in self._seen_links[bucket]:
+        if self._link_counts[primary_bucket] >= self.max_links or pair_key in self._seen_links[primary_bucket]:
             return label
-        self._seen_links[bucket].add(pair_key)
-        self._link_counts[bucket] += 1
+        target_buckets = ["all"]
+        if in_main:
+            target_buckets.append("main")
+        if in_article:
+            target_buckets.append("article")
+        for b in target_buckets:
+            if pair_key not in self._seen_links[b]:
+                self._seen_links[b].add(pair_key)
+                self._link_counts[b] += 1
         safe_label = label.replace("[", "(").replace("]", ")")
         return f"[{safe_label}]({abs_url})"
 
@@ -1054,6 +1059,25 @@ class _StructuredArticleHTMLParser(HTMLParser):
         elif len(plain) >= 25:
             self._emit_block(txt, in_article=in_art, in_main=in_m)
 
+    def _flush_top_prefix(self) -> None:
+        self._flush_link()
+        if not self.block_stack:
+            return
+        b_tag, parts, in_art, in_m = self.block_stack[-1]
+        if not parts:
+            return
+        txt = _article_norm("".join(parts))
+        parts.clear()
+        plain = re.sub(r"\[([^\]]+)\]\(https?://[^)\s]+\)", r"\1", txt)
+        if b_tag in _STRUCTURED_HEADING_TAGS:
+            if len(plain) >= 3:
+                self._emit_block(txt, in_article=in_art, in_main=in_m)
+        elif b_tag == "li":
+            if len(plain) >= 12:
+                self._emit_block(f"- {txt}", in_article=in_art, in_main=in_m)
+        elif len(plain) >= 25:
+            self._emit_block(txt, in_article=in_art, in_main=in_m)
+
     def _flush_top_if(self, tag_name: str) -> None:
         if self.block_stack and self.block_stack[-1][0] == tag_name:
             self._flush_block_at(len(self.block_stack) - 1)
@@ -1077,6 +1101,7 @@ class _StructuredArticleHTMLParser(HTMLParser):
             self._append_text(" ")
             return
         if t == "pre":
+            self._flush_top_prefix()
             self.in_pre = True
             self.pre_parts = []
             self.pre_in_article = self.article_depth > 0

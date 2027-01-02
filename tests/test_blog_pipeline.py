@@ -971,6 +971,63 @@ class BlogPipelineTests(unittest.TestCase):
         self.assertEqual(split_entries[0]["url"], "https://www.anthropic.com/research/split-stream-chunk")
         self.assertEqual(split_entries[0]["title"], "Split Across Streaming Chunks")
 
+    def test_fetch_blog_feed_redacts_secrets_in_html_fallback_warning(self) -> None:
+        import contextlib
+        import io
+        from builder_brief import blog_fetcher
+
+        secret_tok = "sk-" + "secret1234567890abcdef"
+        rss_xml = (
+            '<?xml version="1.0"?><rss version="2.0"><channel><title>Eng</title>'
+            "<item><title>Post</title><link>https://example.com/p1</link>"
+            "<pubDate>Tue, 29 Dec 2026 10:00:00 GMT</pubDate><description>Body text</description></item>"
+            "</channel></rss>"
+        )
+        blog = {
+            "id": "",
+            "name": "SecretTest",
+            "category": "lab",
+            "html_index_url": f"https://example.com/eng?token={secret_tok}",
+            "feed_url": "https://mirror.example.com/feed.xml",
+        }
+        buf = io.StringIO()
+        with patch("builder_brief.blog_fetcher._fetch_public_document", side_effect=RuntimeError("boom")), patch(
+            "builder_brief.blog_fetcher._fetch_public_xml", return_value=(rss_xml, blog["feed_url"])
+        ), contextlib.redirect_stderr(buf):
+            _meta, entries = blog_fetcher.fetch_blog_feed(blog)
+        self.assertEqual(len(entries), 1)
+        self.assertNotIn(secret_tok, buf.getvalue())
+
+    def test_enrich_blog_posts_timeout_fallback_preserves_fetched_html_and_empty_reason(self) -> None:
+        from builder_brief import blog_fetcher
+
+        post_url = "https://example.com/deep-systems"
+        post = {
+            "blog_id": "simons",
+            "title": "Deep Systems",
+            "url": post_url,
+            "rss_text": "Short RSS teaser only.",
+            "content": "Short RSS teaser only.",
+        }
+        prev_full = ("Full cached engineering analysis of memory allocators. " * 60).strip()
+        self.assertGreater(len(prev_full), 2000)
+        prev_map = {
+            post_url: {
+                "url": post_url,
+                "content": prev_full,
+                "fetched_html": True,
+                "excerpt_only": False,
+            }
+        }
+        with patch("builder_brief.blog_fetcher.parallel_map", return_value=[None]):
+            enriched = blog_fetcher.enrich_blog_posts([post], max_chars=2000, prev_items_by_url=prev_map)
+
+        self.assertEqual(len(enriched), 1)
+        self.assertEqual(len(enriched[0]["content"]), 2000)
+        self.assertTrue(enriched[0]["fetched_html"])
+        self.assertFalse(enriched[0]["excerpt_only"])
+        self.assertEqual(enriched[0]["excerpt_reason"], "")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1351,6 +1351,45 @@ class IoAndConfigTests(unittest.TestCase):
             self.assertFalse(next_g.sleep_for_retry(resp_garbage))
             sleep_mock.assert_not_called()
 
+    def test_structured_article_parser_scoped_links_and_pre_inside_li_order(self) -> None:
+        from builder_brief import io_utils
+
+        # 1. Sidebar links outside <main>/<article> must not exhaust <article> budget,
+        #    and links inside nested <article> must dedup against outer <main>.
+        sidebar_links = "".join(
+            f'<p>Sidebar item {i} linking to <a href="https://side.example/{i}">SideLink{i}</a> in navigation panel.</p>'
+            for i in range(45)
+        )
+        nested_html = (
+            "<html><body>"
+            f'<div class="sidebar">{sidebar_links}</div>'
+            "<main>"
+            '<article><p>Brief intro citing <a href="https://docs.example/ref">SharedDocs</a> guide.</p></article>'
+            '<p>Main body prose discussing kernel scheduling and citing <a href="https://docs.example/ref">SharedDocs</a> '
+            "again alongside production tail latency measurements across heterogeneous GPU worker pools.</p>"
+            "</main></body></html>"
+        )
+        out_nested = io_utils._extract_article_structured_html(nested_html, base_url="https://blog.example/post")
+        self.assertEqual(out_nested.count("[SharedDocs](https://docs.example/ref)"), 1)
+        self.assertIn("SharedDocs", out_nested)
+
+        # 2. <pre> inside <li> must appear AFTER the leading <li> text, not before it
+        pre_in_li_html = (
+            "<html><body><article>"
+            "<p>Intro paragraph explaining how to reproduce the latency benchmark suite reliably on Linux.</p>"
+            "<ul>"
+            "<li>Run the benchmark command first:<pre>pytest -q tests/bench.py</pre></li>"
+            "</ul>"
+            "</article></body></html>"
+        )
+        out_pre = io_utils._extract_article_structured_html(pre_in_li_html, base_url="https://blog.example/bench")
+        self.assertIn("Run the benchmark command first:", out_pre)
+        self.assertIn("pytest -q tests/bench.py", out_pre)
+        self.assertLess(
+            out_pre.index("Run the benchmark command first:"),
+            out_pre.index("pytest -q tests/bench.py"),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

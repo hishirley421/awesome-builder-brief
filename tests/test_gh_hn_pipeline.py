@@ -654,6 +654,111 @@ class GhHnPipelineTests(unittest.TestCase):
         unchanged_copy["github"]["recurring_repos"][0]["prev_date"] = "mutated"
         self.assertEqual(updated["github"]["recurring_repos"][0]["prev_date"], "2026-12-19")
 
+    def test_fetch_github_trending_include_backfill_builds_wide_central_pool(self) -> None:
+        from builder_brief import gh_hn_fetcher
+
+        main_html = "\n".join(
+            _make_gh_row(f"/main/repo-{i}", desc=f"Main repo {i}", lang="Rust", stars="1,000", period="100 stars today")
+            for i in range(1, 13)
+        )
+        py_html = "\n".join(
+            [
+                _make_gh_row("/main/repo-1", desc="Dup main 1", lang="Python", stars="1,000", period="100 stars today"),
+                *[
+                    _make_gh_row(f"/py/repo-{i}", desc=f"Python repo {i}", lang="Python", stars="500", period="80 stars today")
+                    for i in range(1, 6)
+                ],
+            ]
+        )
+        ts_html = "\n".join(
+            _make_gh_row(f"/ts/repo-{i}", desc=f"TS repo {i}", lang="TypeScript", stars="400", period="60 stars today")
+            for i in range(1, 6)
+        )
+
+        def _fake_get(url: str, *, timeout: float = 25.0, retries: int = 2):
+            if "/trending/python" in url:
+                return MagicMock(status_code=200, text=py_html)
+            if "/trending/typescript" in url:
+                return MagicMock(status_code=200, text=ts_html)
+            return MagicMock(status_code=200, text=main_html)
+
+        with patch("builder_brief.gh_hn_fetcher._get_with_retry", side_effect=_fake_get), patch(
+            "builder_brief.gh_hn_fetcher._fetch_repo_readme", side_effect=lambda repo: f"README for {repo}"
+        ):
+            data = gh_hn_fetcher.fetch_github_trending(
+                since="daily",
+                seen_history=None,
+                max_fresh=20,
+                include_backfill=True,
+            )
+
+        self.assertEqual(len(data["repos"]), 20)
+        main_items = [r for r in data["repos"] if not r.get("source_tag")]
+        py_items = [r for r in data["repos"] if r.get("source_tag") == "Python backfill"]
+        ts_items = [r for r in data["repos"] if r.get("source_tag") == "TypeScript backfill"]
+        self.assertEqual(len(main_items), 12)
+        self.assertEqual(len(py_items), 5)
+        self.assertEqual(len(ts_items), 3)
+        self.assertTrue(all(r["readme_excerpt"] == f"README for {r['repo']}" for r in data["repos"]))
+
+    def test_apply_seen_history_to_snapshot_caps_fresh_and_promotes_backfill(self) -> None:
+        from builder_brief.gh_hn_fetcher import apply_seen_history_to_snapshot
+
+        repos = [
+            {"rank": i, "repo": f"main/repo-{i}", "url": f"https://github.com/main/repo-{i}", "source_tag": "", "prev_date": None}
+            for i in range(1, 13)
+        ] + [
+            {"rank": 12 + i, "repo": f"py/repo-{i}", "url": f"https://github.com/py/repo-{i}", "source_tag": "Python backfill", "prev_date": None}
+            for i in range(1, 6)
+        ] + [
+            {"rank": 17 + i, "repo": f"ts/repo-{i}", "url": f"https://github.com/ts/repo-{i}", "source_tag": "TypeScript backfill", "prev_date": None}
+            for i in range(1, 4)
+        ]
+        wide_snapshot = {
+            "since": "daily",
+            "fetched_at": "2026-12-24T00:00:00+00:00",
+            "github": {
+                "since": "daily",
+                "url": "https://github.com/trending?since=daily",
+                "repos": repos,
+                "fresh_repos": list(repos),
+                "recurring_repos": [],
+                "raw_count": 12,
+            },
+            "hacker_news": {"items": [], "raw_count": 0},
+        }
+
+        # Day-1 empty seen_history -> caps fresh_repos at 8 main repos (no backfill spam)
+        day1 = apply_seen_history_to_snapshot(wide_snapshot, {})
+        self.assertEqual(len(day1["github"]["fresh_repos"]), 8)
+        self.assertEqual([r["repo"] for r in day1["github"]["fresh_repos"]], [f"main/repo-{i}" for i in range(1, 9)])
+        self.assertEqual(day1["github"]["recurring_repos"], [])
+
+        # Heavy 30d seen_history: 9 of 12 main seen + py/repo-1 seen -> 3 main fresh (<5) promotes 5 unseen backfill to reach 8
+        heavy_seen = {f"https://github.com/main/repo-{i}": "2026-12-20" for i in range(1, 10)}
+        heavy_seen["https://github.com/py/repo-1"] = "2026-12-21"
+        day14 = apply_seen_history_to_snapshot(wide_snapshot, heavy_seen)
+        self.assertEqual(
+            [r["repo"] for r in day14["github"]["fresh_repos"]],
+            [
+                "main/repo-10",
+                "main/repo-11",
+                "main/repo-12",
+                "py/repo-2",
+                "py/repo-3",
+                "py/repo-4",
+                "py/repo-5",
+                "ts/repo-1",
+            ],
+        )
+        self.assertEqual([r["rank"] for r in day14["github"]["fresh_repos"]], list(range(1, 9)))
+        # Recurring includes only seen main repos (never backfill)
+        self.assertEqual(
+            [r["repo"] for r in day14["github"]["recurring_repos"]],
+            [f"main/repo-{i}" for i in range(1, 10)],
+        )
+        self.assertNotIn("py/repo-1", [r["repo"] for r in day14["github"]["recurring_repos"]])
+
     def test_state_readonly_same_day_idempotent_earliest_date_and_archive_prune(self) -> None:
         from builder_brief.gh_hn_fetcher import load_gh_hn_state, record_gh_hn_digest
 

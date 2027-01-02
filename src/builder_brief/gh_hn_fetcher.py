@@ -279,6 +279,7 @@ def fetch_github_trending(
     seen_history: dict[str, str] | None = None,
     min_fresh: int = DEFAULT_GH_FRESH_MIN,
     max_fresh: int = DEFAULT_GH_FRESH_MAX,
+    include_backfill: bool = False,
 ) -> dict[str, Any]:
     """Fetch GitHub Trending with newcomer prioritization, Python/TypeScript backfill, and fresh READMEs."""
     since_norm = since.strip().lower() if isinstance(since, str) and since.strip().lower() in ("daily", "weekly") else "daily"
@@ -307,7 +308,10 @@ def fetch_github_trending(
     fresh_repos = [r for r in main_repos if not r.get("prev_date")]
     recurring_repos = [r for r in main_repos[:eff_limit] if r.get("prev_date")]
 
-    if len(fresh_repos) < eff_min_fresh and len(fresh_repos) < eff_max_fresh:
+    need_backfill = (len(fresh_repos) < eff_max_fresh) and (
+        bool(include_backfill) or len(fresh_repos) < eff_min_fresh
+    )
+    if need_backfill:
         lang_specs = (("python", "Python backfill"), ("typescript", "TypeScript backfill"))
 
         def _fetch_lang_sub(spec: tuple[str, str]) -> list[dict[str, Any]]:
@@ -349,7 +353,7 @@ def fetch_github_trending(
             lambda r: _fetch_repo_readme(r["repo"]),
             readme_targets,
             max_workers=5,
-            total_timeout=25.0,
+            total_timeout=35.0 if len(readme_targets) > 10 else 25.0,
             default="",
         )
         for r_item, txt in zip(readme_targets, readmes):
@@ -700,6 +704,7 @@ def poll_gh_hn_live(
     hn_limit: int = DEFAULT_HN_LIMIT,
     gh_min_fresh: int = DEFAULT_GH_FRESH_MIN,
     gh_max_fresh: int = DEFAULT_GH_FRESH_MAX,
+    gh_include_backfill: bool = False,
     hn_window_hours: int = DEFAULT_HN_WINDOW_HOURS,
     include_hn: bool = True,
     now: datetime | None = None,
@@ -733,6 +738,7 @@ def poll_gh_hn_live(
                 seen_history=seen_history,
                 min_fresh=gh_min_fresh,
                 max_fresh=gh_max_fresh,
+                include_backfill=gh_include_backfill,
             )
         return fetch_hn_top(
             window_hours=hn_window_hours,
@@ -793,13 +799,20 @@ def poll_gh_hn_live(
 def apply_seen_history_to_snapshot(
     snapshot: dict[str, Any],
     seen_history: dict[str, str] | None,
+    *,
+    min_fresh: int = DEFAULT_GH_FRESH_MIN,
+    max_fresh: int = DEFAULT_GH_FRESH_MAX,
+    max_recurring: int = 10,
 ) -> dict[str, Any]:
-    """Deep-copy a snapshot, tag prev_date, and re-split fresh/recurring repos against user seen_history."""
+    """Deep-copy a snapshot, tag prev_date, cap fresh newcomers, and promote pre-fetched backfill if needed."""
     out = copy.deepcopy(snapshot)
     if seen_history is None:
         return out
 
     seen_map = _normalize_seen_map(seen_history)
+    eff_min_fresh = max(0, int(min_fresh))
+    eff_max_fresh = max(1, int(max_fresh))
+    eff_max_recurring = max(0, int(max_recurring))
 
     gh = out.get("github")
     if isinstance(gh, dict):
@@ -819,17 +832,31 @@ def apply_seen_history_to_snapshot(
                 dedup_keys.add(key)
                 ordered_repos.append(rec)
 
-        fresh: list[dict[str, Any]] = []
-        recurring: list[dict[str, Any]] = []
+        main_fresh: list[dict[str, Any]] = []
+        backfill_fresh: list[dict[str, Any]] = []
+        main_recurring: list[dict[str, Any]] = []
         for rec in ordered_repos:
             uk = url_key(str(rec.get("url") or ""))
             prev = seen_map.get(uk) if uk else None
             rec["prev_date"] = prev
+            is_backfill = bool(str(rec.get("source_tag") or "").strip())
             if prev:
-                recurring.append(rec)
+                if not is_backfill:
+                    main_recurring.append(rec)
             else:
-                fresh.append(rec)
+                if is_backfill:
+                    backfill_fresh.append(rec)
+                else:
+                    main_fresh.append(rec)
 
+        fresh = main_fresh[:eff_max_fresh]
+        if len(fresh) < eff_min_fresh and len(fresh) < eff_max_fresh:
+            for rec in backfill_fresh:
+                fresh.append(rec)
+                if len(fresh) >= eff_max_fresh:
+                    break
+
+        recurring = main_recurring[:eff_max_recurring] if eff_max_recurring > 0 else []
         for idx, rec in enumerate(fresh, 1):
             rec["rank"] = idx
 
