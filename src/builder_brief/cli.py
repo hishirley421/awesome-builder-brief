@@ -80,7 +80,12 @@ from builder_brief.terminal_ui import (
 from builder_brief.updater import check_latest_release, run_update
 from builder_brief.verify_digest import verify_digest_markdown
 from builder_brief.x_fetcher import record_x_digest
-from builder_brief.youtube_transcript import _fetch_from_free_source, extract_video_id
+from builder_brief.youtube_transcript import (
+    YOUTUBE_TRANSCRIPT_IO_SIGNUP_URL,
+    _fetch_from_free_source,
+    extract_video_id,
+    is_youtube_ip_throttled,
+)
 
 _REAL_RUN_AUTO = run_auto
 
@@ -298,34 +303,19 @@ def _detect_source_target(raw: str) -> str:
 def _classify_youtube_probe_error(exc_or_msg: str, *, has_proxy: bool) -> tuple[str, str]:
     """Classify YouTube probe errors into `proxy_or_network` vs `vps_ip_blocked` with remediation."""
     msg = str(exc_or_msg or "")
-    low = msg.lower()
-    if any(
-        tok in low
-        for tok in (
-            "ipblocked",
-            "requestblocked",
-            "ip blocked",
-            "request blocked",
-            "toomanyrequests",
-            "too many requests",
-            "youtube blocked",
-            "blocked ip",
-            "datacenter",
-            "sign in to confirm",
-            "botcheck",
-            "throttled",
-        )
-    ) or re.search(r"(?:http|status|code)[\s:=]+429|(?<!:)\b429\b", low):
+    if is_youtube_ip_throttled(msg):
         return (
             "vps_ip_blocked",
             "YouTube blocked or throttled this datacenter/VPS IP (HTTP 429 / IpBlocked). "
-            "Use a residential IP, configure HTTPS_PROXY, or set YOUTUBE_TRANSCRIPT_API_KEY.",
+            f"Run `brief config` to add YOUTUBE_TRANSCRIPT_API_KEY (25 free videos/mo at "
+            f"{YOUTUBE_TRANSCRIPT_IO_SIGNUP_URL}, only used on fallback), or configure HTTPS_PROXY / a residential IP.",
         )
     if has_proxy:
         return (
             "proxy_or_network",
             "YouTube connection timed out or reset through HTTPS_PROXY. "
-            "Verify your proxy/TUN tunnel, or set YOUTUBE_TRANSCRIPT_API_KEY.",
+            f"Verify your proxy/TUN tunnel, or run `brief config` to set YOUTUBE_TRANSCRIPT_API_KEY "
+            f"(25 free videos/mo at {YOUTUBE_TRANSCRIPT_IO_SIGNUP_URL}).",
         )
     return (
         "proxy_or_network",
@@ -459,6 +449,7 @@ def _run_auto_with_progress(
     window_override: str | None = None,
     since_override: str | None = None,
     days_override: int | None = None,
+    prefer_free: bool = True,
     repo_root: Path | None = None,
     out_path: str | None = None,
     raw: bool = False,
@@ -525,6 +516,14 @@ def _run_auto_with_progress(
                     "include_weekly": include_weekly,
                     "repo_root": repo_root,
                 }
+                if window_override is not None:
+                    auto_kwargs["window_override"] = window_override
+                if since_override is not None:
+                    auto_kwargs["since_override"] = since_override
+                if days_override is not None:
+                    auto_kwargs["days_override"] = days_override
+                if not prefer_free:
+                    auto_kwargs["prefer_free"] = False
                 if run_auto is _REAL_RUN_AUTO:
                     auto_kwargs["outcome"] = run_outcome
                     auto_kwargs["on_progress"] = lambda pct, msg: progress.update(pct, msg, boost_velocity=1.8)
@@ -861,6 +860,7 @@ def _cmd_deep(args: argparse.Namespace) -> int:
         done_label="Deep dive ready",
         user_dir=u_dir,
         url=target_url,
+        prefer_free=bool(args.prefer_free),
         repo_root=repo_root,
         out_path=args.out,
         raw=raw_flag,
@@ -1107,10 +1107,22 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
             except Exception as exc:
                 err_str = _scrub_doctor_text(exc, secret_values)
                 cat, rem = _classify_youtube_probe_error(err_str, has_proxy=has_proxy)
+                if cat == "vps_ip_blocked" and has_paid_yt:
+                    return {
+                        "label": "youtube_captions",
+                        "ok": True,
+                        "detail": "free captions throttled on this IP; YOUTUBE_TRANSCRIPT_API_KEY fallback configured",
+                        "category": "vps_ip_blocked_with_fallback",
+                    }
+                detail_str = (
+                    "free captions blocked/throttled by YouTube on this IP (IpBlocked / HTTP 429)"
+                    if cat == "vps_ip_blocked"
+                    else err_str
+                )
                 return {
                     "label": "youtube_captions",
                     "ok": False,
-                    "detail": err_str,
+                    "detail": detail_str,
                     "category": cat,
                     "remediation": rem,
                 }
@@ -1248,8 +1260,9 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     notes: list[str] = []
     if not has_paid_yt and not has_proxy:
         notes.append(
-            "Free YouTube captions work directly on residential IPs; "
-            "on cloud/VPS IPs set HTTPS_PROXY or YOUTUBE_TRANSCRIPT_API_KEY if fetches throttle."
+            "Free YouTube captions work directly on residential IPs; for `brief deep` on cloud/VPS/proxy IPs, "
+            f"run `brief config` to add YOUTUBE_TRANSCRIPT_API_KEY (25 free videos/mo at {YOUTUBE_TRANSCRIPT_IO_SIGNUP_URL}, "
+            "only used on fallback) or set HTTPS_PROXY."
         )
     if not has_drafter:
         ready_cli = None if no_auto else next((e for e in discovered if e.kind == "cli" and e.status == "ready"), None)

@@ -164,7 +164,7 @@ source .venv/bin/activate
 
 # 3. ホーム画面確認・対話ウィザード設定・ライブ接続診断・サンプルプレビュー
 brief
-brief config                      # キーボード設定：言語・タイムゾーン・AI CLI/API キー・モデル・思考深度
+brief config                      # キーボード設定：言語・タイムゾーン・AI CLI/API キー・任意 YouTube 字幕フォールバック
 brief doctor                      # 並列ライブ診断：設定・新リリース確認・ローカル AI エンジン・接続確認
 brief morning --demo              # 朝刊レイアウトをプレビュー（パイプやリダイレクトで純粋な Markdown を出力）
 brief deep --demo                 # ポッドキャスト深掘りガイドをプレビュー（blog 指定でブログ精読を表示）
@@ -176,11 +176,11 @@ brief update                      # ローカル git クローンを安全に早
 | `brief morning [scope]` | 統合 Morning Brief（または `x` / `gh-hn` / `blog` / `podcast`）の実行・`--demo`（Wall Breaker がストリーミング生成と同期） |
 | `brief deep [<url_or_id>]` | YouTube 動画／技術ブログを深掘り（引数なしで対話ペーストに対応し `zsh` の引用符トラブルを回避、`--demo` 対応） |
 | `brief source <add\|delete> [<url>]` | URL でカスタム YouTube チャンネル／RSS ブログを追加・削除（スターター源の無効化と再追加による復元に対応） |
-| `brief config [show\|set]` | 4 ステップのキーボード対話設定（デフォルト）、設定パネル表示（`show [--json]`）、または単一キー更新（`set`） |
+| `brief config [show\|set]` | キーボード対話セットアップウィザード（デフォルト）、設定パネル表示（`show [--json]`）、または単一キー更新（`set`） |
 | `brief doctor` | 並列ライブヘルス診断：Python、設定、新リリース確認、ローカル AI エンジン認証状態、キー、LLM エンドポイント、フィード／YouTube 字幕接続 |
 | `brief update [--check]` | 新リリース確認またはローカル git クローンの安全な早送り更新（`--ff-only`、依存変更時は `.venv` を自動再インストール） |
 
-> **ゼロキー中央フィード vs. 単体 CLI 執筆＆BYOK**：スターターソース（X、YouTube、ブログ RSS、GitHub & HN）は中央 `feeds` ブランチ経由で完全無料（`$0`）で動作します。`brief config` でログイン済みのローカル Agent CLI または主要 8 プロバイダーの API キー（Google、Anthropic、OpenAI、xAI、Kimi、Z.ai、DeepSeek、MiniMax、カスタム API）をライブモデル取得＆モデル別 Thinking Effort 付きで設定可能。未設定時は `brief morning` が自動で当日の**クラウド最新シグナルレーダー**（読み取り専用・`$0`）を表示します。独自の X リストを取得するには `~/.awesome-builder-brief/.env` に `SOCIALDATA_API_KEY`（月額約 `$3–4`）または `X_BEARER_TOKEN` を追加します。
+> **ゼロキー中央フィード vs. 単体 CLI 執筆＆BYOK**：スターターソース（X、YouTube、ブログ RSS、GitHub & HN）は中央 `feeds` ブランチ経由で完全無料（`$0`）で動作します（Step 1 ポッドキャスト一覧はメタデータのみで字幕枠を消費しません）。`brief config` でログイン済みのローカル Agent CLI または主要 8 プロバイダーの API キー（Google、Anthropic、OpenAI、xAI、Kimi、Z.ai、DeepSeek、MiniMax、カスタム API）をライブモデル取得・モデル別 Thinking Effort 付きで設定でき、任意の `YOUTUBE_TRANSCRIPT_API_KEY`（`youtube-transcript.io` 月 25 本無料、`brief deep` で無料字幕失敗時のみフォールバック）も設定可能です。未設定時は `brief morning` が自動で当日の**クラウド最新シグナルレーダー**（読み取り専用・`$0`）を表示します。独自の X リストを取得するには `~/.awesome-builder-brief/.env` に `SOCIALDATA_API_KEY`（月額約 `$3–4`）または `X_BEARER_TOKEN` を追加します。
 
 ---
 

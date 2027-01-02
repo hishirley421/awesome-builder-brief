@@ -1512,7 +1512,10 @@ class DrafterAndCliTests(unittest.TestCase):
                 "builder_brief.cli.get_thread_session", return_value=sess
             ), patch(
                 "builder_brief.cli._probe_youtube_free",
-                side_effect=RuntimeError("IpBlocked: datacenter IP blocked"),
+                side_effect=RuntimeError(
+                    "IpBlocked: YouTube is blocking requests from your IP. "
+                    "please create an issue at https://github.com/jdepoix/youtube-transcript-api/issues"
+                ),
             ) as mock_probe:
                 with contextlib.redirect_stdout(out_json):
                     rc = cli.main(["doctor", "--json", "--user-dir", str(u_dir)])
@@ -1523,7 +1526,29 @@ class DrafterAndCliTests(unittest.TestCase):
             yt_cap = [c for c in report["connectivity"] if c["label"] == "youtube_captions"][0]
             self.assertFalse(yt_cap["ok"])
             self.assertEqual(yt_cap["category"], "vps_ip_blocked")
+            self.assertNotIn("jdepoix/youtube-transcript-api/issues", yt_cap["detail"])
             self.assertIn("YOUTUBE_TRANSCRIPT_API_KEY", yt_cap["remediation"])
+            self.assertIn("youtube-transcript.io", yt_cap["remediation"])
+            self.assertIn("brief config", yt_cap["remediation"])
+
+            # When YOUTUBE_TRANSCRIPT_API_KEY IS configured, free IP throttle does NOT fail doctor overall_ok
+            (u_dir / ".env").write_text("YOUTUBE_TRANSCRIPT_API_KEY=yt_fallback_configured_123\n", encoding="utf-8")
+            out_fb = io.StringIO()
+            with patch.dict(os.environ, {}, clear=True), patch(
+                "builder_brief.cli.get_thread_session", return_value=sess
+            ), patch(
+                "builder_brief.cli._probe_youtube_free",
+                side_effect=RuntimeError("IpBlocked: YouTube is blocking requests from your IP"),
+            ):
+                with contextlib.redirect_stdout(out_fb):
+                    rc_fb = cli.main(["doctor", "--json", "--user-dir", str(u_dir)])
+            self.assertEqual(rc_fb, 0, msg=out_fb.getvalue())
+            report_fb = json.loads(out_fb.getvalue())
+            yt_cap_fb = [c for c in report_fb["connectivity"] if c["label"] == "youtube_captions"][0]
+            self.assertTrue(yt_cap_fb["ok"])
+            self.assertEqual(yt_cap_fb["category"], "vps_ip_blocked_with_fallback")
+            self.assertIn("YOUTUBE_TRANSCRIPT_API_KEY", yt_cap_fb["detail"])
+            (u_dir / ".env").unlink()
 
             # Also verify proxy_or_network classification end-to-end through default-live doctor --json
             out_net = io.StringIO()
@@ -2915,6 +2940,125 @@ class DrafterAndCliTests(unittest.TestCase):
             self.assertEqual(call_order, ["free", "paid:paid_fallback_key_12345"])
             self.assertEqual(deep_json["source"], "paid")
             self.assertIn("Welcome to the deep dive.", deep_json["transcript"])
+
+    def test_deep_prefer_paid_headless_and_prepare_yt_reads_user_dotenv(self) -> None:
+        from builder_brief import cli, drafter
+        from builder_brief.config import default_config
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            u_dir = _seed_user_dir(root, cfg=default_config())
+            (u_dir / ".env").write_text(
+                "YOUTUBE_TRANSCRIPT_API_KEY=yt_dotenv_secret_456\nAGENT_CMD=echo ok\n",
+                encoding="utf-8",
+            )
+
+            # 1. Programmatic prepare_yt_payload resolves YOUTUBE_TRANSCRIPT_API_KEY from user_dir/.env even when os.environ is empty
+            seen_fetch_kwargs: list[dict] = []
+
+            def _fake_fetch(url_or_id: str, **kwargs):
+                seen_fetch_kwargs.append(dict(kwargs))
+                return {
+                    "video_id": "abc123def45",
+                    "url": "https://youtu.be/abc123def45",
+                    "title": "Test Video",
+                    "channel": "Latent Space",
+                    "duration_seconds": 600,
+                    "description": "",
+                    "chapters": [],
+                    "transcript": "[00:00] Hello.",
+                    "segments": [{"start": 0.0, "duration": 5.0, "text": "Hello."}],
+                    "language": "en",
+                    "source": "paid",
+                    "coverage": 1.0,
+                    "cached": False,
+                }
+
+            with patch.dict(os.environ, {}, clear=True), patch(
+                "builder_brief.drafter.fetch_transcript", side_effect=_fake_fetch
+            ):
+                drafter.prepare_yt_payload("https://youtu.be/abc123def45", user_dir=u_dir)
+            self.assertEqual(len(seen_fetch_kwargs), 1)
+            self.assertEqual(seen_fetch_kwargs[0]["paid_api_key"], "yt_dotenv_secret_456")
+
+            # 2. Headless `brief deep <url> --prefer-paid` forwards prefer_free=False all the way to prepare_yt_payload
+            seen_prepare_kwargs: list[dict] = []
+
+            def _fake_prepare_yt(url_or_id: str, **kwargs):
+                seen_prepare_kwargs.append(dict(kwargs))
+                return _make_sample_payload("yt")
+
+            valid_deep_md = (
+                "# [Deep Dive on Inference Engines](https://youtu.be/dQw4w9WgXcQ)\n\n"
+                "## Guest & Context\n\nNotes.\n\n"
+                "## Core Takeaways\n\n- Point.\n\n"
+                "## Chapter Breakdown\n\n"
+                "### [00:00](https://youtu.be/dQw4w9WgXcQ?t=0) Intro\n\nNotes.\n\n"
+                "### [03:00](https://youtu.be/dQw4w9WgXcQ?t=180) Scheduler\n\nNotes.\n\n"
+                "### [06:00](https://youtu.be/dQw4w9WgXcQ?t=360) Benchmarks\n\nNotes.\n"
+            )
+            out_buf = io.StringIO()
+            err_buf = io.StringIO()
+            with patch.dict(os.environ, {}, clear=True), patch(
+                "builder_brief.drafter.prepare_yt_payload", side_effect=_fake_prepare_yt
+            ), patch(
+                "builder_brief.drafter.draft_from_payload", return_value=valid_deep_md
+            ), contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+                rc = cli.main(["deep", "https://youtu.be/dQw4w9WgXcQ", "--prefer-paid", "--user-dir", str(u_dir)])
+            self.assertEqual(rc, 0, msg=err_buf.getvalue())
+            self.assertEqual(len(seen_prepare_kwargs), 1)
+            self.assertFalse(seen_prepare_kwargs[0]["prefer_free"])
+
+    def test_morning_headless_forwards_window_days_and_since_overrides_to_run_auto(self) -> None:
+        from builder_brief import cli
+        from builder_brief.config import default_config
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            u_dir = _seed_user_dir(root, cfg=default_config())
+            (u_dir / ".env").write_text("AGENT_CMD=echo ok\n", encoding="utf-8")
+
+            calls: list[tuple[str, dict]] = []
+
+            def _rec(name: str, payload_kind: str):
+                def _fn(*args, **kwargs):
+                    calls.append((name, dict(kwargs)))
+                    return _make_sample_payload(payload_kind)
+                return _fn
+
+            out_buf = io.StringIO()
+            err_buf = io.StringIO()
+            with patch.dict(os.environ, {}, clear=True), patch(
+                "builder_brief.drafter.prepare_x_payload", side_effect=_rec("x", "x")
+            ), patch(
+                "builder_brief.drafter.prepare_podcast_week_payload", side_effect=_rec("podcast", "podcast-week")
+            ), patch(
+                "builder_brief.drafter.prepare_blogs_payload", side_effect=_rec("blog", "blog")
+            ), patch(
+                "builder_brief.drafter.prepare_gh_hn_payload", side_effect=_rec("gh-hn", "gh-hn")
+            ), patch(
+                "builder_brief.drafter.draft_from_payload", return_value="# Valid Digest\n\nSummary.\n"
+            ), patch(
+                "builder_brief.drafter.verify_digest_markdown", return_value=(True, [])
+            ), patch(
+                "builder_brief.drafter.dispatch_delivery_hook", return_value={"delivered": True}
+            ), patch(
+                "builder_brief.drafter.record_x_digest", return_value={}
+            ), patch(
+                "builder_brief.drafter.record_blog_digest", return_value={}
+            ), patch(
+                "builder_brief.drafter.record_gh_hn_digest", return_value={}
+            ), contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+                self.assertEqual(cli.main(["morning", "x", "--window", "weekly", "--user-dir", str(u_dir)]), 0)
+                self.assertEqual(cli.main(["morning", "podcast", "--days", "14", "--user-dir", str(u_dir)]), 0)
+                self.assertEqual(cli.main(["morning", "blog", "--days", "3", "--user-dir", str(u_dir)]), 0)
+                self.assertEqual(cli.main(["morning", "gh-hn", "--since", "weekly", "--user-dir", str(u_dir)]), 0)
+
+            by_name = dict(calls)
+            self.assertEqual(by_name["x"].get("window_override"), "weekly")
+            self.assertEqual(by_name["podcast"].get("days_override"), 14)
+            self.assertEqual(by_name["blog"].get("days_override"), 3)
+            self.assertEqual(by_name["gh-hn"].get("since_override"), "weekly")
 
 
 if __name__ == "__main__":

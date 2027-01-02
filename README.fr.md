@@ -164,7 +164,7 @@ source .venv/bin/activate
 
 # 3. Découvrir, lancer l'assistant interactif, diagnostiquer en direct et prévisualiser
 brief
-brief config                      # assistant clavier : langue, fuseau, CLI/clé API IA, modèle & effort
+brief config                      # assistant clavier : langue, fuseau, CLI/clé API IA & secours YouTube optionnel
 brief doctor                      # scan parallèle en direct : config, mises à jour, moteurs IA & connectivité
 brief morning --demo              # aperçu du Morning Brief (pipe ou redirection pour du Markdown brut)
 brief deep --demo                 # aperçu du guide podcast (ajoutez `blog` pour l'analyse d'article)
@@ -176,11 +176,11 @@ brief update                      # mettre à jour ce clone git en avance rapide
 | `brief morning [scope]` | Exécuter ou `--demo` le Morning Brief unifié (ou `x` / `gh-hn` / `blog` / `podcast`) avec progression Wall Breaker en streaming |
 | `brief deep [<url_or_id>]` | Analyser une vidéo YouTube ou un billet technique (sans URL, collage interactif sans guillemets `zsh` ; `--demo` inclus) |
 | `brief source <add\|delete> [<url>]` | Ajouter ou supprimer des chaînes YouTube / flux RSS par URL (ré-ajouter restaure une source par défaut) |
-| `brief config [show\|set]` | Lancer l'assistant clavier en 4 étapes (défaut), inspecter la configuration (`show [--json]`) ou modifier une clé (`set`) |
+| `brief config [show\|set]` | Lancer l'assistant clavier interactif (défaut), inspecter la configuration (`show [--json]`) ou modifier une clé (`set`) |
 | `brief doctor` | Diagnostic parallèle en direct : Python, config, nouvelles versions, moteurs IA locaux, clés, endpoint LLM et flux / sous-titres YouTube |
 | `brief update [--check]` | Vérifier les nouvelles versions ou mettre à jour le dépôt git en avance rapide (`--ff-only`, réinstalle `.venv` si les dépendances changent) |
 
-> **Flux cloud zéro clé vs. Rédaction CLI autonome & BYOK** : Les sources de départ (X, YouTube, blogs RSS et GitHub & HN) fonctionnent gratuitement (`$0`) via la branche centrale `feeds`. Lancez `brief config` pour sélectionner un Agent CLI local connecté ou une clé API parmi 8 fournisseurs majeurs (Google, Anthropic, OpenAI, xAI, Kimi, Z.ai, DeepSeek, MiniMax ou endpoint personnalisé) avec découverte live des modèles et Thinking Effort par famille. Sans moteur ni clé configurée, `brief morning` affiche directement le **Radar Cloud en direct** du jour (`$0`, lecture seule). Pour suivre votre propre liste X en direct, ajoutez `SOCIALDATA_API_KEY` (~`$3–4/mois`) ou `X_BEARER_TOKEN` dans `~/.awesome-builder-brief/.env`.
+> **Flux cloud zéro clé vs. Rédaction CLI autonome & BYOK** : Les sources de départ (X, YouTube, blogs RSS et GitHub & HN) fonctionnent gratuitement (`$0`) via la branche centrale `feeds` (la sélection podcast Étape 1 utilise uniquement les métadonnées, sans consommer de quota de transcription). Lancez `brief config` pour sélectionner un Agent CLI local connecté ou une clé API parmi 8 fournisseurs majeurs (Google, Anthropic, OpenAI, xAI, Kimi, Z.ai, DeepSeek, MiniMax ou endpoint personnalisé) avec découverte live des modèles, Thinking Effort par famille et clé de secours optionnelle `YOUTUBE_TRANSCRIPT_API_KEY` (`youtube-transcript.io`, 25 vidéos/mois gratuites — utilisée par `brief deep` uniquement si les sous-titres gratuits échouent). Sans moteur ni clé configurée, `brief morning` affiche directement le **Radar Cloud en direct** du jour (`$0`, lecture seule). Pour suivre votre propre liste X en direct, ajoutez `SOCIALDATA_API_KEY` (~`$3–4/mois`) ou `X_BEARER_TOKEN` dans `~/.awesome-builder-brief/.env`.
 
 ---
 

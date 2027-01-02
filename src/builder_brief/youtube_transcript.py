@@ -34,7 +34,25 @@ COVERAGE_THRESHOLD = 0.90
 LATIN_RATIO_THRESHOLD = 0.60
 THROTTLED_HTML_MIN_BYTES = 50_000
 YOUTUBE_TRANSCRIPT_IO_URL = "https://www.youtube-transcript.io/api/transcripts"
+YOUTUBE_TRANSCRIPT_IO_SIGNUP_URL = "https://www.youtube-transcript.io"
 DEFAULT_BUCKET_MINUTES = 4
+
+_YT_IP_THROTTLE_TOKENS = (
+    "ipblocked",
+    "requestblocked",
+    "ip blocked",
+    "request blocked",
+    "toomanyrequests",
+    "too many requests",
+    "youtube blocked",
+    "youtube is blocking requests",
+    "blocked ip",
+    "datacenter",
+    "sign in to confirm",
+    "botcheck",
+    "throttled",
+)
+_YT_HTTP_429_RE = re.compile(r"(?:http|status|code)[\s:=]+429|(?<!:)\b429\b", re.IGNORECASE)
 
 _BARE_VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 _URL_VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{3,64}$")
@@ -81,6 +99,14 @@ _ENGLISH_PRIORITY = ("en", "en-us", "en-gb", "en-ca", "en-au")
 
 class TranscriptError(RuntimeError):
     """Raised when transcript retrieval or deterministic quality gates fail."""
+
+
+def is_youtube_ip_throttled(exc_or_msg: Any) -> bool:
+    """Return True when an exception or message indicates YouTube IP throttling / bot blocking."""
+    low = str(exc_or_msg or "").lower()
+    if any(tok in low for tok in _YT_IP_THROTTLE_TOKENS):
+        return True
+    return bool(_YT_HTTP_429_RE.search(low))
 
 
 def format_timestamp(seconds: float | int) -> str:
@@ -562,6 +588,10 @@ def _fetch_from_free_source(video_id: str, *, duration_seconds: int) -> tuple[li
     except TranscriptError:
         raise
     except Exception as exc:
+        if is_youtube_ip_throttled(exc):
+            raise TranscriptError(
+                "free source blocked/throttled by YouTube on this IP (IpBlocked / HTTP 429)"
+            ) from exc
         raise TranscriptError(f"free source failed listing transcripts: {redact_secrets(str(exc))}") from exc
 
     tracks = _collect_free_tracks(transcript_list)
@@ -770,7 +800,16 @@ def fetch_transcript(
             errors.append(str(exc))
 
     if chosen_segments is None:
-        raise TranscriptError(f"Unable to retrieve verified transcript for {video_id}: {' | '.join(errors)}")
+        base_err = f"Unable to retrieve verified transcript for {video_id}: {' | '.join(errors)}"
+        if not has_paid and any(is_youtube_ip_throttled(err) for err in errors):
+            base_err += (
+                "\nHint: Free YouTube captions were throttled on this IP (common on cloud/VPS/proxy IPs).\n"
+                "  • Recommended fallback (25 free videos/mo, only used when free captions fail):\n"
+                f"    Get a free key at {YOUTUBE_TRANSCRIPT_IO_SIGNUP_URL}, then run `brief config`\n"
+                "    or add YOUTUBE_TRANSCRIPT_API_KEY=<key> to ~/.awesome-builder-brief/.env\n"
+                "  • Or switch to a residential IP / set HTTPS_PROXY in ~/.awesome-builder-brief/.env"
+            )
+        raise TranscriptError(base_err)
 
     description = str(meta.get("description") or "")
     chapters = meta.get("chapters")

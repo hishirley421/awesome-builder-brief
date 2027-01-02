@@ -34,6 +34,7 @@ from builder_brief.config import (
     DEFAULT_USER_DIR,
     apply_user_env,
     load_config,
+    load_env_file,
     load_prompts,
     prune_configured_local_artifacts,
     resolve_retention_days,
@@ -148,12 +149,16 @@ def prepare_yt_payload(
     retention_days = resolve_retention_days(eff_cfg)
     prune_configured_local_artifacts(eff_cfg, user_dir=u_dir, now=now)
 
-    env_map = env if env is not None else os.environ
-    resolved_paid = (
-        paid_api_key
-        if paid_api_key is not None
-        else (env_map.get("YOUTUBE_TRANSCRIPT_API_KEY") or os.environ.get("YOUTUBE_TRANSCRIPT_API_KEY") or "")
-    ).strip()
+    if paid_api_key is not None:
+        resolved_paid = paid_api_key.strip()
+    elif env is not None:
+        resolved_paid = (env.get("YOUTUBE_TRANSCRIPT_API_KEY") or "").strip()
+    else:
+        resolved_paid = (
+            os.environ.get("YOUTUBE_TRANSCRIPT_API_KEY")
+            or load_env_file(u_dir / ".env").get("YOUTUBE_TRANSCRIPT_API_KEY")
+            or ""
+        ).strip()
 
     tx_data = fetch_transcript(
         url_or_id,
@@ -1446,6 +1451,10 @@ def run_auto(
     live: bool = False,
     url: str | None = None,
     include_weekly: bool = False,
+    window_override: str | None = None,
+    since_override: str | None = None,
+    days_override: int | None = None,
+    prefer_free: bool = True,
     repo_root: Path | None = None,
     env: dict[str, str] | None = None,
     outcome: dict[str, Any] | None = None,
@@ -1483,13 +1492,27 @@ def run_auto(
         _emit_progress(8, f"Fetching live signals ({target_norm})")
     try:
         if target_norm == "x":
-            payload = prepare_x_payload(cfg, user_dir=u_dir, live=live, repo_root=repo_root)
+            x_kw: dict[str, Any] = {"user_dir": u_dir, "live": live, "repo_root": repo_root}
+            if window_override is not None:
+                x_kw["window_override"] = window_override
+            payload = prepare_x_payload(cfg, **x_kw)
         elif target_norm == "podcast-week":
-            payload = prepare_podcast_week_payload(cfg, user_dir=u_dir, live=live, repo_root=repo_root)
+            if days_override is not None and days_override not in (7, 14):
+                raise ValueError("--days for morning podcast must be 7 or 14")
+            p_kw: dict[str, Any] = {"user_dir": u_dir, "live": live, "repo_root": repo_root}
+            if days_override is not None:
+                p_kw["days_override"] = days_override
+            payload = prepare_podcast_week_payload(cfg, **p_kw)
         elif target_norm == "blog":
-            payload = prepare_blogs_payload(cfg, user_dir=u_dir, live=live, repo_root=repo_root)
+            b_kw: dict[str, Any] = {"user_dir": u_dir, "live": live, "repo_root": repo_root}
+            if days_override is not None:
+                b_kw["days_override"] = days_override
+            payload = prepare_blogs_payload(cfg, **b_kw)
         elif target_norm == "gh-hn":
-            payload = prepare_gh_hn_payload(cfg, user_dir=u_dir, live=live, repo_root=repo_root)
+            g_kw: dict[str, Any] = {"user_dir": u_dir, "live": live, "repo_root": repo_root}
+            if since_override is not None:
+                g_kw["since_override"] = since_override
+            payload = prepare_gh_hn_payload(cfg, **g_kw)
         elif target_norm == "morning":
             payload = prepare_morning_payload(
                 cfg,
@@ -1511,7 +1534,7 @@ def run_auto(
         else:
             payload = prepare_yt_payload(
                 str(url).strip(),
-                prefer_free=True,
+                prefer_free=prefer_free,
                 user_dir=u_dir,
                 repo_root=repo_root,
                 cfg=cfg,

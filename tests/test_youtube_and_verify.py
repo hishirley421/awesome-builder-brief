@@ -670,6 +670,55 @@ Production failure modes.
         self.assertNotIn(basic_key, json_err)
         self.assertIn("***", json_err)
 
+    def test_ip_throttled_free_failure_gives_actionable_remediation_without_boilerplate(self) -> None:
+        from builder_brief.youtube_transcript import TranscriptError, fetch_transcript
+
+        vid = "ipBlock1234"
+        noisy_ip_block = (
+            "Could not retrieve a transcript for the video https://www.youtube.com/watch?v=ipBlock1234! "
+            "This is most likely caused by:\n\n"
+            "YouTube is blocking requests from your IP. This usually is due to one of the following reasons:\n"
+            "- You have done too many requests and your IP has been blocked by YouTube\n"
+            "2. (NOT RECOMMENDED) If you authenticate your requests using cookies...\n"
+            "please create an issue at https://github.com/jdepoix/youtube-transcript-api/issues"
+        )
+        watch_html = _make_watch_html(video_id=vid, title="Throttle Test", duration_seconds=600)
+        session = MagicMock()
+        session.get.return_value = _make_http_resp(200, text=watch_html)
+
+        api_instance = MagicMock()
+        api_instance.list.side_effect = RuntimeError(noisy_ip_block)
+        api_cls = MagicMock(return_value=api_instance)
+        del api_cls.list_transcripts
+
+        # 1. No paid fallback configured -> concise cause + youtube-transcript.io (25 free) + brief config hint; no cookie/issue wall
+        with patch("builder_brief.youtube_transcript.get_thread_session", return_value=session), patch(
+            "builder_brief.youtube_transcript.YouTubeTranscriptApi", api_cls
+        ):
+            with self.assertRaises(TranscriptError) as ctx_free:
+                fetch_transcript(vid, prefer_free=True, paid_api_key="")
+        msg_free = str(ctx_free.exception)
+        self.assertIn("https://www.youtube-transcript.io", msg_free)
+        self.assertIn("25 free", msg_free.lower())
+        self.assertIn("brief config", msg_free)
+        self.assertIn("YOUTUBE_TRANSCRIPT_API_KEY", msg_free)
+        self.assertIn("HTTPS_PROXY", msg_free)
+        self.assertNotIn("jdepoix/youtube-transcript-api/issues", msg_free)
+        self.assertNotIn("using cookies", msg_free.lower())
+
+        # 2. Paid fallback configured and ALSO fails (401) -> reports redacted paid error without asking to register a new free key
+        secret_key = "yt_paid_invalid_secret_777"
+        session.post.return_value = _make_http_resp(401, text=f"Invalid key {secret_key}")
+        with patch("builder_brief.youtube_transcript.get_thread_session", return_value=session), patch(
+            "builder_brief.youtube_transcript.YouTubeTranscriptApi", api_cls
+        ):
+            with self.assertRaises(TranscriptError) as ctx_paid:
+                fetch_transcript(vid, prefer_free=True, paid_api_key=secret_key)
+        msg_paid = str(ctx_paid.exception)
+        self.assertIn("HTTP 401", msg_paid)
+        self.assertNotIn(secret_key, msg_paid)
+        self.assertNotIn("Get a free key", msg_paid)
+
 
 if __name__ == "__main__":
     unittest.main()

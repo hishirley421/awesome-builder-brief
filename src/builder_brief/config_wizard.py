@@ -1161,6 +1161,101 @@ def _configure_detected_engine(
     return env_updates, f"{engine.label} ({chosen_model}{effort_note})"
 
 
+def _build_youtube_fallback_menu(existing_yt_key: str) -> tuple[str, list[MenuOption]]:
+    """Build compact YouTube fallback menu options that fit standard 80-column terminals without truncation."""
+    title = "Optional — YouTube Transcript Fallback"
+    if existing_yt_key.strip():
+        return title, [
+            MenuOption(
+                value="__keep__",
+                label="Keep existing YOUTUBE_TRANSCRIPT_API_KEY",
+                hint="Fallback only",
+            ),
+            MenuOption(
+                value="__set__",
+                label="Replace YOUTUBE_TRANSCRIPT_API_KEY",
+                hint="25 free/mo fallback",
+            ),
+            MenuOption(
+                value="__remove__",
+                label="Remove YOUTUBE_TRANSCRIPT_API_KEY",
+                hint="Delete from .env",
+            ),
+        ]
+    return title, [
+        MenuOption(
+            value="__skip__",
+            label="Skip (free YouTube captions only)",
+            hint="Works on residential IPs",
+        ),
+        MenuOption(
+            value="__set__",
+            label="Set YOUTUBE_TRANSCRIPT_API_KEY",
+            hint="Recommended · 25 free/mo fallback",
+        ),
+    ]
+
+
+def _configure_youtube_transcript_fallback(
+    eff_env: Mapping[str, str],
+    *,
+    input_stream: Any,
+    output_stream: Any,
+    color: bool,
+) -> tuple[dict[str, str | None], str] | None:
+    """Optional `brief deep` YouTube transcript fallback configuration (zero-key safe)."""
+    existing_yt_key = (eff_env.get("YOUTUBE_TRANSCRIPT_API_KEY") or "").strip()
+    title, opts = _build_youtube_fallback_menu(existing_yt_key)
+    output_stream.write(
+        _style(
+            "For `brief deep`: free captions run first; youtube-transcript.io (25 free/mo) is fallback only.\n",
+            "2",
+            color=color,
+        )
+    )
+    output_stream.flush()
+
+    picked = select_option(
+        title,
+        opts,
+        default_index=0,
+        input_stream=input_stream,
+        output_stream=output_stream,
+        color=color,
+    )
+    if picked is None:
+        return None
+
+    choice = opts[picked].value
+    if choice == "__skip__":
+        return {}, "free captions only (optional fallback skipped)"
+    if choice == "__keep__":
+        return {}, "free first + youtube-transcript.io fallback (configured)"
+    if choice == "__remove__":
+        return {"YOUTUBE_TRANSCRIPT_API_KEY": None}, "free captions only (fallback key removed)"
+
+    output_stream.write(
+        _style(
+            "  Get a free API key (25 free videos/mo) at https://www.youtube-transcript.io\n"
+            "  Only consumed by `brief deep` when free YouTube captions are blocked or fail.\n",
+            "2",
+            color=color,
+        )
+    )
+    output_stream.flush()
+    entered_key = _prompt_required_secret(
+        "Paste YOUTUBE_TRANSCRIPT_API_KEY (q=cancel)",
+        input_stream=input_stream,
+        output_stream=output_stream,
+    )
+    if not entered_key:
+        return None
+    return (
+        {"YOUTUBE_TRANSCRIPT_API_KEY": entered_key},
+        "free first + youtube-transcript.io fallback (configured)",
+    )
+
+
 def run_config_wizard(
     user_dir: Path,
     *,
@@ -1168,7 +1263,7 @@ def run_config_wizard(
     output_stream: Any = None,
     env: Mapping[str, str] | None = None,
 ) -> int:
-    """Run the 4-step interactive `brief config` wizard without mutating files on cancel."""
+    """Run the interactive `brief config` wizard without mutating files on cancel."""
     in_stream = sys.stdin if input_stream is None else input_stream
     out_stream = sys.stdout if output_stream is None else output_stream
     use_color = supports_color(out_stream)
@@ -1403,6 +1498,18 @@ def run_config_wizard(
                     return _cancel(0)
                 env_updates, engine_summary = configured
 
+        # Optional YouTube Transcript Fallback (`brief deep`)
+        yt_configured = _configure_youtube_transcript_fallback(
+            eff_env,
+            input_stream=in_stream,
+            output_stream=out_stream,
+            color=use_color,
+        )
+        if yt_configured is None:
+            return _cancel(0)
+        yt_env_updates, yt_summary = yt_configured
+        env_updates.update(yt_env_updates)
+
         # Atomic commit only after every step completes cleanly
         cfg["language"] = chosen_lang
         cfg["timezone"] = chosen_tz
@@ -1418,6 +1525,7 @@ def run_config_wizard(
             f"  Language : {chosen_lang}\n"
             f"  Timezone : {chosen_tz}\n"
             f"  AI Engine: {engine_summary}\n"
+            f"  YouTube  : {yt_summary}\n"
             f"  Files    : {cfg_display} & {env_display}\n"
             "\nNext: run `brief doctor` to verify live health & connectivity.\n"
         )

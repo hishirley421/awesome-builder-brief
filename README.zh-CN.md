@@ -164,7 +164,7 @@ source .venv/bin/activate
 
 # 3. 体验欢迎页、运行键盘交互配置向导、一键实时体检与预览排版示例
 brief
-brief config                      # 交互向导：语言、时区、本地 AI 订阅 / API Key、模型与思考深度
+brief config                      # 交互向导：语言、时区、本地 AI 订阅 / API Key 与可选 YouTube 字幕兜底
 brief doctor                      # 默认并发实时扫描：配置、新版检测、本地 AI 引擎与在线连通性
 brief morning --demo              # 预览早报终端排版（通过管道或重定向可输出纯标准 Markdown）
 brief deep --demo                 # 预览播客深度导读排版（加 blog 可预览技术博客精读示例）
@@ -176,11 +176,11 @@ brief update                      # 后续一键快进更新本地仓库与依�
 | `brief morning [scope]` | 生成或 `--demo` 预览统一早报（或指定 `x` / `gh-hn` / `blog` / `podcast`），凿墙小人实时同步流式写稿进度 |
 | `brief deep [<url_or_id>]` | 深度导读 YouTube 视频或技术博客（直接回车可免引号粘贴 URL，规避 `zsh` 转义坑；支持 `--demo`） |
 | `brief source <add\|delete> [<url>]` | 按 URL 添加自定义 YouTube 频道 / RSS 博客，或删除自定义源 / 禁用默认源（再次 `add` 自动恢复） |
-| `brief config [show\|set]` | 启动 4 步键盘交互向导（默认）、查看配置面板（`show [--json]`），或按 Schema 更新单项配置（`set`） |
+| `brief config [show\|set]` | 启动键盘交互配置向导（默认）、查看配置面板（`show [--json]`），或按 Schema 更新单项配置（`set`） |
 | `brief doctor` | 默认并发实时体检：Python、配置、新版检测、本地 AI 引擎登录态、密钥、LLM 端点及公共源 / YouTube 字幕连通性 |
 | `brief update [--check]` | 检查新版本或安全快进更新本地 git 仓库（`--ff-only`，依赖变更时自动重装 `.venv`） |
 
-> **零密钥云端公共源 vs. 独立 CLI 写稿与 BYOK**：默认起始信源（X、YouTube、博客 RSS 与 GitHub & HN）完全免费（`$0`，直读托管 `feeds` 公共源）。运行 `brief config` 可自动扫描本机已登录的 Agent CLI，或选择 8 家主流厂商 API Key（Google、Anthropic、OpenAI、xAI、Kimi、Z.ai、DeepSeek、MiniMax 及自定义接口），支持实时拉取模型、按家族联动 Thinking Effort 与国内备用端点自动切换；未配置模型或密钥时，`brief morning` 自动 0 密钥直读当日**云端实时信号雷达**（只读不污染账本）。如需换自己的 X List 实时抓 X，再于 `~/.awesome-builder-brief/.env` 填入 `SOCIALDATA_API_KEY`（约 `$3–4/月`）或 `X_BEARER_TOKEN`。
+> **零密钥云端公共源 vs. 独立 CLI 写稿与 BYOK**：默认起始信源（X、YouTube、博客 RSS 与 GitHub & HN）完全免费（`$0`，直读托管 `feeds` 公共源；Step 1 播客清单仅使用元数据，不消耗字幕额度）。运行 `brief config` 可自动扫描本机已登录的 Agent CLI，或选择 8 家主流厂商 API Key（Google、Anthropic、OpenAI、xAI、Kimi、Z.ai、DeepSeek、MiniMax 及自定义接口），支持实时拉取模型、按家族联动 Thinking Effort、国内备用端点自动切换，以及可选配置 `YOUTUBE_TRANSCRIPT_API_KEY`（`youtube-transcript.io` 每月 25 条免费额度，仅在 `brief deep` 免费字幕失败时兜底消费）；未配置模型或密钥时，`brief morning` 自动 0 密钥直读当日**云端实时信号雷达**（只读不污染账本）。如需换自己的 X List 实时抓 X，再于 `~/.awesome-builder-brief/.env` 填入 `SOCIALDATA_API_KEY`（约 `$3–4/月`）或 `X_BEARER_TOKEN`。
 
 > **中国大陆网络与代理说明**：`brief morning` 直连 GitHub 托管公共源，无需代理即可开箱；仅在使用 `brief deep` 拉取 YouTube 字幕时，国内网络需配置本地代理（`HTTPS_PROXY` / `HTTP_PROXY` 或开启系统 TUN 模式）。如遇拉取异常，运行 `brief doctor` 即可一键区分本地代理超时与云主机 IP 限流。
 

@@ -100,8 +100,8 @@ class TestConfigWizard(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             u_dir = Path(tmp) / "user"
-            # Run 1: select zh (1), accept detected TZ (""), pick agy (""), pick follow CLI default ("") -> skips Step 4
-            in_default = io.StringIO("1\n\n\n\n")
+            # Run 1: select zh (1), accept detected TZ (""), pick agy (""), pick follow CLI default (""), skip YT fallback ("")
+            in_default = io.StringIO("1\n\n\n\n\n")
             out_default = io.StringIO()
             with mock.patch("builder_brief.config_wizard.detect_local_timezone", return_value="Asia/Shanghai"), mock.patch(
                 "builder_brief.config_wizard.discover_local_engines", return_value=fake_engines
@@ -128,8 +128,8 @@ class TestConfigWizard(unittest.TestCase):
             self.assertIn("efforts: low / medium / high / xhigh", out_default.getvalue())
             self.assertIn("efforts: low / medium / high", out_default.getvalue())
 
-            # Run 2: pick Gemini Carbon (3) -> Step 4 ONLY offers low/medium/high (NO xhigh!), pick high (3) -> exact ID, NO --effort
-            in_carbon = io.StringIO("\n\n1\n3\n3\n")
+            # Run 2: pick Gemini Carbon (3) -> Step 4 ONLY offers low/medium/high (NO xhigh!), pick high (3), skip YT fallback ("")
+            in_carbon = io.StringIO("\n\n1\n3\n3\n\n")
             out_carbon = io.StringIO()
             with mock.patch("builder_brief.config_wizard.discover_local_engines", return_value=fake_engines), mock.patch(
                 "builder_brief.config_wizard.fetch_cli_models",
@@ -148,8 +148,8 @@ class TestConfigWizard(unittest.TestCase):
             step4_part = out_carbon.getvalue().split("Step 4/4")[-1]
             self.assertNotIn("xhigh", step4_part)
 
-            # Run 3: pick Gemini Helium (4) -> pick xhigh (2) -> maps to exact irregular ID gemini-4-helium-xhigh
-            in_helium = io.StringIO("\n\n1\n4\n2\n")
+            # Run 3: pick Gemini Helium (4) -> pick xhigh (2) -> maps to exact irregular ID, skip YT fallback ("")
+            in_helium = io.StringIO("\n\n1\n4\n2\n\n")
             out_helium = io.StringIO()
             with mock.patch("builder_brief.config_wizard.discover_local_engines", return_value=fake_engines), mock.patch(
                 "builder_brief.config_wizard.fetch_cli_models",
@@ -167,8 +167,8 @@ class TestConfigWizard(unittest.TestCase):
                 f"{agy_base} --model gemini-4-helium-xhigh",
             )
 
-            # Run 4: pick Orchestrator (Neon) (5) -> fixed effort, skips Step 4 completely
-            in_orch = io.StringIO("\n\n1\n5\n")
+            # Run 4: pick Orchestrator (Neon) (5) -> fixed effort, skips Step 4 completely, skip YT fallback ("")
+            in_orch = io.StringIO("\n\n1\n5\n\n")
             out_orch = io.StringIO()
             with mock.patch("builder_brief.config_wizard.discover_local_engines", return_value=fake_engines), mock.patch(
                 "builder_brief.config_wizard.fetch_cli_models",
@@ -191,9 +191,9 @@ class TestConfigWizard(unittest.TestCase):
         ds_secret = "sk-" + "deepseek-test-12345"
         with tempfile.TemporaryDirectory() as tmp:
             u_dir = Path(tmp) / "user"
-            # Language: 2 (en), TZ: "" (UTC), Provider: 7 (DeepSeek), Key, Model: 2 (deepseek-v4-pro), Effort: 4 (high)
+            # Language: 2 (en), TZ: "" (UTC), Provider: 7 (DeepSeek), Key, Model: 2 (deepseek-v4-pro), Effort: 4 (high), YT fallback: "" (skip)
             # DeepSeek V4 efforts: 1=Follow default, 2=none, 3=low, 4=high, 5=max
-            inp = io.StringIO(f"2\n\n7\n{ds_secret}\n2\n4\n")
+            inp = io.StringIO(f"2\n\n7\n{ds_secret}\n2\n4\n\n")
             out = io.StringIO()
             with mock.patch("builder_brief.config_wizard.detect_local_timezone", return_value="UTC"), mock.patch(
                 "builder_brief.config_wizard.discover_local_engines", return_value=[]
@@ -229,9 +229,9 @@ class TestConfigWizard(unittest.TestCase):
             # Step 1: lang=2 (en), tz="America/Los_Angeles"
             # Step 2: 9 (Custom API Key / Base URL), protocol=1 (openai), base_url, api_key
             # Step 3: fetch_rest_models returns [] -> manual model "my-custom-model"
-            # Step 4: effort=1 (Follow default)
+            # Step 4: effort=1 (Follow default), Optional YT fallback: "" (skip)
             inp_custom = io.StringIO(
-                f"2\nAmerica/Los_Angeles\n9\n1\nhttps://llm.internal.example/v1\n{custom_key}\nmy-custom-model\n1\n"
+                f"2\nAmerica/Los_Angeles\n9\n1\nhttps://llm.internal.example/v1\n{custom_key}\nmy-custom-model\n1\n\n"
             )
             out_custom = io.StringIO()
             with mock.patch("builder_brief.config_wizard.discover_local_engines", return_value=[]), mock.patch(
@@ -251,8 +251,8 @@ class TestConfigWizard(unittest.TestCase):
             self.assertEqual(env1["LLM_MODEL"], "my-custom-model")
             self.assertNotIn("LLM_REASONING_EFFORT", env1)
 
-            # Now switch to 0-key Live Cloud Signal Radar (option 10) -> clears AGENT_CMD & LLM_* keys
-            inp_radar = io.StringIO("1\n\n10\n")
+            # Now switch to 0-key Live Cloud Signal Radar (option 10), skip YT fallback ("") -> clears AGENT_CMD & LLM_* keys
+            inp_radar = io.StringIO("1\n\n10\n\n")
             out_radar = io.StringIO()
             with mock.patch("builder_brief.config_wizard.discover_local_engines", return_value=[]):
                 rc2 = config_wizard.run_config_wizard(
@@ -384,6 +384,7 @@ class TestConfigWizard(unittest.TestCase):
                 f"{key_ok}\n"                # valid API key
                 "my-model\n"                 # manual model
                 "1\n"                        # default effort
+                "\n"                         # skip optional YT fallback
             )
             out_retry = io.StringIO()
             with mock.patch("builder_brief.config_wizard.discover_local_engines", return_value=[]), mock.patch(
@@ -455,7 +456,7 @@ class TestConfigWizard(unittest.TestCase):
                 )
 
             # 1. DeepSeek with doubled 70-char key -> rejected with "pasted twice" hint -> valid key succeeds
-            inp_ds = io.StringIO(f"1\nUTC\n7\n{doubled_bad}\n{good_half}\n2\n1\n")
+            inp_ds = io.StringIO(f"1\nUTC\n7\n{doubled_bad}\n{good_half}\n2\n1\n\n")
             out_ds = io.StringIO()
             with mock.patch("builder_brief.config_wizard.discover_local_engines", return_value=[]), mock.patch(
                 "builder_brief.config_wizard.probe_rest_models", side_effect=_fake_probe
@@ -474,7 +475,7 @@ class TestConfigWizard(unittest.TestCase):
 
             # 2. Kimi CN key auto-resolves LLM_BASE_URL to https://api.moonshot.cn/v1; kimi-k2.5 has fixed effort -> skips Step 4
             kimi_key = "sk-" + ("b" * 32)
-            inp_km = io.StringIO(f"1\n\n5\n{kimi_key}\n1\n")
+            inp_km = io.StringIO(f"1\n\n5\n{kimi_key}\n1\n\n")
             out_km = io.StringIO()
             with mock.patch("builder_brief.config_wizard.discover_local_engines", return_value=[]), mock.patch(
                 "builder_brief.config_wizard.probe_rest_models", side_effect=_fake_probe
@@ -487,6 +488,82 @@ class TestConfigWizard(unittest.TestCase):
             self.assertEqual(env_km["LLM_BASE_URL"], "https://api.moonshot.cn/v1")
             self.assertEqual(env_km["LLM_MODEL"], "kimi-k2.5")
             self.assertNotIn("LLM_REASONING_EFFORT", env_km)
+
+    def test_wizard_optional_youtube_transcript_fallback_set_keep_replace_remove_and_cancel(self) -> None:
+        yt_key_1 = "ytio_" + "first_secret_123456"
+        yt_key_2 = "ytio_" + "second_secret_654321"
+        with tempfile.TemporaryDirectory() as tmp:
+            u_dir = Path(tmp) / "user"
+
+            # 1. Fresh setup: choose 0-key radar (10), pick option 2 (Set YOUTUBE_TRANSCRIPT_API_KEY) + paste key
+            inp_set = io.StringIO(f"1\nUTC\n10\n2\n{yt_key_1}\n")
+            out_set = io.StringIO()
+            with mock.patch("builder_brief.config_wizard.discover_local_engines", return_value=[]):
+                rc1 = config_wizard.run_config_wizard(u_dir, input_stream=inp_set, output_stream=out_set, env={"PATH": ""})
+            self.assertEqual(rc1, 0, msg=out_set.getvalue())
+            out_text_1 = out_set.getvalue()
+            self.assertIn("25 free", out_text_1.lower())
+            self.assertIn("youtube-transcript.io", out_text_1.lower())
+            self.assertNotIn(yt_key_1, out_text_1)
+            self.assertNotIn(yt_key_1, (u_dir / "config.json").read_text(encoding="utf-8"))
+            self.assertEqual(config.load_env_file(u_dir / ".env").get("YOUTUBE_TRANSCRIPT_API_KEY"), yt_key_1)
+
+            # 2. Re-run: option 1 defaults to Keep existing key
+            inp_keep = io.StringIO("\n\n10\n\n")
+            out_keep = io.StringIO()
+            with mock.patch("builder_brief.config_wizard.discover_local_engines", return_value=[]):
+                rc2 = config_wizard.run_config_wizard(u_dir, input_stream=inp_keep, output_stream=out_keep, env={"PATH": ""})
+            self.assertEqual(rc2, 0, msg=out_keep.getvalue())
+            self.assertIn("keep existing", out_keep.getvalue().lower())
+            self.assertEqual(config.load_env_file(u_dir / ".env").get("YOUTUBE_TRANSCRIPT_API_KEY"), yt_key_1)
+
+            # 3. Cancel ('q') at YouTube step leaves existing config.json & .env untouched
+            prev_cfg = (u_dir / "config.json").read_text(encoding="utf-8")
+            prev_env = (u_dir / ".env").read_text(encoding="utf-8")
+            inp_cancel = io.StringIO("2\nAmerica/New_York\n10\nq\n")
+            out_cancel = io.StringIO()
+            with mock.patch("builder_brief.config_wizard.discover_local_engines", return_value=[]):
+                rc_c = config_wizard.run_config_wizard(
+                    u_dir, input_stream=inp_cancel, output_stream=out_cancel, env={"PATH": ""}
+                )
+            self.assertEqual(rc_c, 0)
+            self.assertIn("Configuration cancelled", out_cancel.getvalue())
+            self.assertEqual((u_dir / "config.json").read_text(encoding="utf-8"), prev_cfg)
+            self.assertEqual((u_dir / ".env").read_text(encoding="utf-8"), prev_env)
+
+            # 4. Replace key (option 2)
+            inp_rep = io.StringIO(f"\n\n10\n2\n{yt_key_2}\n")
+            out_rep = io.StringIO()
+            with mock.patch("builder_brief.config_wizard.discover_local_engines", return_value=[]):
+                rc3 = config_wizard.run_config_wizard(u_dir, input_stream=inp_rep, output_stream=out_rep, env={"PATH": ""})
+            self.assertEqual(rc3, 0, msg=out_rep.getvalue())
+            self.assertEqual(config.load_env_file(u_dir / ".env").get("YOUTUBE_TRANSCRIPT_API_KEY"), yt_key_2)
+            self.assertNotIn(yt_key_2, out_rep.getvalue())
+
+            # 5. Remove saved key (option 3)
+            inp_rm = io.StringIO("\n\n10\n3\n")
+            out_rm = io.StringIO()
+            with mock.patch("builder_brief.config_wizard.discover_local_engines", return_value=[]):
+                rc4 = config_wizard.run_config_wizard(u_dir, input_stream=inp_rm, output_stream=out_rm, env={"PATH": ""})
+            self.assertEqual(rc4, 0, msg=out_rm.getvalue())
+            self.assertNotIn("YOUTUBE_TRANSCRIPT_API_KEY", config.load_env_file(u_dir / ".env"))
+
+            # 6. Verify YouTube fallback menu options render without '…' truncation even in a standard 80-col terminal
+            from builder_brief.terminal_ui import strip_ansi
+
+            for existing in ("", yt_key_1):
+                title, opts = config_wizard._build_youtube_fallback_menu(existing)
+                buf = io.StringIO()
+                config_wizard._render_tty_menu(
+                    buf,
+                    title,
+                    opts,
+                    cursor=1,
+                    color=True,
+                    terminal_size=(80, 24),
+                )
+                rendered = strip_ansi(buf.getvalue())
+                self.assertNotIn("…", rendered, msg=f"Truncated at 80 cols:\n{rendered}")
 
 
 if __name__ == "__main__":

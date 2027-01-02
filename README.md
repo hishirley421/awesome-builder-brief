@@ -164,7 +164,7 @@ source .venv/bin/activate
 
 # 3. Explore, run the interactive setup wizard, verify live health & preview formatted output
 brief
-brief config                      # keyboard wizard: language, TZ, AI CLI/API key, model & effort
+brief config                      # keyboard wizard: language, TZ, AI CLI/API key & optional YT fallback
 brief doctor                      # live concurrent scan: config, AI engines, updates & connectivity
 brief morning --demo              # preview Morning Brief layout (pipe or redirect for pure Markdown)
 brief deep --demo                 # preview podcast deep-nav layout (pass `blog` for blog deep-dive)
@@ -176,11 +176,11 @@ brief update                      # safely fast-forward this git clone anytime (
 | `brief morning [scope]` | Run or `--demo` the unified Morning Brief (or `x` / `gh-hn` / `blog` / `podcast`) with live Wall Breaker streaming progress |
 | `brief deep [<url_or_id>]` | Deep-dive a YouTube video or engineering blog URL (omit URL to paste interactively without `zsh` quotes, or pass `--demo`) |
 | `brief source <add\|delete> [<url>]` | Add custom YouTube channel / RSS blog URLs, or delete custom / disable starter sources by URL (re-adding restores) |
-| `brief config [show\|set]` | Launch the 4-step interactive keyboard wizard (default), inspect boxed config (`show [--json]`), or update a key (`set`) |
+| `brief config [show\|set]` | Launch the interactive keyboard setup wizard (default), inspect boxed config (`show [--json]`), or update a key (`set`) |
 | `brief doctor` | Live concurrent health scan: Python, config, release updates, local AI engines, keys, LLM endpoint & feed/YouTube caption connectivity |
 | `brief update [--check]` | Check for new releases or safely fast-forward this git clone (`--ff-only`, auto-reinstalls `.venv` if dependencies change) |
 
-> **Zero-Key Cloud Feeds vs. Standalone CLI Drafting & BYOK**: Starter sources (X, YouTube, Blog RSS, and GitHub & HN) run free (`$0`) via the rolling central `feeds` branch. Run `brief config` to pick a signed-in local Agent CLI or an API key from 8 mainstream providers (Google, Anthropic, OpenAI, xAI, Kimi, Z.ai, DeepSeek, MiniMax, plus custom endpoints) with live model discovery and per-family Thinking Effort. When no engine or key is configured, `brief morning` renders today's read-only **Live Cloud Signal Radar** at `$0`. To track your own X List live, add `SOCIALDATA_API_KEY` (~`$3–4/mo`) or `X_BEARER_TOKEN` in `~/.awesome-builder-brief/.env`.
+> **Zero-Key Cloud Feeds vs. Standalone CLI Drafting & BYOK**: Starter sources (X, YouTube, Blog RSS, and GitHub & HN) run free (`$0`) via the rolling central `feeds` branch (Step-1 podcast shortlists are metadata-only, zero transcript quota spent). Run `brief config` to pick a signed-in local Agent CLI or an API key from 8 mainstream providers (Google, Anthropic, OpenAI, xAI, Kimi, Z.ai, DeepSeek, MiniMax, plus custom endpoints) with live model discovery, per-family Thinking Effort, and an optional `YOUTUBE_TRANSCRIPT_API_KEY` fallback (`youtube-transcript.io`, 25 free videos/mo — only consumed by `brief deep` when free captions fail). When no engine or key is configured, `brief morning` renders today's read-only **Live Cloud Signal Radar** at `$0`. To track your own X List live, add `SOCIALDATA_API_KEY` (~`$3–4/mo`) or `X_BEARER_TOKEN` in `~/.awesome-builder-brief/.env`.
 
 ---
 
