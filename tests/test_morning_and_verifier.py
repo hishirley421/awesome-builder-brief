@@ -261,18 +261,29 @@ class MorningAndVerifierTests(unittest.TestCase):
                 self.assertIn("simonwillison.net/2026/dec/21/claude-5-6", blog_sent.lower())
                 self.assertNotIn("borischerny.com", blog_sent.lower())
 
-                # 4. Sunday after Saturday ran in same ISO week -> skips weekly automatically
+                # Drafted podcast video_id was recorded into podcast_sent_ids.json
+                pod_sent = json.loads((u_dir / "state" / "podcast_sent_ids.json").read_text(encoding="utf-8"))
+                self.assertIn("ZEheHVY89Iw", pod_sent.get("2026-12-26", []))
+
+                # 4. Sunday after Saturday ran in same ISO week -> enters incremental weekly mode:
+                # Saturday's podcast ZEheHVY89Iw is deduped out (0 remaining -> podcast=None),
+                # while undrafted blog borischerny still surfaces as #1
                 sun_after_sat = feed_client.prepare_morning_payload(
                     cfg=cfg,
                     user_dir=u_dir,
                     repo_root=REPO_ROOT,
                     now=sun_dt,
                 )
-                self.assertFalse(sun_after_sat["included_weekly"])
+                self.assertTrue(sun_after_sat["included_weekly"])
                 self.assertIsNone(sun_after_sat["podcast"])
-                self.assertIsNone(sun_after_sat["blog"])
+                self.assertIsNotNone(sun_after_sat["blog"])
+                self.assertEqual([it["blog_id"] for it in sun_after_sat["blog"]["items"]], ["borischerny"])
+                self.assertEqual([e["index"] for e in sun_after_sat["deep_dive_index"]], [1])
+                self.assertEqual(sun_after_sat["deep_dive_index"][0]["kind"], "blog")
+                self.assertNotIn("=== SECTION: WEEKLY PODCAST HIGHLIGHTS (METADATA-ONLY) ===", sun_after_sat["context_text"])
+                self.assertIn("=== SECTION: WEEKLY ENGINEERING BLOGS ===", sun_after_sat["context_text"])
 
-                # 5. Force flag include_weekly=True works on any day (Wednesday AND Sunday after Saturday)
+                # 5. Force flag include_weekly=True uses the same uniform incremental dedup on any day
                 wed_forced = feed_client.prepare_morning_payload(
                     cfg=cfg,
                     include_weekly=True,
@@ -281,17 +292,59 @@ class MorningAndVerifierTests(unittest.TestCase):
                     now=wed_dt,
                 )
                 self.assertTrue(wed_forced["included_weekly"])
-                self.assertIsNotNone(wed_forced["podcast"])
+                self.assertIsNone(wed_forced["podcast"])
                 self.assertIsNotNone(wed_forced["blog"])
+                self.assertEqual([it["blog_id"] for it in wed_forced["blog"]["items"]], ["borischerny"])
 
-                sun_forced = feed_client.prepare_morning_payload(
+                # Record the remaining borischerny blog -> now BOTH podcasts and blogs have 0 unsent items
+                sun_draft = (
+                    "# Morning Brief · 2026-12-27\n\n"
+                    "## Weekly Blog Shortlist\n\n"
+                    "| # | Blog | Title | Published |\n"
+                    "| :--- | :--- | :--- | ---: |\n"
+                    "| 1 | Boris\u00a0Cherny | [We are entering the software singularity](https://borischerny.com/ai/2026/12/21/software-singularity.html) | 2026\u201112\u201121 |\n"
+                )
+                feed_client.record_morning_digest(
+                    sun_draft,
+                    u_dir / "state",
+                    tz_name="UTC",
+                    now=sun_dt,
+                    included_weekly=True,
+                )
+
+                # With zero unsent podcasts AND zero unsent blogs, Sunday and --include-weekly collapse to included_weekly=False
+                sun_all_sent = feed_client.prepare_morning_payload(
+                    cfg=cfg,
+                    user_dir=u_dir,
+                    repo_root=REPO_ROOT,
+                    now=sun_dt,
+                )
+                self.assertFalse(sun_all_sent["included_weekly"])
+                self.assertIsNone(sun_all_sent["podcast"])
+                self.assertIsNone(sun_all_sent["blog"])
+                self.assertEqual(sun_all_sent["deep_dive_index"], [])
+                self.assertNotIn("=== SECTION: WEEKLY PODCAST HIGHLIGHTS (METADATA-ONLY) ===", sun_all_sent["context_text"])
+                self.assertNotIn("=== SECTION: WEEKLY ENGINEERING BLOGS ===", sun_all_sent["context_text"])
+
+                sun_forced_all_sent = feed_client.prepare_morning_payload(
                     cfg=cfg,
                     include_weekly=True,
                     user_dir=u_dir,
                     repo_root=REPO_ROOT,
                     now=sun_dt,
                 )
-                self.assertTrue(sun_forced["included_weekly"])
+                self.assertFalse(sun_forced_all_sent["included_weekly"])
+                self.assertIsNone(sun_forced_all_sent["podcast"])
+                self.assertIsNone(sun_forced_all_sent["blog"])
+
+                # Standalone `brief morning podcast` stays stateless and still returns ZEheHVY89Iw
+                standalone_pod = feed_client.prepare_podcast_week_payload(
+                    cfg=cfg,
+                    user_dir=u_dir,
+                    repo_root=REPO_ROOT,
+                    now=sun_dt,
+                )
+                self.assertEqual([e["video_id"] for e in standalone_pod["episodes"]], ["ZEheHVY89Iw"])
 
             # 6. Fresh user_dir where Saturday was skipped -> Sunday automatically includes all 4
             u_dir_skip = Path(tmp) / "user_skip"
@@ -998,6 +1051,110 @@ class MorningAndVerifierTests(unittest.TestCase):
             self.assertTrue(rec_pod["weekly_delivered"])
             self.assertEqual(rec_pod["last_weekly_iso_week"], "2026-W52")
             self.assertFalse((state_dir / "blog_sent_urls.json").exists())
+            pod_sent_fa = json.loads((state_dir / "podcast_sent_ids.json").read_text(encoding="utf-8"))
+            self.assertEqual(pod_sent_fa.get("2026-12-26"), ["ZEheHVY89Iw"])
+
+    def test_sunday_incremental_podcast_dedup_variants_isolation_and_30d_pruning(self) -> None:
+        from builder_brief import config, feed_client
+
+        sat_dt = datetime(2026, 12, 26, 9, 0, tzinfo=timezone.utc)
+        sun_dt = datetime(2026, 12, 27, 9, 0, tzinfo=timezone.utc)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            u_dir = Path(tmp) / "user"
+            _seed_prompts(u_dir)
+            cfg = config.default_config()
+            config.save_config(cfg, u_dir)
+            state_dir = u_dir / "state"
+            state_dir.mkdir(parents=True, exist_ok=True)
+
+            # Seed an expired >30d entry alongside a fresh entry in podcast_sent_ids.json
+            (state_dir / "podcast_sent_ids.json").write_text(
+                json.dumps(
+                    {
+                        "2026-10-01": ["EXPIRED1234"],
+                        "2026-12-20": ["RECENT12345"],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            loaded = feed_client.load_morning_podcast_state(state_dir, tz_name="UTC", now=sat_dt)
+            self.assertEqual(loaded, {"RECENT12345"})
+            self.assertNotIn("EXPIRED1234", loaded)
+
+            # Draft contains YouTube URLs in 30-Second Scan / X (must NOT be recorded) and varied YouTube URLs in Podcast
+            sat_md = (
+                "# Morning Brief · 2026-12-26\n\n"
+                "## 30-Second Scan\n\n"
+                "- Mentioned clip [ScanClip](https://youtu.be/SCANCLIP123).\n\n"
+                "## X Deep Debates\n\n"
+                "### 1. [FP8 Debate](https://x.com/builder1/status/2001)\n\n"
+                "Embedded tweet demo [Demo](https://www.youtube.com/watch?v=XCLIP123456&t=45).\n\n"
+                "## Weekly Podcast Shortlist\n\n"
+                "| # | Channel | Title | Duration |\n"
+                "| :--- | :--- | :--- | ---: |\n"
+                "| 1 | Dwarkesh\u00a0Patel | [Robotics](https://www.youtube.com/watch?v=ZEheHVY89Iw&t=120) | 1h\u00a010m |\n"
+                "| 2 | Latent\u00a0Space | [Agents](https://m.youtube.com/watch?v=VARIENT9999&si=abc123) | 1h\u00a000m |\n\n"
+                "## Podcast Highlights\n\n"
+                "### 1. [Dwarkesh Patel: Robotics](https://youtu.be/ZEheHVY89Iw)\n\n**Summary:** Notes.\n"
+            )
+            rec = feed_client.record_morning_digest(sat_md, state_dir, tz_name="UTC", now=sat_dt)
+            self.assertIsNotNone(rec.get("podcast"))
+            self.assertEqual(rec["podcast"]["ids_recorded"], 2)
+
+            stored = json.loads((state_dir / "podcast_sent_ids.json").read_text(encoding="utf-8"))
+            self.assertNotIn("2026-10-01", stored)  # >30d pruned on write
+            self.assertIn("2026-12-20", stored)
+            self.assertEqual(stored["2026-12-26"], ["ZEheHVY89Iw", "VARIENT9999"])
+            self.assertNotIn("SCANCLIP123", json.dumps(stored))
+            self.assertNotIn("XCLIP123456", json.dumps(stored))
+
+            # Sunday with 1 old podcast (ZEheHVY89Iw) + 1 brand-new Sunday podcast (NEWPOD00001) and 0 new blogs
+            def _sun_new_pod_get(url: str, **kwargs):
+                doc = _fake_central_get(url, **kwargs)
+                if url.endswith("/feed-podcasts-pool.json"):
+                    doc = json.loads(json.dumps(doc))
+                    doc["videos"].append(
+                        {
+                            "video_id": "NEWPOD00001",
+                            "title": "Sunday Breaking AI Architecture Talk",
+                            "channel_handle": "@dwarkeshpatel",
+                            "channel_id": "UC_dwarkesh_test",
+                            "channel_name": "Dwarkesh Patel",
+                            "url": "https://youtu.be/NEWPOD00001",
+                            "published_at": "2026-12-27T04:00:00+00:00",
+                            "duration_seconds": 3600,
+                            "views": 190000,
+                            "likes": 8000,
+                            "comments": 600,
+                            "description": "Brand new Sunday deep-dive episode.",
+                            "chapters": [{"timestamp": "00:00", "title": "Intro", "start_seconds": 0}],
+                            "channel_baseline": 50000.0,
+                        }
+                    )
+                elif url.endswith("/feed-blogs.json"):
+                    doc = {"generated_at": "2026-12-27T08:00:00+00:00", "items": [], "stats": {}}
+                return doc
+
+            before_bytes = (state_dir / "podcast_sent_ids.json").read_bytes()
+            with patch("builder_brief.feed_client._http_get_json", side_effect=_sun_new_pod_get):
+                sun_payload = feed_client.prepare_morning_payload(
+                    cfg=cfg,
+                    user_dir=u_dir,
+                    repo_root=REPO_ROOT,
+                    now=sun_dt,
+                )
+            # prepare_morning_payload MUST remain strictly read-only
+            self.assertEqual((state_dir / "podcast_sent_ids.json").read_bytes(), before_bytes)
+            self.assertTrue(sun_payload["included_weekly"])
+            self.assertIsNotNone(sun_payload["podcast"])
+            self.assertIsNone(sun_payload["blog"])
+            self.assertEqual([e["video_id"] for e in sun_payload["podcast"]["episodes"]], ["NEWPOD00001"])
+            self.assertEqual(sun_payload["podcast"]["stats"]["dropped_sent"], 1)
+            self.assertEqual(len(sun_payload["deep_dive_index"]), 1)
+            self.assertEqual(sun_payload["deep_dive_index"][0]["video_id"], "NEWPOD00001")
+            self.assertIn("=== SECTION: WEEKLY PODCAST HIGHLIGHTS (METADATA-ONLY) ===", sun_payload["context_text"])
+            self.assertNotIn("=== SECTION: WEEKLY ENGINEERING BLOGS ===", sun_payload["context_text"])
 
 
 if __name__ == "__main__":

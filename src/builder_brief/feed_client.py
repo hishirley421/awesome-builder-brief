@@ -100,6 +100,9 @@ from builder_brief.x_fetcher import (
     record_x_digest,
 )
 from builder_brief.x_providers import resolve_x_credentials
+from builder_brief.youtube_transcript import extract_video_id
+
+PODCAST_SENT_IDS_KEEP_DAYS = 30
 
 _CREATOR_ANALYTICS_KEYS = frozenset(
     {
@@ -404,6 +407,7 @@ def prepare_podcast_week_payload(
     paid_transcript_api_key: str | None = None,
     now: datetime | None = None,
     include_transcripts: bool = False,
+    exclude_video_ids: set[str] | None = None,
 ) -> dict[str, Any]:
     """Prepare weekly/biweekly Podcast shortlist payload (metadata-only by default) via central pool or local BYOK, stripping creator analytics."""
     u_dir = Path(user_dir) if user_dir is not None else DEFAULT_USER_DIR
@@ -514,6 +518,19 @@ def prepare_podcast_week_payload(
         now=now_utc,
     )
 
+    dropped_sent = 0
+    if exclude_video_ids:
+        excluded_norm = {str(v).strip() for v in exclude_video_ids if str(v).strip()}
+        if excluded_norm:
+            unsent_survivors: list[dict[str, Any]] = []
+            for ep in survivors:
+                vid = str(ep.get("video_id") or "").strip() if isinstance(ep, dict) else ""
+                if vid and vid in excluded_norm:
+                    dropped_sent += 1
+                    continue
+                unsent_survivors.append(ep)
+            survivors = unsent_survivors
+
     cache_dir = u_dir / "cache" / "transcripts"
     resolved_paid_tx_key = ""
     if include_transcripts:
@@ -547,6 +564,7 @@ def prepare_podcast_week_payload(
         **extra_stats,
         "mode": mode,
         "days": days,
+        "dropped_sent": dropped_sent,
         "metadata_only": not include_transcripts,
         "transcripts_available": (
             sum(1 for ep in episodes if not ep.get("transcript_unavailable")) if include_transcripts else 0
@@ -868,6 +886,107 @@ def _collect_runtime_secrets(user_dir: Path) -> list[str]:
     return secrets
 
 
+def load_morning_podcast_state(
+    state_dir: Path,
+    *,
+    tz_name: str = "UTC",
+    now: datetime | None = None,
+) -> set[str]:
+    """Strictly read-only read of 30-day podcast_sent_ids.json (scoped to unified `brief morning`)."""
+    base = Path(state_dir)
+    now_dt = (_normalize_utc_now(now) if now is not None else tz_now(tz_name)).astimezone(resolve_tz(tz_name))
+    cutoff = now_dt.date() - timedelta(days=PODCAST_SENT_IDS_KEEP_DAYS)
+
+    sent_ids: set[str] = set()
+    ids_path = base / "podcast_sent_ids.json"
+    if ids_path.is_file():
+        try:
+            raw = json.loads(ids_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raw = {}
+        if isinstance(raw, dict):
+            for date_str, id_list in raw.items():
+                try:
+                    d = datetime.strptime(str(date_str), "%Y-%m-%d").date()
+                except ValueError:
+                    continue
+                if d < cutoff or not isinstance(id_list, list):
+                    continue
+                for raw_id in id_list:
+                    vid = extract_video_id(str(raw_id or "")) or str(raw_id or "").strip()
+                    if vid:
+                        sent_ids.add(vid)
+    return sent_ids
+
+
+def _extract_youtube_video_ids_from_markdown(markdown_text: str) -> list[str]:
+    ids: list[str] = []
+    seen: set[str] = set()
+    in_fence = False
+    fence_marker = ""
+    for line in (markdown_text or "").splitlines():
+        m_fence = _MORNING_FENCE_RE.match(line)
+        if m_fence:
+            marker = m_fence.group(1)
+            if not in_fence:
+                in_fence = True
+                fence_marker = marker
+            elif marker == fence_marker:
+                in_fence = False
+                fence_marker = ""
+            continue
+        if in_fence:
+            continue
+        for url in _MORNING_MD_LINK_RE.findall(line):
+            vid = extract_video_id(url)
+            if vid and vid not in seen:
+                seen.add(vid)
+                ids.append(vid)
+    return ids
+
+
+def record_morning_podcast_ids(
+    markdown_text: str,
+    state_dir: Path,
+    *,
+    tz_name: str = "UTC",
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Commit published YouTube video IDs (30d) atomically AFTER `brief morning` delivery succeeds."""
+    base = Path(state_dir)
+    now_dt = (_normalize_utc_now(now) if now is not None else tz_now(tz_name)).astimezone(resolve_tz(tz_name))
+    today_str = now_dt.strftime("%Y-%m-%d")
+    cutoff = now_dt.date() - timedelta(days=PODCAST_SENT_IDS_KEEP_DAYS)
+
+    video_ids = _extract_youtube_video_ids_from_markdown(markdown_text)
+
+    def _update_ids(cur: dict) -> dict:
+        pruned: dict[str, list[str]] = {}
+        for k, v in cur.items():
+            try:
+                d = datetime.strptime(str(k), "%Y-%m-%d").date()
+            except ValueError:
+                continue
+            if d >= cutoff and isinstance(v, list):
+                pruned[str(k)] = [str(item) for item in v if str(item).strip()]
+        existing = set(pruned.get(today_str, []))
+        merged = list(pruned.get(today_str, []))
+        for vid in video_ids:
+            if vid not in existing:
+                existing.add(vid)
+                merged.append(vid)
+        if merged:
+            pruned[today_str] = merged
+        return pruned
+
+    if video_ids:
+        atomic_json_update(base / "podcast_sent_ids.json", _update_ids)
+    return {
+        "date": today_str,
+        "ids_recorded": len(video_ids),
+    }
+
+
 def _read_morning_state(state_dir: Path) -> dict[str, Any]:
     path = Path(state_dir) / "morning_state.json"
     if not path.is_file():
@@ -968,14 +1087,12 @@ def prepare_morning_payload(
     iso_year, iso_week, iso_weekday = now_local.isocalendar()
     iso_week_str = f"{iso_year}-W{iso_week:02d}"
 
-    morning_state = _read_morning_state(u_dir / "state")
-    last_weekly_iso = str(morning_state.get("last_weekly_iso_week") or "").strip()
     m_cfg = eff_cfg.get("morning") if isinstance(eff_cfg.get("morning"), dict) else {}
     include_on_weekend = bool(m_cfg.get("include_weekly_on_weekend", True))
 
     if include_weekly:
         eff_include_weekly = True
-    elif include_on_weekend and iso_weekday in (6, 7) and last_weekly_iso != iso_week_str:
+    elif include_on_weekend and iso_weekday in (6, 7):
         eff_include_weekly = True
     else:
         eff_include_weekly = False
@@ -1040,6 +1157,7 @@ def prepare_morning_payload(
 
     if want_podcast:
         try:
+            sent_podcast_ids = load_morning_podcast_state(u_dir / "state", tz_name=tz_name, now=now_utc)
             p_kw: dict[str, Any] = {
                 "user_dir": u_dir,
                 "live": live,
@@ -1052,8 +1170,12 @@ def prepare_morning_payload(
                 p_kw["youtube_api_key"] = youtube_api_key
             if _accepts_kwarg(prepare_podcast_week_payload, "include_transcripts"):
                 p_kw["include_transcripts"] = False
+            if sent_podcast_ids and _accepts_kwarg(prepare_podcast_week_payload, "exclude_video_ids"):
+                p_kw["exclude_video_ids"] = sent_podcast_ids
             podcast_payload = prepare_podcast_week_payload(eff_cfg, **p_kw)
             succeeded_sources.append("podcast")
+            if isinstance(podcast_payload, dict) and not (podcast_payload.get("episodes") or []):
+                podcast_payload = None
         except Exception as exc:
             source_errors["podcast"] = redact_secret_values(str(exc).strip() or repr(exc), *secrets)
 
@@ -1069,6 +1191,8 @@ def prepare_morning_payload(
                 b_kw["feed_base_url"] = feed_base_url
             blog_payload = prepare_blogs_payload(eff_cfg, **b_kw)
             succeeded_sources.append("blog")
+            if isinstance(blog_payload, dict) and not (blog_payload.get("items") or []):
+                blog_payload = None
         except Exception as exc:
             source_errors["blog"] = redact_secret_values(str(exc).strip() or repr(exc), *secrets)
 
@@ -1503,16 +1627,26 @@ def record_morning_digest(
             ln for ln in buckets["radar"].splitlines() if not _MORNING_YT_URL_RE.search(ln)
         ).strip()
         blog_md = "\n\n".join(part for part in (buckets["blog"], radar_non_yt) if part).strip()
+        radar_yt = "\n".join(
+            ln for ln in buckets["radar"].splitlines() if _MORNING_YT_URL_RE.search(ln)
+        ).strip()
+        podcast_md = "\n\n".join(part for part in (buckets["podcast"], radar_yt) if part).strip()
     else:
         x_md = markdown_text
         gh_hn_md = markdown_text
         blog_md = markdown_text if weekly_delivered else ""
+        podcast_md = markdown_text if weekly_delivered else ""
 
     x_summary = record_x_digest(x_md, base, tz_name=tz_name, now=now_dt) if x_md.strip() else None
     gh_hn_summary = record_gh_hn_digest(gh_hn_md, base, tz_name=tz_name, now=now_dt) if gh_hn_md.strip() else None
     blog_summary = (
         record_blog_digest(blog_md, base, tz_name=tz_name, now=now_dt)
         if (weekly_delivered and blog_md.strip())
+        else None
+    )
+    podcast_summary = (
+        record_morning_podcast_ids(podcast_md, base, tz_name=tz_name, now=now_dt)
+        if (weekly_delivered and podcast_md.strip())
         else None
     )
 
@@ -1552,6 +1686,7 @@ def record_morning_digest(
         "x": x_summary,
         "gh_hn": gh_hn_summary,
         "blog": blog_summary,
+        "podcast": podcast_summary,
         "archived_path": archived_path,
         "archives_pruned": archives_pruned,
     }

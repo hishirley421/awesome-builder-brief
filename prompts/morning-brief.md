@@ -12,10 +12,10 @@ Write a high-signal, de-AI-fied unified Morning Brief in **pure standard Markdow
 ## 2. Weekday vs. Weekend Scope & Degradation Honesty
 
 1. **Weekday mode (`included_weekly=false`)**: cover daily **X Deep Debates** (plus optional **Quick Radar**) and **GitHub Trending & Hacker News** only. Do NOT invent or include weekly podcast or blog sections.
-2. **Weekend / Weekly mode (`included_weekly=true`)**: include all four sources:
+2. **Weekend / Weekly mode (`included_weekly=true`)**: include the daily sections plus whichever weekly section(s) are present in context:
    - Daily **X Deep Debates** + **GitHub Trending & Hacker News**.
-   - **Weekly Podcast Shortlist** (`| # | Channel | Title | Duration |`, `#1–#P`) followed immediately by **Podcast Highlights** (`### 1.`–`### P.`, metadata-only, using clean `**Summary:**` / `**导读：**`).
-   - **Weekly Blog Shortlist** (`| # | Blog | Title | Published |`, `#(P+1)–#N`) followed immediately by **Blog Summaries** (`### (P+1).`–`### N.`).
+   - When `=== SECTION: WEEKLY PODCAST HIGHLIGHTS (METADATA-ONLY) ===` is present: **Weekly Podcast Shortlist** (`| # | Channel | Title | Duration |`) followed immediately by **Podcast Highlights** (`### 1.`–`### P.`, metadata-only, using clean `**Summary:**` / `**导读：**`). Omit both podcast sections completely when that section is absent (e.g., incremental Sunday run with no new podcasts).
+   - When `=== SECTION: WEEKLY ENGINEERING BLOGS ===` is present: **Weekly Blog Shortlist** (`| # | Blog | Title | Published |`) followed immediately by **Blog Summaries** (`### k.`). Omit both blog sections completely when that section is absent (e.g., incremental Sunday run with no new blogs).
    - Use one continuous sequential global numbering **`#1–#N`** matching `[WEEKLY RADAR DEEP-DIVE INDEX (#1–#N)]` across all surviving Podcasts and Blogs so `#k` maps unambiguously to Step-2 Deep-Nav / Deep-Dive.
 3. **Partial source degradation honesty**: if `[WARNING — PARTIAL SOURCE DEGRADATION]` appears in context, state transparently at the top of the affected section (or in `## 30-Second Scan`) that the failed source is temporarily unavailable today and **never fabricate items**.
 

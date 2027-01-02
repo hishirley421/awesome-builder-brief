@@ -81,9 +81,9 @@ Run this onboarding whenever `~/.awesome-builder-brief/config.json` is missing o
 
 ## 3. Unified Morning Brief (`brief morning`)
 
-Default daily entrypoint combining X Deep Debates + GitHub Trending & Hacker News on Mon–Fri, and automatically appending metadata-only **Weekly Podcast Shortlist** + **Podcast Highlights** and **Weekly Blog Shortlist** + **Blog Summaries** with sequential `#1–#N` numbering on Sat–Sun (or whenever `--include-weekly` is passed).
+Default daily entrypoint combining X Deep Debates + GitHub Trending & Hacker News on Mon–Fri, and automatically appending incremental metadata-only **Weekly Podcast Shortlist** + **Podcast Highlights** and **Weekly Blog Shortlist** + **Blog Summaries** (deduped against 30-day `podcast_sent_ids.json` and `blog_sent_urls.json`, omitting any empty weekly side automatically) with sequential `#1–#N` numbering on Sat–Sun (or whenever `--include-weekly` is passed).
 
-1. Prepare context and resolved prompts (**strictly read-only** across X, Blog, and GH/HN dedup state):
+1. Prepare context and resolved prompts (**strictly read-only** across X, Podcast, Blog, and GH/HN dedup state):
    ```bash
    .venv/bin/brief morning --prepare --out /tmp/morning_payload.json
    ```
