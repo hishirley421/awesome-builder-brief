@@ -75,18 +75,34 @@ PODCAST_DESC_MAX_CHARS = 4_000
 STEP1_TOTAL_CHAR_BUDGET = 120_000
 STEP1_TRANSCRIPT_MAX_WORKERS = 3
 
-_DESC_NOISE_SECTION_RE = re.compile(
+_DESC_EXPLICIT_NOISE_RE = re.compile(
     r"""^\s*[*_#\-•—–=]*\s*(?:
-        sponsors?|sponsored\s+by|brought\s+to\s+you\s+by|this\s+episode\s+is\s+(?:brought|sponsored)|
-        chapters?|timestamps?|outline|in\s+this\s+episode,?\s+we\s+cover|
+        in\s+this\s+episode,?\s+we\s+cover\b|
+        brought\s+to\s+you\s+by\b|
+        this\s+episode\s+is\s+(?:brought|sponsored)\b|
+        sponsored\s+by\b|
+        for\s+full\s+show\s+notes\b|
+        to\s+sponsor\b|
+        sponsorship\s+and\s+business\b|
+        production\s+and\s+marketing\b|
+        produced\s+by\b|
+        for\s+inquiries\b|
+        business\s+inquiries\b|
+        mcp\s+of\s+all\b|
+        episode\s+transcript\b|
+        the\s+pragmatic\s+engineer\s+(?:deepdives|newsletter)\b
+    )""",
+    re.IGNORECASE | re.VERBOSE,
+)
+_DESC_HEADING_NOISE_RE = re.compile(
+    r"""^\s*[*_#\-•—–=]*\s*(?:
+        sponsors?|chapters?|timestamps?|outline|
         episode\s+links?|podcast\s+links?|social\s+links?|links?(?:\s+(?:mentioned|and\s+resources|from\s+the\s+episode))?|
         contact\s+\w+|follow\s+(?:us|me|the)|connect\s+with|where\s+to\s+find|find\s+.+\s+online|
-        sources?|referenced|resources|show\s+notes|for\s+full\s+show\s+notes|
+        sources?|referenced|resources|show\s+notes|
         recommended\s+books?|books?\s+mentioned|
-        episode\s+transcript|transcript|mcp\s+of\s+all|highlights|listen\s+(?:on|to)|watch\s+(?:on|more)|
-        subscribe|newsletter|the\s+pragmatic\s+engineer\s+(?:deepdives|newsletter)|
-        produced\s+by|production\s+and\s+marketing|for\s+inquiries|business\s+inquiries|
-        to\s+sponsor|sponsorship\s+and\s+business|
+        transcript|highlights|listen\s+(?:on|to)|watch\s+(?:on|more)|
+        subscribe|newsletter|
         more\s+(?:on|from)\s+|further\s+reading|related\s+episodes?|credits|disclosure|disclaimer
     )\b""",
     re.IGNORECASE | re.VERBOSE,
@@ -110,6 +126,24 @@ _DESC_INLINE_NOISE_RE = re.compile(
     r"Apple\s+Podcasts|Website|Substack|Newsletter)\s*:\s*https?://)",
     re.IGNORECASE,
 )
+
+
+def _looks_like_section_heading(norm_line: str) -> bool:
+    """Return True when a normalized line has heading shape rather than prose sentence shape."""
+    s = (norm_line or "").strip()
+    if not s:
+        return False
+    if s.startswith("#"):
+        return True
+    if (s.startswith("*") and s.endswith("*")) or (s.startswith("_") and s.endswith("_")):
+        return True
+    if s.endswith(":"):
+        return len(s) <= 75
+    if re.search(r":\s*https?://", s, re.IGNORECASE):
+        return True
+    if len(s) <= 65 and not s.endswith((".", "!", "?")):
+        return True
+    return False
 
 
 def _truncate_at_boundary(text: str, max_chars: int) -> str:
@@ -157,12 +191,13 @@ def clean_podcast_description(description: str, *, max_chars: int = PODCAST_DESC
             in_noise_section = True
             continue
 
-        if _DESC_EDITORIAL_HEADER_RE.match(norm_first):
-            in_noise_section = False
-            kept.append("\n".join(raw_lines))
+        if _DESC_EXPLICIT_NOISE_RE.match(norm_first):
+            in_noise_section = True
             continue
 
-        if _DESC_NOISE_SECTION_RE.match(norm_first):
+        if _DESC_EDITORIAL_HEADER_RE.match(norm_first):
+            in_noise_section = False
+        elif _looks_like_section_heading(norm_first) and _DESC_HEADING_NOISE_RE.match(norm_first):
             in_noise_section = True
             continue
 

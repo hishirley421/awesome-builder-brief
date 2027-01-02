@@ -1270,6 +1270,87 @@ class IoAndConfigTests(unittest.TestCase):
             csr_extracted = io_utils.fetch_public_article_text("https://public.example/csr-post", min_chars=100)
         self.assertIn("speculative decoding speedups", csr_extracted)
 
+    def test_structured_html_handles_html5_omitted_closing_tags_and_nested_li_blockquote_p(self) -> None:
+        from builder_brief import io_utils
+
+        # 1. Valid HTML5 with omitted </p>, </li>, </td>, </tr>
+        html5_omitted = (
+            "<html><body><article>"
+            "<h2>Architecture Notes</h2>"
+            "<p>First paragraph explaining lock-free ring buffers in production serving."
+            "<p>Second paragraph detailing tail latency reductions across multi-node clusters."
+            "<ul>"
+            "<li>Zero-copy IPC cuts serialization overhead."
+            "<li>Batch coalescing keeps GPU occupancy above ninety percent."
+            "</ul>"
+            "<table>"
+            "<tr><th>Mode<th>Latency"
+            "<tr><td>Sync<td>42ms"
+            "<tr><td>Async<td>14ms"
+            "</table>"
+            "</article></body></html>"
+        )
+        out_html5 = io_utils._extract_article_structured_html(html5_omitted, base_url="https://blog.example/ring")
+        self.assertIn("First paragraph explaining lock-free ring buffers", out_html5)
+        self.assertIn("Second paragraph detailing tail latency reductions", out_html5)
+        self.assertIn("- Zero-copy IPC cuts serialization overhead.", out_html5)
+        self.assertIn("- Batch coalescing keeps GPU occupancy", out_html5)
+        self.assertIn("Async | 14ms", out_html5)
+
+        # 2. Markdown-generated loose lists <li><p>...</p></li> and <blockquote><p>...</p></blockquote>
+        md_nested = (
+            "<html><body><article>"
+            "<p>Intro paragraph about compiler optimization passes for neural kernels in depth.</p>"
+            "<ul>"
+            "<li><p>Short bullet 18ch</p></li>"
+            "<li><p>Second bullet with <a href='https://llvm.org/docs'>LLVM docs</a> link.</p></li>"
+            "</ul>"
+            "<blockquote><p>Measure memory bandwidth before tuning matmul tile dimensions.</p></blockquote>"
+            "</article></body></html>"
+        )
+        out_md = io_utils._extract_article_structured_html(md_nested, base_url="https://blog.example/compiler")
+        self.assertIn("- Short bullet 18ch", out_md)
+        self.assertIn("- Second bullet with [LLVM docs](https://llvm.org/docs) link.", out_md)
+        self.assertIn("Measure memory bandwidth before tuning matmul tile dimensions.", out_md)
+
+    def test_bounded_retry_handles_non_integer_and_malformed_retry_after(self) -> None:
+        from urllib3.exceptions import MaxRetryError
+
+        from builder_brief import io_utils
+
+        retry = io_utils._BoundedRetry(
+            total=2,
+            connect=2,
+            read=1,
+            backoff_factor=0.5,
+            status_forcelist=(429, 502, 503, 504),
+            respect_retry_after_header=True,
+            allowed_methods=frozenset(["GET", "HEAD"]),
+            raise_on_status=False,
+            max_retry_after=5.0,
+        )
+
+        # Float Retry-After within bound (1.5s) must not crash with InvalidHeader
+        resp_float_ok = MagicMock(status=429, headers={"Retry-After": "1.5"})
+        next_r = retry.increment(method="GET", url="https://example.com/feed.xml", response=resp_float_ok)
+        self.assertIsInstance(next_r, io_utils._BoundedRetry)
+        with patch("time.sleep") as sleep_mock:
+            self.assertTrue(next_r.sleep_for_retry(resp_float_ok))
+            sleep_mock.assert_called_once_with(1.5)
+
+        # Float Retry-After exceeding bound (12.5s) must fail fast via MaxRetryError
+        resp_float_big = MagicMock(status=429, headers={"Retry-After": "12.5"})
+        with self.assertRaises(MaxRetryError):
+            retry.increment(method="GET", url="https://example.com/feed.xml", response=resp_float_big)
+
+        # Garbage Retry-After must not raise InvalidHeader; falls back cleanly to backoff
+        resp_garbage = MagicMock(status=429, headers={"Retry-After": "soon-ish"})
+        next_g = retry.increment(method="GET", url="https://example.com/feed.xml", response=resp_garbage)
+        self.assertIsInstance(next_g, io_utils._BoundedRetry)
+        with patch("time.sleep") as sleep_mock:
+            self.assertFalse(next_g.sleep_for_retry(resp_garbage))
+            sleep_mock.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

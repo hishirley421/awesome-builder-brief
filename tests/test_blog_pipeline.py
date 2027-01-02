@@ -929,6 +929,48 @@ class BlogPipelineTests(unittest.TestCase):
         self.assertEqual(entries_c[0]["title"], "Mirror Fallback Essay")
         self.assertIn("falling back", err_buf_c.getvalue().lower())
 
+    def test_parse_anthropic_engineering_html_handles_nested_preceding_objects_and_split_chunks(self) -> None:
+        import json
+
+        from builder_brief import blog_fetcher
+
+        # 1. Nested sub-object ("slug", "mainImage") serialized BEFORE "_type":"article"
+        nested_payload = (
+            '1b:["$","div",null,{"items":[{'
+            '"slug":{"_type":"slug","current":"nested-before-type"},'
+            '"mainImage":{"asset":{"_ref":"img-123"}},'
+            '"_type":"article",'
+            '"title":"Nested Object Before Type",'
+            '"articleType":"research",'
+            '"publishedOn":"2026-12-28",'
+            '"category":"Engineering"'
+            "}]}]"
+        )
+        nested_html = f"<html><script>self.__next_f.push([1,{json.dumps(nested_payload)}])</script></html>"
+        nested_entries = blog_fetcher.parse_anthropic_engineering_html(nested_html)
+        self.assertEqual(len(nested_entries), 1)
+        self.assertEqual(nested_entries[0]["url"], "https://www.anthropic.com/research/nested-before-type")
+        self.assertEqual(nested_entries[0]["title"], "Nested Object Before Type")
+
+        # 2. Article JSON split mid-string across two self.__next_f.push([1, ...]) chunks
+        full_chunk = (
+            '1c:[{"_type":"article","title":"Split Across Streaming Chunks",'
+            '"slug":{"current":"split-stream-chunk"},"articleType":"research",'
+            '"publishedOn":"2026-12-29","category":"Engineering"}]'
+        )
+        split_at = full_chunk.index("Streaming")
+        part1, part2 = full_chunk[:split_at], full_chunk[split_at:]
+        split_html = (
+            "<html>"
+            f"<script>self.__next_f.push([1,{json.dumps(part1)}])</script>"
+            f"<script>self.__next_f.push([1,{json.dumps(part2)}])</script>"
+            "</html>"
+        )
+        split_entries = blog_fetcher.parse_anthropic_engineering_html(split_html)
+        self.assertEqual(len(split_entries), 1)
+        self.assertEqual(split_entries[0]["url"], "https://www.anthropic.com/research/split-stream-chunk")
+        self.assertEqual(split_entries[0]["title"], "Split Across Streaming Chunks")
+
 
 if __name__ == "__main__":
     unittest.main()

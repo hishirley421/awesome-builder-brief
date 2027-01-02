@@ -491,25 +491,25 @@ def parse_anthropic_engineering_html(
         if isinstance(decoded_chunk, str) and decoded_chunk:
             rsc_chunks.append(decoded_chunk)
 
-    joined_rsc = "\n".join(rsc_chunks)
+    joined_rsc = "".join(rsc_chunks)
     if joined_rsc:
-        pos = 0
-        marker = '"_type":"article"'
-        while True:
-            idx = joined_rsc.find(marker, pos)
-            if idx < 0:
-                break
-            brace_start = joined_rsc.rfind("{", 0, idx)
-            if brace_start >= 0:
+        for m_art in re.finditer(r'"_type"\s*:\s*"article"', joined_rsc):
+            idx = m_art.start()
+            search_end = idx
+            floor = max(0, idx - 16_384)
+            for _ in range(32):
+                brace_start = joined_rsc.rfind("{", floor, search_end)
+                if brace_start < 0:
+                    break
                 try:
                     obj, end_idx = decoder.raw_decode(joined_rsc, brace_start)
                 except ValueError:
-                    pos = idx + len(marker)
+                    search_end = brace_start
                     continue
-                _collect_anthropic_rsc_articles(obj, base_url=base_url, seen_keys=seen_keys, out=entries)
-                pos = max(end_idx, idx + len(marker))
-            else:
-                pos = idx + len(marker)
+                if end_idx > idx:
+                    _collect_anthropic_rsc_articles(obj, base_url=base_url, seen_keys=seen_keys, out=entries)
+                    break
+                search_end = brace_start
 
     if entries:
         return entries

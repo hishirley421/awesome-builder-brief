@@ -1294,6 +1294,45 @@ class PodcastFunnelTests(unittest.TestCase):
             self.assertNotIn("WorkOS", drafter_ctx)
             self.assertGreater(len(drafter_ctx), 2000)
 
+    def test_clean_podcast_description_preserves_prose_and_catches_lenny_and_inline_sponsors(self) -> None:
+        from builder_brief.podcast_funnel import clean_podcast_description
+
+        # 1. Realistic AI/engineering prose starting with generic words must NOT be dropped or truncate trailing paragraphs
+        prose_raw = (
+            "Highlights from the paper include a 3x throughput jump on H100 clusters.\n\n"
+            "Sources of high-quality verifiable trajectories remain the main RL bottleneck.\n\n"
+            "Contact centers are adopting low-latency voice agents for tier-1 triage.\n\n"
+            "Follow the power grid constraints that dictate next-gen datacenter buildouts.\n\n"
+            "More on how FlashAttention-3 overlaps GEMM and softmax across warpgroups."
+        )
+        prose_clean = clean_podcast_description(prose_raw)
+        self.assertIn("Highlights from the paper", prose_clean)
+        self.assertIn("Sources of high-quality verifiable trajectories", prose_clean)
+        self.assertIn("Contact centers are adopting", prose_clean)
+        self.assertIn("Follow the power grid constraints", prose_clean)
+        self.assertIn("FlashAttention-3 overlaps GEMM", prose_clean)
+
+        # 2. Lenny/Pragmatic "*In this episode, we cover:*" followed by blank line + timestamps must be stripped, not shadowed
+        lenny_raw = (
+            "Jeff Patton explains user story mapping and product discovery.\n\n"
+            "*In this episode, we cover:*\n\n"
+            "(00:00) Teaser\n(02:30) Product culture\n(14:41) Outcomes vs output"
+        )
+        lenny_clean = clean_podcast_description(lenny_raw)
+        self.assertIn("Jeff Patton explains", lenny_clean)
+        self.assertNotIn("we cover", lenny_clean)
+        self.assertNotIn("Product culture", lenny_clean)
+
+        # 3. Single-newline sponsor line inside an editorial-header paragraph must still be stripped
+        inline_sponsor_raw = (
+            "In this episode\n"
+            "• How activation probes catch reward hacking\n"
+            "Thank you for listening ❤ Check out our sponsors: https://example.com/sponsors"
+        )
+        inline_clean = clean_podcast_description(inline_sponsor_raw)
+        self.assertIn("activation probes catch reward hacking", inline_clean)
+        self.assertNotIn("Check out our sponsors", inline_clean)
+
 
 if __name__ == "__main__":
     unittest.main()

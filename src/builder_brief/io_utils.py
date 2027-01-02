@@ -23,7 +23,7 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 import requests
 from requests.adapters import HTTPAdapter, TimeoutSauce
-from urllib3.exceptions import MaxRetryError, ResponseError
+from urllib3.exceptions import InvalidHeader, MaxRetryError, ResponseError
 from urllib3.util.retry import Retry
 
 try:
@@ -423,7 +423,19 @@ class _BoundedRetry(Retry):
         return super().new(**kw)  # type: ignore[return-value]
 
     def _retry_after_within_budget(self, response: Any) -> tuple[bool, float | None]:
-        retry_after = self.get_retry_after(response)
+        retry_after: float | None = None
+        try:
+            retry_after = self.get_retry_after(response)
+        except (InvalidHeader, ValueError):
+            headers = getattr(response, "headers", None)
+            raw_hdr = headers.get("Retry-After") if hasattr(headers, "get") else None
+            if isinstance(raw_hdr, str):
+                try:
+                    parsed = float(raw_hdr.strip())
+                    if parsed == parsed and parsed != float("inf") and parsed != float("-inf"):
+                        retry_after = parsed
+                except ValueError:
+                    retry_after = None
         if retry_after is None:
             return True, None
         if retry_after <= 0:
@@ -874,6 +886,9 @@ _STRUCTURED_SKIP_TAGS = frozenset(
 _STRUCTURED_HEADING_TAGS = frozenset({"h1", "h2", "h3", "h4"})
 _STRUCTURED_TEXT_TAGS = frozenset({"p", "blockquote", "li", "h1", "h2", "h3", "h4"})
 _STRUCTURED_CELL_TAGS = frozenset({"td", "th"})
+_STRUCTURED_CLOSES_P_TAGS = frozenset(
+    {"p", "h1", "h2", "h3", "h4", "blockquote", "li", "ul", "ol", "pre", "table", "div", "section", "article", "hr"}
+)
 _ARTICLE_PRE_MAX_CHARS = 600
 
 
@@ -978,6 +993,71 @@ class _StructuredArticleHTMLParser(HTMLParser):
         if self.block_stack:
             self.block_stack[-1][1].append(chunk)
 
+    def _flush_link(self) -> None:
+        if self.link_href is None:
+            return
+        href = self.link_href
+        raw_label = "".join(self.link_parts)
+        self.link_href = None
+        self.link_parts = []
+        in_art = self.tr_in_article if self.in_cell else (self.block_stack[-1][2] if self.block_stack else self.article_depth > 0)
+        in_m = self.tr_in_main if self.in_cell else (self.block_stack[-1][3] if self.block_stack else self.main_depth > 0)
+        formatted = self._format_anchor(href, raw_label, in_article=in_art, in_main=in_m)
+        if formatted:
+            self._append_text(f" {formatted} ")
+
+    def _flush_cell(self) -> None:
+        if not self.in_cell:
+            return
+        self._flush_link()
+        cell_txt = _article_norm("".join(self.cell_parts))
+        self.in_cell = False
+        self.cell_parts = []
+        if cell_txt:
+            self.tr_cells.append(cell_txt)
+
+    def _flush_tr(self) -> None:
+        if not self.in_tr:
+            return
+        self._flush_cell()
+        cells = [c for c in self.tr_cells if c]
+        self.in_tr = False
+        self.tr_cells = []
+        if cells:
+            row_txt = " | ".join(cells)
+            if len(row_txt) >= 3:
+                self._emit_block(row_txt, in_article=self.tr_in_article, in_main=self.tr_in_main)
+
+    def _flush_pre(self) -> None:
+        if not self.in_pre:
+            return
+        raw_code = "".join(self.pre_parts).strip()
+        self.in_pre = False
+        self.pre_parts = []
+        if raw_code:
+            norm_code = re.sub(r"\n{3,}", "\n\n", raw_code.replace("\r\n", "\n"))
+            if len(norm_code) > _ARTICLE_PRE_MAX_CHARS:
+                norm_code = norm_code[: _ARTICLE_PRE_MAX_CHARS - 3].rstrip() + "..."
+            self._emit_block(norm_code, in_article=self.pre_in_article, in_main=self.pre_in_main)
+
+    def _flush_block_at(self, idx: int) -> None:
+        self._flush_link()
+        b_tag, parts, in_art, in_m = self.block_stack.pop(idx)
+        txt = _article_norm("".join(parts))
+        plain = re.sub(r"\[([^\]]+)\]\(https?://[^)\s]+\)", r"\1", txt)
+        if b_tag in _STRUCTURED_HEADING_TAGS:
+            if len(plain) >= 3:
+                self._emit_block(txt, in_article=in_art, in_main=in_m)
+        elif b_tag == "li":
+            if len(plain) >= 12:
+                self._emit_block(f"- {txt}", in_article=in_art, in_main=in_m)
+        elif len(plain) >= 25:
+            self._emit_block(txt, in_article=in_art, in_main=in_m)
+
+    def _flush_top_if(self, tag_name: str) -> None:
+        if self.block_stack and self.block_stack[-1][0] == tag_name:
+            self._flush_block_at(len(self.block_stack) - 1)
+
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         t = tag.lower()
         if t in _STRUCTURED_SKIP_TAGS:
@@ -985,6 +1065,8 @@ class _StructuredArticleHTMLParser(HTMLParser):
             return
         if self.skip_depth > 0:
             return
+        if t in _STRUCTURED_CLOSES_P_TAGS:
+            self._flush_top_if("p")
         if t == "article":
             self.article_depth += 1
             return
@@ -1003,16 +1085,19 @@ class _StructuredArticleHTMLParser(HTMLParser):
         if self.in_pre:
             return
         if t == "tr":
+            self._flush_tr()
             self.in_tr = True
             self.tr_cells = []
             self.tr_in_article = self.article_depth > 0
             self.tr_in_main = self.main_depth > 0
             return
         if t in _STRUCTURED_CELL_TAGS and self.in_tr:
+            self._flush_cell()
             self.in_cell = True
             self.cell_parts = []
             return
         if t == "a" and (self.block_stack or self.in_cell):
+            self._flush_link()
             href_val = ""
             for k, v in attrs:
                 if k and k.lower() == "href" and v is not None:
@@ -1022,6 +1107,12 @@ class _StructuredArticleHTMLParser(HTMLParser):
             self.link_parts = []
             return
         if t in _STRUCTURED_TEXT_TAGS and not self.in_tr:
+            if t == "li":
+                self._flush_top_if("li")
+            if t == "p" and self.block_stack and self.block_stack[-1][0] in ("li", "blockquote"):
+                if self.block_stack[-1][1]:
+                    self.block_stack[-1][1].append(" ")
+                return
             self.block_stack.append((t, [], self.article_depth > 0, self.main_depth > 0))
 
     def handle_endtag(self, tag: str) -> None:
@@ -1033,69 +1124,48 @@ class _StructuredArticleHTMLParser(HTMLParser):
         if self.skip_depth > 0:
             return
         if t == "article":
+            self._flush_top_if("p")
             if self.article_depth > 0:
                 self.article_depth -= 1
             return
         if t == "main":
+            self._flush_top_if("p")
             if self.main_depth > 0:
                 self.main_depth -= 1
             return
         if t == "pre" and self.in_pre:
-            raw_code = "".join(self.pre_parts).strip()
-            self.in_pre = False
-            self.pre_parts = []
-            if raw_code:
-                norm_code = re.sub(r"\n{3,}", "\n\n", raw_code.replace("\r\n", "\n"))
-                if len(norm_code) > _ARTICLE_PRE_MAX_CHARS:
-                    norm_code = norm_code[: _ARTICLE_PRE_MAX_CHARS - 3].rstrip() + "..."
-                self._emit_block(norm_code, in_article=self.pre_in_article, in_main=self.pre_in_main)
+            self._flush_pre()
             return
         if self.in_pre:
             return
         if t == "a" and self.link_href is not None:
-            href = self.link_href
-            raw_label = "".join(self.link_parts)
-            self.link_href = None
-            self.link_parts = []
-            in_art = self.tr_in_article if self.in_cell else (self.block_stack[-1][2] if self.block_stack else self.article_depth > 0)
-            in_m = self.tr_in_main if self.in_cell else (self.block_stack[-1][3] if self.block_stack else self.main_depth > 0)
-            formatted = self._format_anchor(href, raw_label, in_article=in_art, in_main=in_m)
-            if formatted:
-                self._append_text(f" {formatted} ")
+            self._flush_link()
             return
         if t in _STRUCTURED_CELL_TAGS and self.in_cell:
-            cell_txt = _article_norm("".join(self.cell_parts))
-            self.in_cell = False
-            self.cell_parts = []
-            if cell_txt:
-                self.tr_cells.append(cell_txt)
+            self._flush_cell()
             return
         if t == "tr" and self.in_tr:
-            cells = [c for c in self.tr_cells if c]
-            self.in_tr = False
-            self.tr_cells = []
-            self.in_cell = False
-            self.cell_parts = []
-            if cells:
-                row_txt = " | ".join(cells)
-                if len(row_txt) >= 3:
-                    self._emit_block(row_txt, in_article=self.tr_in_article, in_main=self.tr_in_main)
+            self._flush_tr()
+            return
+        if t == "table":
+            self._flush_tr()
+            return
+        if t in ("ul", "ol"):
+            self._flush_top_if("p")
+            self._flush_top_if("li")
             return
         if t in _STRUCTURED_TEXT_TAGS and self.block_stack:
             for idx in range(len(self.block_stack) - 1, -1, -1):
                 if self.block_stack[idx][0] == t:
-                    b_tag, parts, in_art, in_m = self.block_stack.pop(idx)
-                    txt = _article_norm("".join(parts))
-                    plain = re.sub(r"\[([^\]]+)\]\(https?://[^)\s]+\)", r"\1", txt)
-                    if b_tag in _STRUCTURED_HEADING_TAGS:
-                        if len(plain) >= 3:
-                            self._emit_block(txt, in_article=in_art, in_main=in_m)
-                    elif b_tag == "li":
-                        if len(plain) >= 12:
-                            self._emit_block(f"- {txt}", in_article=in_art, in_main=in_m)
-                    elif len(plain) >= 25:
-                        self._emit_block(txt, in_article=in_art, in_main=in_m)
+                    self._flush_block_at(idx)
                     break
+
+    def close(self) -> None:
+        super().close()
+        self._flush_pre()
+        self._flush_tr()
+        while self.block_stack:
+            self._flush_block_at(len(self.block_stack) - 1)
 
     def handle_data(self, data: str) -> None:
         if self.skip_depth > 0:
