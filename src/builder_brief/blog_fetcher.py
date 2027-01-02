@@ -400,19 +400,165 @@ def parse_feed_xml(xml_text: str, *, base_url: str = "") -> tuple[dict[str, str]
     return feed_meta, entries
 
 
-def _fetch_public_xml(
+_NEXT_F_PUSH_RE = re.compile(r'self\.__next_f\.push\(\[\s*\d+\s*,\s*("(?:\\.|[^"\\])*")\s*\]\)', re.DOTALL)
+_ANTHROPIC_ARTICLE_ANCHOR_RE = re.compile(
+    r'<a\b[^>]*\bhref=["\'](/(?:research|engineering)/[A-Za-z0-9][A-Za-z0-9_-]{2,})["\'][^>]*>(.*?)</a>',
+    re.IGNORECASE | re.DOTALL,
+)
+_ANTHROPIC_DATE_RE = re.compile(
+    r"\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|"
+    r"Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
+    r"\s+\d{1,2},\s+20\d{2}\b|\b20\d{2}-\d{2}-\d{2}\b"
+)
+_ANTHROPIC_VALID_ARTICLE_TYPES = frozenset({"research", "engineering", "news"})
+
+
+def _collect_anthropic_rsc_articles(
+    node: Any,
+    *,
+    base_url: str,
+    seen_keys: set[str],
+    out: list[dict[str, Any]],
+) -> None:
+    stack: list[Any] = [node]
+    while stack:
+        cur = stack.pop()
+        if isinstance(cur, list):
+            stack.extend(reversed(cur))
+            continue
+        if not isinstance(cur, dict):
+            continue
+        if str(cur.get("_type") or "").strip().lower() == "article":
+            cat_raw = cur.get("category")
+            if isinstance(cat_raw, dict):
+                cat_str = str(cat_raw.get("title") or cat_raw.get("name") or cat_raw.get("current") or "").strip().lower()
+            else:
+                cat_str = str(cat_raw or "").strip().lower()
+            slug_raw = cur.get("slug")
+            slug = (
+                str(slug_raw.get("current") or "").strip()
+                if isinstance(slug_raw, dict)
+                else str(slug_raw or "").strip()
+            )
+            title = _strip_html(str(cur.get("title") or ""))
+            pub_raw = str(cur.get("publishedOn") or cur.get("publishedAt") or "").strip()
+            if cat_str == "engineering" and slug and title and pub_raw:
+                art_type = str(cur.get("articleType") or "research").strip().lower()
+                if art_type not in _ANTHROPIC_VALID_ARTICLE_TYPES:
+                    art_type = "research"
+                clean_slug = slug.lstrip("/")
+                rel_path = f"/{clean_slug}" if clean_slug.startswith(("research/", "engineering/", "news/")) else f"/{art_type}/{clean_slug}"
+                full_url = urljoin(base_url, rel_path)
+                uk = url_key(full_url)
+                if uk and uk not in seen_keys:
+                    seen_keys.add(uk)
+                    dt = _parse_datetime(pub_raw)
+                    summary = _strip_html(str(cur.get("summary") or cur.get("description") or ""))
+                    out.append(
+                        {
+                            "title": title,
+                            "url": full_url,
+                            "published_at": dt.isoformat() if dt else "",
+                            "author": "",
+                            "categories": ["Engineering"],
+                            "rss_text": summary,
+                        }
+                    )
+        stack.extend(cur.values())
+
+
+def parse_anthropic_engineering_html(
+    html_text: str,
+    *,
+    base_url: str = "https://www.anthropic.com/engineering",
+) -> list[dict[str, Any]]:
+    """Extract Engineering articles from Anthropic's official `/engineering` SSR/RSC HTML."""
+    raw = str(html_text or "")
+    if not raw.strip():
+        return []
+
+    seen_keys: set[str] = set()
+    entries: list[dict[str, Any]] = []
+    decoder = json.JSONDecoder()
+
+    # 1. Primary: decode Next.js RSC self.__next_f.push([1,"..."]) chunks for Sanity article objects
+    rsc_chunks: list[str] = []
+    for m_push in _NEXT_F_PUSH_RE.finditer(raw):
+        try:
+            decoded_chunk = json.loads(m_push.group(1))
+        except ValueError:
+            continue
+        if isinstance(decoded_chunk, str) and decoded_chunk:
+            rsc_chunks.append(decoded_chunk)
+
+    joined_rsc = "\n".join(rsc_chunks)
+    if joined_rsc:
+        pos = 0
+        marker = '"_type":"article"'
+        while True:
+            idx = joined_rsc.find(marker, pos)
+            if idx < 0:
+                break
+            brace_start = joined_rsc.rfind("{", 0, idx)
+            if brace_start >= 0:
+                try:
+                    obj, end_idx = decoder.raw_decode(joined_rsc, brace_start)
+                except ValueError:
+                    pos = idx + len(marker)
+                    continue
+                _collect_anthropic_rsc_articles(obj, base_url=base_url, seen_keys=seen_keys, out=entries)
+                pos = max(end_idx, idx + len(marker))
+            else:
+                pos = idx + len(marker)
+
+    if entries:
+        return entries
+
+    # 2. Secondary DOM fallback: scan rendered /research/ or /engineering/ anchor cards with nearby date
+    for m_a in _ANTHROPIC_ARTICLE_ANCHOR_RE.finditer(raw):
+        rel_href = m_a.group(1).strip()
+        inner = m_a.group(2) or ""
+        title = _strip_html(inner)
+        if not title or len(title) < 4:
+            continue
+        full_url = urljoin(base_url, rel_href)
+        uk = url_key(full_url)
+        if not uk or uk in seen_keys:
+            continue
+        win_start = max(0, m_a.start() - 200)
+        win_end = min(len(raw), m_a.end() + 300)
+        m_date = _ANTHROPIC_DATE_RE.search(raw[win_start:win_end])
+        dt = _parse_datetime(m_date.group(0)) if m_date else None
+        if dt is None:
+            continue
+        seen_keys.add(uk)
+        entries.append(
+            {
+                "title": title,
+                "url": full_url,
+                "published_at": dt.isoformat(),
+                "author": "",
+                "categories": ["Engineering"],
+                "rss_text": "",
+            }
+        )
+    return entries
+
+
+def _fetch_public_document(
     url: str,
     *,
+    accept: str,
     timeout: float = 15.0,
     max_bytes: int = BLOG_FEED_MAX_BYTES,
 ) -> tuple[str, str]:
-    """Fetch a public RSS/Atom XML document validating every redirect hop against SSRF."""
+    """Fetch a public RSS/Atom XML or HTML index document validating every redirect hop against SSRF."""
     deadline = time.monotonic() + float(timeout)
     current_url = (url or "").strip()
     session = get_thread_session(retry_429=True, read_retries=1)
     headers = {
         "User-Agent": DEFAULT_BROWSER_UA,
-        "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.5",
+        "Accept": accept,
     }
 
     for _ in range(_MAX_REDIRECT_HOPS + 1):
@@ -489,20 +635,62 @@ def _fetch_public_xml(
     raise RuntimeError(f"Too many redirects fetching feed {redact_secrets(url)}")
 
 
+def _fetch_public_xml(
+    url: str,
+    *,
+    timeout: float = 15.0,
+    max_bytes: int = BLOG_FEED_MAX_BYTES,
+) -> tuple[str, str]:
+    """Fetch a public RSS/Atom XML document validating every redirect hop against SSRF."""
+    return _fetch_public_document(
+        url,
+        accept="application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.5",
+        timeout=timeout,
+        max_bytes=max_bytes,
+    )
+
+
 def fetch_blog_feed(
     blog: dict[str, Any],
     *,
     timeout: float = 15.0,
     max_bytes: int = BLOG_FEED_MAX_BYTES,
 ) -> tuple[dict[str, str], list[dict[str, Any]]]:
-    """Fetch and parse a single configured blog feed with SSRF protection."""
-    feed_url = str(blog.get("feed_url") or "").strip()
-    if not feed_url:
-        raise ValueError("Blog entry is missing 'feed_url'")
-    xml_text, final_url = _fetch_public_xml(feed_url, timeout=timeout, max_bytes=max_bytes)
-    meta, raw_entries = parse_feed_xml(xml_text, base_url=final_url)
-
+    """Fetch and parse a configured blog feed (optional official HTML index primary + RSS mirror fallback)."""
     blog_id = str(blog.get("id") or "").strip()
+    html_index_url = str(blog.get("html_index_url") or "").strip()
+    feed_url = str(blog.get("feed_url") or "").strip()
+    if not html_index_url and not feed_url:
+        raise ValueError("Blog entry is missing 'feed_url'")
+
+    meta: dict[str, str] = {"title": str(blog.get("name") or blog_id).strip(), "site_url": str(blog.get("site_url") or html_index_url).strip()}
+    raw_entries: list[dict[str, Any]] = []
+
+    if html_index_url:
+        try:
+            html_text, final_html_url = _fetch_public_document(
+                html_index_url,
+                accept="text/html, application/xhtml+xml;q=0.9, */*;q=0.5",
+                timeout=timeout,
+                max_bytes=max_bytes,
+            )
+            raw_entries = parse_anthropic_engineering_html(html_text, base_url=final_html_url)
+            if not raw_entries:
+                raise RuntimeError(f"Parsed 0 entries from HTML index {redact_secrets(final_html_url)}")
+        except Exception as exc:
+            if not feed_url:
+                raise
+            print(
+                f"[WARN] Primary HTML index failed for {blog_id or html_index_url} "
+                f"({redact_secrets(str(exc))}); falling back to RSS feed_url",
+                file=sys.stderr,
+            )
+            raw_entries = []
+
+    if not raw_entries:
+        xml_text, final_url = _fetch_public_xml(feed_url, timeout=timeout, max_bytes=max_bytes)
+        meta, raw_entries = parse_feed_xml(xml_text, base_url=final_url)
+
     blog_name = str(blog.get("name") or meta.get("title") or blog_id).strip()
     category = str(blog.get("category") or "builder").strip().lower()
     if category not in ("builder", "lab"):
@@ -514,7 +702,7 @@ def fetch_blog_feed(
         rec["blog_id"] = blog_id
         rec["blog_name"] = blog_name
         rec["category"] = category
-        rec["feed_url"] = feed_url
+        rec["feed_url"] = feed_url or html_index_url
         rec["site_url"] = str(blog.get("site_url") or meta.get("site_url") or "").strip()
         out.append(rec)
     return meta, out
@@ -810,7 +998,11 @@ def poll_blogs_live(
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Concurrently fetch enabled RSS/Atom feeds, apply hygiene filters, and enrich short excerpts."""
     now_utc = _normalize_utc_now(now)
-    valid_blogs = [b for b in (blogs or []) if isinstance(b, dict) and str(b.get("feed_url") or "").strip()]
+    valid_blogs = [
+        b
+        for b in (blogs or [])
+        if isinstance(b, dict) and (str(b.get("feed_url") or "").strip() or str(b.get("html_index_url") or "").strip())
+    ]
     blogs_by_id = {str(b.get("id") or "").strip().lower(): b for b in valid_blogs}
 
     errors: dict[str, str] = {}

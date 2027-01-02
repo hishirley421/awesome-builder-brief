@@ -168,10 +168,11 @@
     {
       "id": "anthropic_engineering",
       "name": "Anthropic Engineering",
+      "html_index_url": "https://www.anthropic.com/engineering",
       "feed_url": "https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_anthropic_engineering.xml",
       "site_url": "https://www.anthropic.com/engineering",
       "category": "lab",
-      "filter_rule": "Community XML mirror; SSRF-safe HTML fetch for full article body"
+      "filter_rule": "Official /engineering SSR/RSC index primary with community XML mirror fallback; SSRF-safe HTML fetch for full article body"
     },
     {
       "id": "huggingface",

@@ -797,6 +797,138 @@ class BlogPipelineTests(unittest.TestCase):
         self.assertEqual(enriched[1]["content"], prev_excerpt_text)
         self.assertTrue(enriched[1]["excerpt_only"])
 
+    def test_parse_anthropic_engineering_html_extracts_engineering_rsc_and_dom_fallback(self) -> None:
+        import json
+
+        from builder_brief import blog_fetcher
+
+        rsc_chunk = (
+            '1a:["$","div",null,{"posts":['
+            '{"_id":"art-1","_type":"article","title":"Migrating our Messages API to Rust",'
+            '"slug":{"current":"migrating-api-to-rust"},"articleType":"research",'
+            '"publishedOn":"2026-11-25","category":"Engineering","summary":"How we ported hot paths to Rust."},'
+            '{"_id":"art-dup","_type":"article","title":"Migrating our Messages API to Rust",'
+            '"slug":{"current":"migrating-api-to-rust"},"articleType":"research",'
+            '"publishedOn":"2026-11-25","category":"Engineering"},'
+            '{"_id":"art-2","_type":"article","title":"Introducing Claude Opus 4.5",'
+            '"slug":{"current":"claude-opus-4-5"},"articleType":"news",'
+            '"publishedOn":"2026-11-24","category":"Models"},'
+            '{"_id":"art-3","_type":"article","title":"Building effective harnesses",'
+            '"slug":{"current":"effective-harnesses"},"articleType":"engineering",'
+            '"publishedOn":"2026-11-13","category":"Engineering"}'
+            "]}]"
+        )
+        rsc_html = (
+            "<html><body><script>"
+            f"self.__next_f.push([1,{json.dumps(rsc_chunk)}])"
+            "</script></body></html>"
+        )
+        parsed = blog_fetcher.parse_anthropic_engineering_html(rsc_html)
+        self.assertEqual(len(parsed), 2)
+        by_url = {e["url"]: e for e in parsed}
+        self.assertIn("https://www.anthropic.com/research/migrating-api-to-rust", by_url)
+        self.assertIn("https://www.anthropic.com/engineering/effective-harnesses", by_url)
+        self.assertNotIn("https://www.anthropic.com/news/claude-opus-4-5", by_url)
+        self.assertEqual(
+            by_url["https://www.anthropic.com/research/migrating-api-to-rust"]["title"],
+            "Migrating our Messages API to Rust",
+        )
+        self.assertTrue(
+            by_url["https://www.anthropic.com/research/migrating-api-to-rust"]["published_at"].startswith("2026-11-25")
+        )
+        self.assertIn(
+            "ported hot paths to Rust",
+            by_url["https://www.anthropic.com/research/migrating-api-to-rust"]["rss_text"],
+        )
+
+        # DOM-only fallback when __next_f payload is absent
+        dom_html = (
+            "<html><body><main>"
+            '<article><a href="/research/agent-harness"><h2>Agent Harness Design</h2></a>'
+            "<time>Nov 13, 2026</time></article>"
+            "</main></body></html>"
+        )
+        dom_parsed = blog_fetcher.parse_anthropic_engineering_html(dom_html)
+        self.assertEqual(len(dom_parsed), 1)
+        self.assertEqual(dom_parsed[0]["url"], "https://www.anthropic.com/research/agent-harness")
+        self.assertEqual(dom_parsed[0]["title"], "Agent Harness Design")
+        self.assertTrue(dom_parsed[0]["published_at"].startswith("2026-11-13"))
+
+    def test_fetch_blog_feed_prefers_html_index_and_falls_back_to_rss_mirror(self) -> None:
+        import contextlib
+        import io as _io
+        import json
+
+        from builder_brief import blog_fetcher
+
+        blog_cfg = {
+            "id": "anthropic_engineering",
+            "name": "Anthropic Engineering",
+            "html_index_url": "https://www.anthropic.com/engineering",
+            "feed_url": "https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_anthropic_engineering.xml",
+            "site_url": "https://www.anthropic.com/engineering",
+            "category": "lab",
+        }
+        rsc_payload = (
+            '[{"_type":"article","title":"Direct Official Essay","slug":{"current":"direct-official"},'
+            '"articleType":"research","publishedOn":"2026-12-20","category":"Engineering"}]'
+        )
+        valid_html = f"<html><script>self.__next_f.push([1,{json.dumps(rsc_payload)}])</script></html>"
+        mirror_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>'
+            "<title>Anthropic Engineering Blog</title><link>https://www.anthropic.com/engineering</link>"
+            "<item><title>Mirror Fallback Essay</title>"
+            "<link>https://www.anthropic.com/research/mirror-fallback</link>"
+            "<pubDate>Sat, 19 Dec 2026 00:00:00 +0000</pubDate></item></channel></rss>"
+        )
+
+        # Case A: Primary official HTML succeeds -> RSS mirror is NOT fetched
+        called: list[str] = []
+
+        def _primary_ok(url: str, **_kwargs):
+            called.append(url)
+            return valid_html, url
+
+        with patch.object(blog_fetcher, "_fetch_public_document", side_effect=_primary_ok):
+            _meta, entries = blog_fetcher.fetch_blog_feed(blog_cfg)
+        self.assertEqual(called, ["https://www.anthropic.com/engineering"])
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["title"], "Direct Official Essay")
+        self.assertEqual(entries[0]["blog_id"], "anthropic_engineering")
+        self.assertEqual(entries[0]["category"], "lab")
+
+        # Case B: Primary official HTML raises HTTP 403 -> warns & falls back to RSS mirror
+        called_b: list[str] = []
+
+        def _primary_403(url: str, **_kwargs):
+            called_b.append(url)
+            if "anthropic.com/engineering" in url:
+                raise RuntimeError("HTTP 403 fetching https://www.anthropic.com/engineering")
+            return mirror_xml, url
+
+        err_buf_b = _io.StringIO()
+        with patch.object(blog_fetcher, "_fetch_public_document", side_effect=_primary_403), contextlib.redirect_stderr(err_buf_b):
+            _meta_b, entries_b = blog_fetcher.fetch_blog_feed(blog_cfg)
+        self.assertEqual(len(called_b), 2)
+        self.assertEqual(entries_b[0]["title"], "Mirror Fallback Essay")
+        self.assertIn("falling back", err_buf_b.getvalue().lower())
+
+        # Case C: Primary official HTML returns 200 with 0 parsed entries -> warns & falls back to RSS mirror
+        called_c: list[str] = []
+
+        def _primary_empty(url: str, **_kwargs):
+            called_c.append(url)
+            if "anthropic.com/engineering" in url:
+                return "<html><body><div>Redesigned page</div></body></html>", url
+            return mirror_xml, url
+
+        err_buf_c = _io.StringIO()
+        with patch.object(blog_fetcher, "_fetch_public_document", side_effect=_primary_empty), contextlib.redirect_stderr(err_buf_c):
+            _meta_c, entries_c = blog_fetcher.fetch_blog_feed(blog_cfg)
+        self.assertEqual(len(called_c), 2)
+        self.assertEqual(entries_c[0]["title"], "Mirror Fallback Essay")
+        self.assertIn("falling back", err_buf_c.getvalue().lower())
+
 
 if __name__ == "__main__":
     unittest.main()
