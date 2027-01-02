@@ -1130,6 +1130,146 @@ class IoAndConfigTests(unittest.TestCase):
             self.assertEqual(cfg_uc["podcast"]["disabled_starter_handles"], [])
             self.assertEqual(cfg_uc["podcast"]["custom_channels"], [])
 
+    def test_bounded_retry_scoped_to_opt_in_sessions_and_fails_fast_on_large_retry_after(self) -> None:
+        import time
+
+        from builder_brief import io_utils
+
+        # Default shared session must NOT retry 429 or read timeouts (prevents stacking on x_providers/gh_hn)
+        default_sess = io_utils.get_thread_session()
+        default_retry = default_sess.get_adapter("https://example.com").max_retries
+        self.assertNotIn(429, default_retry.status_forcelist)
+        self.assertEqual(default_retry.read, 0)
+
+        # Opt-in blog/article session gets _BoundedRetry with 429 + read=1 + max_retry_after=5.0
+        blog_sess = io_utils.get_thread_session(retry_429=True, read_retries=1)
+        self.assertIsNot(blog_sess, default_sess)
+        blog_retry = blog_sess.get_adapter("https://example.com").max_retries
+        self.assertIsInstance(blog_retry, io_utils._BoundedRetry)
+        self.assertIn(429, blog_retry.status_forcelist)
+        self.assertEqual(blog_retry.read, 1)
+        self.assertTrue(blog_retry.respect_retry_after_header)
+        self.assertEqual(blog_retry.max_retry_after, 5.0)
+        # Ensure new() preserves max_retry_after across urllib3 increment() clones
+        cloned = blog_retry.new(total=1)
+        self.assertIsInstance(cloned, io_utils._BoundedRetry)
+        self.assertEqual(cloned.max_retry_after, 5.0)
+
+        # Large Retry-After (900s) fails fast via increment() raising MaxRetryError (urllib3 returns 429 without sleeping)
+        from urllib3.exceptions import MaxRetryError
+
+        resp_900 = MagicMock()
+        resp_900.status = 429
+        resp_900.headers = {"Retry-After": "900"}
+        with patch("time.sleep") as sleep_mock:
+            with self.assertRaises(MaxRetryError):
+                blog_retry.increment(method="GET", url="https://example.com/feed.xml", response=resp_900)
+            self.assertFalse(blog_retry.sleep_for_retry(resp_900))
+            sleep_mock.assert_not_called()
+
+        # Reasonable Retry-After (1s) increments cleanly and sleeps <= 1s when within worker deadline
+        resp_1 = MagicMock()
+        resp_1.status = 429
+        resp_1.headers = {"Retry-After": "1"}
+        next_retry = blog_retry.increment(method="GET", url="https://example.com/feed.xml", response=resp_1)
+        self.assertIsInstance(next_retry, io_utils._BoundedRetry)
+        with patch("time.sleep") as sleep_mock:
+            self.assertTrue(next_retry.sleep_for_retry(resp_1))
+            sleep_mock.assert_called_once()
+            self.assertLessEqual(sleep_mock.call_args[0][0], 1.0)
+
+        # Retry-After exceeding remaining worker deadline must fail fast via MaxRetryError without sleeping
+        io_utils._THREAD_LOCAL.deadline = time.monotonic() + 0.2
+        try:
+            resp_3 = MagicMock()
+            resp_3.status = 429
+            resp_3.headers = {"Retry-After": "3"}
+            with patch("time.sleep") as sleep_mock:
+                with self.assertRaises(MaxRetryError):
+                    blog_retry.increment(method="GET", url="https://example.com/feed.xml", response=resp_3)
+                self.assertFalse(blog_retry.sleep_for_retry(resp_3))
+                sleep_mock.assert_not_called()
+        finally:
+            if hasattr(io_utils._THREAD_LOCAL, "deadline"):
+                del io_utils._THREAD_LOCAL.deadline
+
+    def test_fetch_public_article_text_extracts_headings_lists_tables_and_capped_code_ignoring_chrome(self) -> None:
+        from builder_brief import io_utils
+
+        giant_code = "\n".join(f"line_{i} = compute_kernel_tile(block_idx={i}, tile_size=128)" for i in range(40))
+        self.assertGreater(len(giant_code), 1500)
+        rich_html = (
+            "<html><head><title>Test</title><style>.x{color:red}</style>"
+            "<script>var secretNav = 'skip script text';</script></head><body>"
+            "<nav><a href='/home'>Top Navigation Chrome</a></nav>"
+            "<article>"
+            "<h2>KV Cache Quantization</h2>"
+            "<p>Production benchmarks from <a href='https://vllm.ai/blog/fp8'>vLLM FP8 notes</a> cut memory bandwidth in half.</p>"
+            "<ul>"
+            "<li>FP8 KV cache reduces HBM footprint by 48 percent at 64k context.</li>"
+            "<li>Latency p99 drops from 140ms to 82ms on H100 nodes.</li>"
+            "</ul>"
+            "<blockquote>Quantization drift appears first on needle-in-a-haystack retrieval tasks.</blockquote>"
+            "<table><tr><th>Precision</th><th>Throughput</th></tr><tr><td>BF16</td><td>1120 tok/s</td></tr><tr><td>FP8</td><td>1890 tok/s</td></tr></table>"
+            f"<pre><code>{giant_code}</code></pre>"
+            "</article>"
+            "<footer>Copyright 2026 Footer Chrome Text</footer>"
+            "</body></html>"
+        ).encode("utf-8")
+
+        sess = MagicMock()
+        resp = MagicMock(
+            status_code=200,
+            headers={"Content-Type": "text/html; charset=utf-8"},
+            encoding="utf-8",
+            content=rich_html,
+        )
+        resp.iter_content.return_value = iter([rich_html])
+        sess.get.return_value = resp
+
+        with patch.object(
+            io_utils.socket,
+            "getaddrinfo",
+            return_value=[(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("93.184.216.34", 443))],
+        ), patch.object(io_utils, "get_thread_session", return_value=sess) as sess_spy:
+            extracted = io_utils.fetch_public_article_text("https://public.example/kv-fp8", min_chars=100, max_chars=12000)
+
+        # fetch_public_article_text must opt into retry_429=True, read_retries=1
+        sess_spy.assert_called_with(retry_429=True, read_retries=1)
+        self.assertNotIn("Top Navigation Chrome", extracted)
+        self.assertNotIn("Footer Chrome Text", extracted)
+        self.assertNotIn("skip script text", extracted)
+        self.assertIn("KV Cache Quantization", extracted)
+        self.assertIn("[vLLM FP8 notes](https://vllm.ai/blog/fp8)", extracted)
+        self.assertIn("FP8 KV cache reduces HBM footprint", extracted)
+        self.assertIn("Quantization drift appears first", extracted)
+        self.assertIn("1890 tok/s", extracted)
+        self.assertIn("line_0 = compute_kernel_tile", extracted)
+        self.assertNotIn("line_39 = compute_kernel_tile", extracted)
+
+        # Sparse CSR page with full JSON-LD articleBody still falls back to JSON-LD
+        jsonld_body = "Full JSON-LD articleBody prose explaining speculative decoding speedups in detail. " * 10
+        csr_html = (
+            '<html><head><script type="application/ld+json">'
+            + json.dumps({"@type": "Article", "articleBody": jsonld_body})
+            + '</script></head><body><div id="root">Loading...</div></body></html>'
+        ).encode("utf-8")
+        resp2 = MagicMock(
+            status_code=200,
+            headers={"Content-Type": "text/html; charset=utf-8"},
+            encoding="utf-8",
+            content=csr_html,
+        )
+        resp2.iter_content.return_value = iter([csr_html])
+        sess.get.return_value = resp2
+        with patch.object(
+            io_utils.socket,
+            "getaddrinfo",
+            return_value=[(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("93.184.216.34", 443))],
+        ), patch.object(io_utils, "get_thread_session", return_value=sess):
+            csr_extracted = io_utils.fetch_public_article_text("https://public.example/csr-post", min_chars=100)
+        self.assertIn("speculative decoding speedups", csr_extracted)
+
 
 if __name__ == "__main__":
     unittest.main()

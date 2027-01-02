@@ -742,6 +742,61 @@ class BlogPipelineTests(unittest.TestCase):
             extracted = io_utils.fetch_public_article_text("https://public.example/essay", min_chars=100)
         self.assertIn("[repo 0](https://github.com/org/repo-0)", extracted)
 
+    def test_enrich_blog_posts_reuses_prev_full_html_and_prevents_403_downgrade(self) -> None:
+        from builder_brief import blog_fetcher, io_utils
+
+        cached_full_url = "https://langchain.com/blog/cached-full-post"
+        paywalled_prev_url = "https://example.com/blog/prev-excerpt"
+        prev_full_text = ("Previously fetched full engineering article body with architecture benchmarks. " * 25).strip()
+        prev_excerpt_text = ("Previously fetched 700-char excerpt that is longer than the short RSS teaser. " * 10).strip()
+
+        prev_items_by_url = {
+            io_utils.url_key(cached_full_url): {
+                "url": cached_full_url,
+                "content": prev_full_text,
+                "fetched_html": True,
+                "excerpt_only": False,
+            },
+            io_utils.url_key(paywalled_prev_url): {
+                "url": paywalled_prev_url,
+                "content": prev_excerpt_text,
+                "fetched_html": True,
+                "excerpt_only": True,
+            },
+        }
+        posts = [
+            {
+                "blog_id": "langchain",
+                "title": "Cached Full Post",
+                "url": cached_full_url,
+                "rss_text": "Short 40-char RSS teaser.",
+            },
+            {
+                "blog_id": "custom",
+                "title": "Prev Excerpt Post",
+                "url": paywalled_prev_url,
+                "rss_text": "Tiny teaser.",
+            },
+        ]
+
+        called_urls: list[str] = []
+
+        def _fake_fetch_html(url: str, **_kwargs) -> str:
+            called_urls.append(url)
+            return ""  # Simulate transient 403 / timeout
+
+        with patch.object(blog_fetcher, "fetch_public_article_text", side_effect=_fake_fetch_html):
+            enriched = blog_fetcher.enrich_blog_posts(posts, prev_items_by_url=prev_items_by_url)
+
+        # Full cached post must be reused directly without re-fetching origin HTML
+        self.assertEqual(called_urls, [paywalled_prev_url])
+        self.assertEqual(enriched[0]["content"], prev_full_text)
+        self.assertFalse(enriched[0]["excerpt_only"])
+        self.assertTrue(enriched[0]["fetched_html"])
+        # Excerpt-only post re-tried live fetch, failed (""), and preserved prior longer text without downgrade
+        self.assertEqual(enriched[1]["content"], prev_excerpt_text)
+        self.assertTrue(enriched[1]["excerpt_only"])
+
 
 if __name__ == "__main__":
     unittest.main()

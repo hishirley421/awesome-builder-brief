@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import importlib
+import inspect
 import json
 import re
 import sys
@@ -595,14 +596,33 @@ def build_central_feeds(
     if starter_blogs:
         try:
             poll_blogs_fn = _resolve_client_callable("poll_blogs_live", poll_blogs_live, _ORIG_POLL_BLOGS_LIVE)
-            fresh_blogs, poll_b_stats = poll_blogs_fn(
-                starter_blogs,
-                window_days=BLOG_POOL_WINDOW_DAYS,
-                per_blog_cap=BLOG_POOL_PER_SOURCE_CAP,
-                enrich=True,
-                max_chars=BLOG_CONTENT_MAX_CHARS,
-                now=now_utc,
-            )
+            prev_blogs_by_url: dict[str, dict[str, Any]] = {}
+            if isinstance(prev_blogs_doc, dict):
+                for prev_item in prev_blogs_doc.get("items") or []:
+                    if not isinstance(prev_item, dict):
+                        continue
+                    uk = url_key(str(prev_item.get("url") or ""))
+                    if uk and str(prev_item.get("content") or "").strip():
+                        prev_blogs_by_url[uk] = prev_item
+
+            poll_blog_kwargs: dict[str, Any] = {
+                "window_days": BLOG_POOL_WINDOW_DAYS,
+                "per_blog_cap": BLOG_POOL_PER_SOURCE_CAP,
+                "enrich": True,
+                "max_chars": BLOG_CONTENT_MAX_CHARS,
+                "now": now_utc,
+            }
+            try:
+                sig_params = inspect.signature(poll_blogs_fn).parameters
+                accepts_prev = "prev_items_by_url" in sig_params or any(
+                    p.kind == inspect.Parameter.VAR_KEYWORD for p in sig_params.values()
+                )
+            except (TypeError, ValueError):
+                accepts_prev = True
+            if accepts_prev and prev_blogs_by_url:
+                poll_blog_kwargs["prev_items_by_url"] = prev_blogs_by_url
+
+            fresh_blogs, poll_b_stats = poll_blogs_fn(starter_blogs, **poll_blog_kwargs)
             blogs_succeeded = int(poll_b_stats.get("blogs_succeeded") or 0)
             blogs_failed = list(poll_b_stats.get("failed_blogs") or [])
             blog_stats_out = dict(poll_b_stats)

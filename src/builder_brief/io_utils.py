@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import html
+from html.parser import HTMLParser
 import inspect
 import ipaddress
 import json
@@ -22,6 +23,7 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 import requests
 from requests.adapters import HTTPAdapter, TimeoutSauce
+from urllib3.exceptions import MaxRetryError, ResponseError
 from urllib3.util.retry import Retry
 
 try:
@@ -409,23 +411,123 @@ class _DeadlineAdapter(HTTPAdapter):
         return super().send(request, **kwargs)
 
 
+class _BoundedRetry(Retry):
+    """Retry policy that bounds Retry-After / backoff sleeps and fails fast past budget or deadline."""
+
+    def __init__(self, *args: Any, max_retry_after: float = 5.0, **kwargs: Any) -> None:
+        self.max_retry_after = max(0.0, float(max_retry_after))
+        super().__init__(*args, **kwargs)
+
+    def new(self, **kw: Any) -> _BoundedRetry:
+        kw.setdefault("max_retry_after", self.max_retry_after)
+        return super().new(**kw)  # type: ignore[return-value]
+
+    def _retry_after_within_budget(self, response: Any) -> tuple[bool, float | None]:
+        retry_after = self.get_retry_after(response)
+        if retry_after is None:
+            return True, None
+        if retry_after <= 0:
+            return True, 0.0
+        if retry_after > self.max_retry_after:
+            return False, float(retry_after)
+        try:
+            left = _remaining_timeout()
+        except TimeoutError:
+            return False, float(retry_after)
+        if left is not None and retry_after >= left:
+            return False, float(retry_after)
+        return True, float(retry_after)
+
+    def increment(
+        self,
+        method: str | None = None,
+        url: str | None = None,
+        response: Any = None,
+        error: Exception | None = None,
+        _pool: Any = None,
+        _stacktrace: Any = None,
+    ) -> _BoundedRetry:
+        if response is not None and self.respect_retry_after_header:
+            ok, retry_after = self._retry_after_within_budget(response)
+            if not ok:
+                raise MaxRetryError(
+                    _pool,
+                    str(url or ""),
+                    reason=ResponseError(
+                        f"Retry-After ({retry_after}s) exceeded bound ({self.max_retry_after}s)"
+                    ),
+                )
+        try:
+            left = _remaining_timeout()
+        except TimeoutError as exc:
+            raise MaxRetryError(_pool, str(url or ""), reason=exc) from exc
+        if left is not None and left <= 0:
+            raise MaxRetryError(_pool, str(url or ""), reason=TimeoutError("Worker deadline expired"))
+        return super().increment(  # type: ignore[return-value]
+            method=method,
+            url=url,
+            response=response,
+            error=error,
+            _pool=_pool,
+            _stacktrace=_stacktrace,
+        )
+
+    def sleep_for_retry(self, response: Any = None) -> bool:
+        if response is None:
+            return False
+        ok, retry_after = self._retry_after_within_budget(response)
+        if not ok or retry_after is None or retry_after <= 0:
+            return False
+        time.sleep(retry_after)
+        return True
+
+    def _sleep_backoff(self) -> None:
+        backoff = self.get_backoff_time()
+        if backoff <= 0:
+            return
+        try:
+            left = _remaining_timeout()
+        except TimeoutError:
+            return
+        cap = self.max_retry_after if left is None else min(self.max_retry_after, max(0.0, left - 0.05))
+        wait_s = min(backoff, cap)
+        if wait_s > 0:
+            time.sleep(wait_s)
+
+
 def _build_session(
     *,
     proxy_url: str | None = None,
     direct: bool = False,
     headers: dict[str, str] | None = None,
     pool_size: int = 16,
+    retry_429: bool = False,
+    read_retries: int = 0,
 ) -> requests.Session:
     sess = requests.Session()
-    retry = Retry(
-        total=2,
-        connect=2,
-        read=0,
-        backoff_factor=0.2,
-        status_forcelist=(502, 503, 504),
-        allowed_methods=frozenset(["GET", "HEAD"]),
-        raise_on_status=False,
-    )
+    eff_read = max(0, int(read_retries))
+    if retry_429 or eff_read > 0:
+        retry: Retry = _BoundedRetry(
+            total=2,
+            connect=2,
+            read=eff_read,
+            backoff_factor=0.5,
+            status_forcelist=(429, 502, 503, 504) if retry_429 else (502, 503, 504),
+            respect_retry_after_header=bool(retry_429),
+            allowed_methods=frozenset(["GET", "HEAD"]),
+            raise_on_status=False,
+            max_retry_after=5.0,
+        )
+    else:
+        retry = Retry(
+            total=2,
+            connect=2,
+            read=0,
+            backoff_factor=0.2,
+            status_forcelist=(502, 503, 504),
+            allowed_methods=frozenset(["GET", "HEAD"]),
+            raise_on_status=False,
+        )
     adapter = _DeadlineAdapter(pool_connections=pool_size, pool_maxsize=pool_size, max_retries=retry)
     sess.mount("http://", adapter)
     sess.mount("https://", adapter)
@@ -449,6 +551,8 @@ def get_thread_session(
     direct: bool = False,
     headers: dict[str, str] | None = None,
     pool_size: int = 16,
+    retry_429: bool = False,
+    read_retries: int = 0,
 ) -> requests.Session:
     """Return a thread-local pooled requests.Session with bounded transient GET retries.
 
@@ -461,6 +565,8 @@ def get_thread_session(
             direct=direct,
             headers=headers,
             pool_size=pool_size,
+            retry_429=retry_429,
+            read_retries=read_retries,
         )
 
     store = getattr(_THREAD_LOCAL, "sessions", None)
@@ -468,7 +574,7 @@ def get_thread_session(
         store = {}
         _THREAD_LOCAL.sessions = store
 
-    key = (bool(direct), proxy_url or "")
+    key = (bool(direct), proxy_url or "", bool(retry_429), max(0, int(read_retries)))
     sess = store.get(key)
     if sess is None:
         sess = _build_session(
@@ -476,6 +582,8 @@ def get_thread_session(
             direct=direct,
             headers=None,
             pool_size=pool_size,
+            retry_429=retry_429,
+            read_retries=read_retries,
         )
         store[key] = sess
     return sess
@@ -760,17 +868,267 @@ def html_to_text_with_links(raw_html: str, *, base_url: str = "", max_links: int
     return _article_norm(_ARTICLE_TAG_RE.sub(" ", converted))
 
 
+_STRUCTURED_SKIP_TAGS = frozenset(
+    {"script", "style", "noscript", "nav", "header", "footer", "aside", "form", "svg", "template", "iframe", "button"}
+)
+_STRUCTURED_HEADING_TAGS = frozenset({"h1", "h2", "h3", "h4"})
+_STRUCTURED_TEXT_TAGS = frozenset({"p", "blockquote", "li", "h1", "h2", "h3", "h4"})
+_STRUCTURED_CELL_TAGS = frozenset({"td", "th"})
+_ARTICLE_PRE_MAX_CHARS = 600
+
+
+class _StructuredArticleHTMLParser(HTMLParser):
+    """Stdlib HTMLParser extracting headings, prose, lists, quotes, tables, and capped code blocks."""
+
+    def __init__(self, *, base_url: str = "", max_links: int = 40) -> None:
+        super().__init__(convert_charrefs=True)
+        self.base_url = (base_url or "").strip()
+        self.base_uk = url_key(self.base_url) if self.base_url else ""
+        self.max_links = max(0, int(max_links))
+
+        self.skip_depth = 0
+        self.article_depth = 0
+        self.main_depth = 0
+
+        self.block_stack: list[tuple[str, list[str], bool, bool]] = []
+        self.in_pre = False
+        self.pre_parts: list[str] = []
+        self.pre_in_article = False
+        self.pre_in_main = False
+
+        self.in_tr = False
+        self.tr_cells: list[str] = []
+        self.tr_in_article = False
+        self.tr_in_main = False
+        self.in_cell = False
+        self.cell_parts: list[str] = []
+
+        self.link_href: str | None = None
+        self.link_parts: list[str] = []
+
+        self.article_blocks: list[str] = []
+        self.main_blocks: list[str] = []
+        self.all_blocks: list[str] = []
+        self._link_counts = {"article": 0, "main": 0, "all": 0}
+        self._seen_links: dict[str, set[tuple[str, str]]] = {
+            "article": set(),
+            "main": set(),
+            "all": set(),
+        }
+
+    def _format_anchor(self, raw_href: str, raw_label: str, *, in_article: bool, in_main: bool) -> str:
+        label = _article_norm(raw_label)
+        if not label:
+            return ""
+        href = (raw_href or "").strip()
+        if not href or href.startswith("#"):
+            return label
+        low_href = href.lower()
+        if low_href.startswith(("javascript:", "mailto:", "tel:", "data:")):
+            return label
+        abs_url = urljoin(self.base_url, href) if self.base_url else href
+        if not abs_url.lower().startswith(("http://", "https://")):
+            return label
+        if any(c.isspace() or c in "()<>" for c in abs_url):
+            return label
+        try:
+            path_low = (urlsplit(abs_url).path or "").lower()
+        except ValueError:
+            return label
+        if path_low.endswith(_ARTICLE_SKIP_LINK_SUFFIXES):
+            return label
+        target_uk = url_key(abs_url)
+        if self.base_uk and target_uk and target_uk == self.base_uk:
+            return label
+        if len(label) < 2:
+            return label
+        if label.lower().startswith(("http://", "https://")):
+            return abs_url
+
+        bucket = "article" if in_article else ("main" if in_main else "all")
+        pair_key = (label.lower(), target_uk or abs_url)
+        if self._link_counts[bucket] >= self.max_links or pair_key in self._seen_links[bucket]:
+            return label
+        self._seen_links[bucket].add(pair_key)
+        self._link_counts[bucket] += 1
+        safe_label = label.replace("[", "(").replace("]", ")")
+        return f"[{safe_label}]({abs_url})"
+
+    def _emit_block(self, text: str, *, in_article: bool, in_main: bool) -> None:
+        if not text:
+            return
+        self.all_blocks.append(text)
+        if in_main:
+            self.main_blocks.append(text)
+        if in_article:
+            self.article_blocks.append(text)
+
+    def _append_text(self, chunk: str) -> None:
+        if not chunk:
+            return
+        if self.in_pre:
+            self.pre_parts.append(chunk)
+            return
+        if self.link_href is not None:
+            self.link_parts.append(chunk)
+            return
+        if self.in_cell:
+            self.cell_parts.append(chunk)
+            return
+        if self.block_stack:
+            self.block_stack[-1][1].append(chunk)
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        t = tag.lower()
+        if t in _STRUCTURED_SKIP_TAGS:
+            self.skip_depth += 1
+            return
+        if self.skip_depth > 0:
+            return
+        if t == "article":
+            self.article_depth += 1
+            return
+        if t == "main":
+            self.main_depth += 1
+            return
+        if t == "br":
+            self._append_text(" ")
+            return
+        if t == "pre":
+            self.in_pre = True
+            self.pre_parts = []
+            self.pre_in_article = self.article_depth > 0
+            self.pre_in_main = self.main_depth > 0
+            return
+        if self.in_pre:
+            return
+        if t == "tr":
+            self.in_tr = True
+            self.tr_cells = []
+            self.tr_in_article = self.article_depth > 0
+            self.tr_in_main = self.main_depth > 0
+            return
+        if t in _STRUCTURED_CELL_TAGS and self.in_tr:
+            self.in_cell = True
+            self.cell_parts = []
+            return
+        if t == "a" and (self.block_stack or self.in_cell):
+            href_val = ""
+            for k, v in attrs:
+                if k and k.lower() == "href" and v is not None:
+                    href_val = v
+                    break
+            self.link_href = href_val
+            self.link_parts = []
+            return
+        if t in _STRUCTURED_TEXT_TAGS and not self.in_tr:
+            self.block_stack.append((t, [], self.article_depth > 0, self.main_depth > 0))
+
+    def handle_endtag(self, tag: str) -> None:
+        t = tag.lower()
+        if t in _STRUCTURED_SKIP_TAGS:
+            if self.skip_depth > 0:
+                self.skip_depth -= 1
+            return
+        if self.skip_depth > 0:
+            return
+        if t == "article":
+            if self.article_depth > 0:
+                self.article_depth -= 1
+            return
+        if t == "main":
+            if self.main_depth > 0:
+                self.main_depth -= 1
+            return
+        if t == "pre" and self.in_pre:
+            raw_code = "".join(self.pre_parts).strip()
+            self.in_pre = False
+            self.pre_parts = []
+            if raw_code:
+                norm_code = re.sub(r"\n{3,}", "\n\n", raw_code.replace("\r\n", "\n"))
+                if len(norm_code) > _ARTICLE_PRE_MAX_CHARS:
+                    norm_code = norm_code[: _ARTICLE_PRE_MAX_CHARS - 3].rstrip() + "..."
+                self._emit_block(norm_code, in_article=self.pre_in_article, in_main=self.pre_in_main)
+            return
+        if self.in_pre:
+            return
+        if t == "a" and self.link_href is not None:
+            href = self.link_href
+            raw_label = "".join(self.link_parts)
+            self.link_href = None
+            self.link_parts = []
+            in_art = self.tr_in_article if self.in_cell else (self.block_stack[-1][2] if self.block_stack else self.article_depth > 0)
+            in_m = self.tr_in_main if self.in_cell else (self.block_stack[-1][3] if self.block_stack else self.main_depth > 0)
+            formatted = self._format_anchor(href, raw_label, in_article=in_art, in_main=in_m)
+            if formatted:
+                self._append_text(f" {formatted} ")
+            return
+        if t in _STRUCTURED_CELL_TAGS and self.in_cell:
+            cell_txt = _article_norm("".join(self.cell_parts))
+            self.in_cell = False
+            self.cell_parts = []
+            if cell_txt:
+                self.tr_cells.append(cell_txt)
+            return
+        if t == "tr" and self.in_tr:
+            cells = [c for c in self.tr_cells if c]
+            self.in_tr = False
+            self.tr_cells = []
+            self.in_cell = False
+            self.cell_parts = []
+            if cells:
+                row_txt = " | ".join(cells)
+                if len(row_txt) >= 3:
+                    self._emit_block(row_txt, in_article=self.tr_in_article, in_main=self.tr_in_main)
+            return
+        if t in _STRUCTURED_TEXT_TAGS and self.block_stack:
+            for idx in range(len(self.block_stack) - 1, -1, -1):
+                if self.block_stack[idx][0] == t:
+                    b_tag, parts, in_art, in_m = self.block_stack.pop(idx)
+                    txt = _article_norm("".join(parts))
+                    plain = re.sub(r"\[([^\]]+)\]\(https?://[^)\s]+\)", r"\1", txt)
+                    if b_tag in _STRUCTURED_HEADING_TAGS:
+                        if len(plain) >= 3:
+                            self._emit_block(txt, in_article=in_art, in_main=in_m)
+                    elif b_tag == "li":
+                        if len(plain) >= 12:
+                            self._emit_block(f"- {txt}", in_article=in_art, in_main=in_m)
+                    elif len(plain) >= 25:
+                        self._emit_block(txt, in_article=in_art, in_main=in_m)
+                    break
+
+    def handle_data(self, data: str) -> None:
+        if self.skip_depth > 0:
+            return
+        self._append_text(data)
+
+
+def _plain_blocks_len(blocks: list[str]) -> int:
+    if not blocks:
+        return 0
+    joined = "\n".join(blocks)
+    return len(re.sub(r"\[([^\]]+)\]\(https?://[^)\s]+\)", r"\1", joined).strip())
+
+
+def _extract_article_structured_html(raw_html: str, *, base_url: str = "") -> str:
+    """Extract structured article text (headings, prose, lists, quotes, tables, capped code) via stdlib html.parser."""
+    if not raw_html:
+        return ""
+    parser = _StructuredArticleHTMLParser(base_url=base_url, max_links=40)
+    try:
+        parser.feed(raw_html)
+        parser.close()
+    except Exception:
+        pass
+    if _plain_blocks_len(parser.article_blocks) >= 180:
+        return "\n\n".join(parser.article_blocks).strip()
+    if _plain_blocks_len(parser.main_blocks) >= 180:
+        return "\n\n".join(parser.main_blocks).strip()
+    return "\n\n".join(parser.all_blocks).strip()
+
+
 def _article_from_paragraphs(raw_html: str, *, base_url: str = "") -> str:
-    body = _ARTICLE_BLOCK_RE.sub(" ", raw_html)
-    paras: list[str] = []
-    remaining_links = 40
-    for p in _ARTICLE_P_RE.findall(body):
-        t = html_to_text_with_links(p, base_url=base_url, max_links=remaining_links)
-        plain = re.sub(r"\[([^\]]+)\]\(https?://[^)\s]+\)", r"\1", t)
-        if len(plain) >= 25:
-            remaining_links = max(0, remaining_links - len(re.findall(r"\[[^\]]+\]\(https?://[^)\s]+\)", t)))
-            paras.append(t)
-    return " ".join(paras).strip()
+    return _extract_article_structured_html(raw_html, base_url=base_url)
 
 
 def _read_bounded_response(resp: Any, deadline: float) -> str:
@@ -834,7 +1192,7 @@ def fetch_public_article_text(
 
     deadline = time.monotonic() + budget
     current_url = url
-    session = get_thread_session()
+    session = get_thread_session(retry_429=True, read_retries=1)
     headers = {"User-Agent": DEFAULT_BROWSER_UA, "Accept-Language": "en-US,en;q=0.9"}
     raw = ""
     mime = ""

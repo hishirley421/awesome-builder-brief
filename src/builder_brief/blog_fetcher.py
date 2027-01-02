@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 from urllib.parse import urljoin, urlsplit
 
 from builder_brief.io_utils import (
@@ -409,7 +409,7 @@ def _fetch_public_xml(
     """Fetch a public RSS/Atom XML document validating every redirect hop against SSRF."""
     deadline = time.monotonic() + float(timeout)
     current_url = (url or "").strip()
-    session = get_thread_session()
+    session = get_thread_session(retry_429=True, read_retries=1)
     headers = {
         "User-Agent": DEFAULT_BROWSER_UA,
         "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.5",
@@ -705,10 +705,20 @@ def enrich_blog_posts(
     *,
     max_chars: int = BLOG_CONTENT_MAX_CHARS,
     max_workers: int = 4,
+    prev_items_by_url: Mapping[str, dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    """Fetch full HTML article text for posts with short RSS bodies and tag paywalls honestly."""
+    """Fetch full HTML article text for posts with short RSS bodies, reusing cached prior full text when available."""
     if not posts:
         return []
+
+    def _lookup_prev(item_url: str) -> dict[str, Any] | None:
+        if not prev_items_by_url or not item_url:
+            return None
+        uk = url_key(item_url)
+        if not uk:
+            return None
+        cand = prev_items_by_url.get(uk)
+        return cand if isinstance(cand, dict) else None
 
     def _enrich_one(raw: dict[str, Any]) -> dict[str, Any]:
         item = copy.deepcopy(raw)
@@ -716,16 +726,33 @@ def enrich_blog_posts(
         existing_content = str(item.get("content") or "").strip()
         best = existing_content if _plain_prose_len(existing_content) >= _plain_prose_len(rss_text) else rss_text
         fetched_text = ""
+        reused_prev = False
 
-        if _plain_prose_len(best) < BLOG_EXCERPT_MIN_CHARS and item.get("url"):
-            fetched_text = fetch_public_article_text(
-                str(item["url"]),
-                timeout=12.0,
-                max_chars=max_chars,
-                min_chars=180,
-            )
-            if _plain_prose_len(fetched_text) > _plain_prose_len(best):
-                best = fetched_text
+        item_url = str(item.get("url") or "").strip()
+        prev = _lookup_prev(item_url)
+        prev_content = str(prev.get("content") or "").strip() if isinstance(prev, dict) else ""
+        prev_is_full = bool(
+            isinstance(prev, dict)
+            and not prev.get("excerpt_only")
+            and _plain_prose_len(prev_content) >= BLOG_EXCERPT_MIN_CHARS
+        )
+
+        if _plain_prose_len(best) < BLOG_EXCERPT_MIN_CHARS and item_url:
+            if prev_is_full:
+                best = prev_content
+                reused_prev = bool(prev.get("fetched_html", True))
+            else:
+                fetched_text = fetch_public_article_text(
+                    item_url,
+                    timeout=12.0,
+                    max_chars=max_chars,
+                    min_chars=180,
+                )
+                if _plain_prose_len(fetched_text) > _plain_prose_len(best):
+                    best = fetched_text
+                if _plain_prose_len(prev_content) > _plain_prose_len(best):
+                    best = prev_content
+                    reused_prev = bool(prev.get("fetched_html", False)) if isinstance(prev, dict) else False
 
         if max_chars > 0 and len(best) > max_chars:
             best = best[:max_chars]
@@ -733,7 +760,7 @@ def enrich_blog_posts(
         excerpt_only, excerpt_reason = detect_excerpt_only(best)
         item["content"] = best
         item["content_chars"] = len(best)
-        item["fetched_html"] = bool(fetched_text and len(fetched_text) >= len(rss_text))
+        item["fetched_html"] = bool(reused_prev or (fetched_text and len(fetched_text) >= len(rss_text)))
         item["excerpt_only"] = excerpt_only
         item["excerpt_reason"] = excerpt_reason
         return item
@@ -753,13 +780,17 @@ def enrich_blog_posts(
         fallback = copy.deepcopy(orig)
         rss_text = str(fallback.get("rss_text") or "").strip()
         existing_content = str(fallback.get("content") or "").strip()
-        best = existing_content if len(existing_content) >= len(rss_text) else rss_text
+        prev = _lookup_prev(str(fallback.get("url") or "").strip())
+        prev_content = str(prev.get("content") or "").strip() if isinstance(prev, dict) else ""
+        best = existing_content if _plain_prose_len(existing_content) >= _plain_prose_len(rss_text) else rss_text
+        if _plain_prose_len(prev_content) > _plain_prose_len(best):
+            best = prev_content
         if max_chars > 0 and len(best) > max_chars:
             best = best[:max_chars]
         excerpt_only, excerpt_reason = detect_excerpt_only(best)
         fallback["content"] = best
         fallback["content_chars"] = len(best)
-        fallback["fetched_html"] = False
+        fallback["fetched_html"] = bool(isinstance(prev, dict) and prev_content and best == prev_content and prev.get("fetched_html"))
         fallback["excerpt_only"] = excerpt_only
         fallback["excerpt_reason"] = excerpt_reason or "Full-text enrichment timed out; using feed text"
         enriched_out.append(fallback)
@@ -775,6 +806,7 @@ def poll_blogs_live(
     enrich: bool = True,
     max_chars: int = BLOG_CONTENT_MAX_CHARS,
     now: datetime | None = None,
+    prev_items_by_url: Mapping[str, dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Concurrently fetch enabled RSS/Atom feeds, apply hygiene filters, and enrich short excerpts."""
     now_utc = _normalize_utc_now(now)
@@ -823,7 +855,11 @@ def poll_blogs_live(
     )
 
     if enrich and survivors:
-        enriched = [p for p in enrich_blog_posts(survivors, max_chars=max_chars) if isinstance(p, dict)]
+        enriched = [
+            p
+            for p in enrich_blog_posts(survivors, max_chars=max_chars, prev_items_by_url=prev_items_by_url)
+            if isinstance(p, dict)
+        ]
     else:
         enriched = []
         for item in survivors:

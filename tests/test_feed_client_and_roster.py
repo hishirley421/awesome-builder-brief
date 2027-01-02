@@ -2025,6 +2025,78 @@ class FeedClientAndRosterTests(unittest.TestCase):
         self.assertNotIn("will be back", rendered)
         self.assertIn("[Lilian Weng (Lil'Log)](https://x.com/lilianweng)", rendered)
 
+    def test_build_central_feeds_reuses_prev_full_html_in_feed_blogs(self) -> None:
+        from builder_brief.config import DEFAULT_X_LIST_ID
+        from builder_brief.feed_client import build_central_feeds
+        from builder_brief.io_utils import url_key
+
+        now = datetime(2026, 12, 23, 10, 0, tzinfo=timezone.utc)
+        post_url = "https://huggingface.co/blog/reused-full-essay"
+        prev_full = "Full cached engineering essay from yesterday's build. " * 30
+
+        captured_prev_maps: list[dict] = []
+
+        def _fake_poll_blogs(blogs, **kwargs):
+            captured_prev_maps.append(dict(kwargs.get("prev_items_by_url") or {}))
+            return (
+                [
+                    {
+                        "blog_id": "huggingface",
+                        "blog_name": "Hugging Face Blog",
+                        "category": "lab",
+                        "title": "Reused Full Essay",
+                        "url": post_url,
+                        "published_at": "2026-12-22T00:00:00+00:00",
+                        "content": prev_full,
+                        "excerpt_only": False,
+                    }
+                ],
+                {"blogs_polled": len(blogs), "blogs_succeeded": len(blogs), "failed_blogs": [], "retained": 1},
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prev_dir = root / "prev"
+            out_dir = root / "out"
+            prev_dir.mkdir(parents=True, exist_ok=True)
+            (prev_dir / "feed-blogs.json").write_text(
+                json.dumps(
+                    {
+                        "generated_at": (now - timedelta(days=1)).isoformat(),
+                        "items": [
+                            {
+                                "blog_id": "huggingface",
+                                "url": post_url,
+                                "title": "Reused Full Essay",
+                                "published_at": "2026-12-22T00:00:00+00:00",
+                                "content": prev_full,
+                                "excerpt_only": False,
+                                "fetched_html": True,
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with patch("builder_brief.feed_client.poll_channels_rss", return_value=({"version": 1, "videos": {}}, {"channels_polled": 0})), patch(
+                "builder_brief.feed_client.enrich_videos_metadata", return_value=[]
+            ), patch("builder_brief.feed_client.poll_blogs_live", side_effect=_fake_poll_blogs), patch(
+                "builder_brief.feed_client.poll_gh_hn_live",
+                return_value=({"github": {"repos": []}, "hacker_news": {"items": []}}, {}),
+            ):
+                build_central_feeds(
+                    out_dir,
+                    x_list_id=DEFAULT_X_LIST_ID,
+                    allow_partial_x=True,
+                    prev_feeds_dir=prev_dir,
+                    now=now,
+                    repo_root=Path(__file__).resolve().parents[1],
+                )
+
+        self.assertEqual(len(captured_prev_maps), 1)
+        self.assertIn(url_key(post_url), captured_prev_maps[0])
+        self.assertEqual(captured_prev_maps[0][url_key(post_url)]["content"], prev_full)
+
 
 if __name__ == "__main__":
     unittest.main()
