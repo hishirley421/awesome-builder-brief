@@ -595,19 +595,21 @@ class PromptsSamplesAndDocsTests(unittest.TestCase):
         self.assertIn("Real context, not shallow link lists", en_readme)
         self.assertIn("Deterministic guardrails, not prompt-only hopes", en_readme)
         self.assertIn("Works in chat OR headless automation", en_readme)
-        self.assertIn("100+ offline unit tests", en_readme)
+        self.assertIn("offline unit tests", en_readme)
         self.assertIn("首日 0-Key 开箱（`$0`），随时切换私有信源（BYOK）", zh_readme)
         self.assertIn("真实上下文，而不是浅层标题链接清单", zh_readme)
         self.assertIn("确定性工程护栏，而非只靠 Prompt 软约束", zh_readme)
         self.assertIn("对话式 Agent 与无人值守自动化双栖", zh_readme)
-        self.assertIn("百余项离线单测", zh_readme)
+        self.assertIn("离线单测持续兜底", zh_readme)
 
-        # Domestic proxy callout exists in README.zh-CN.md ONLY
-        self.assertIn("中国大陆网络与代理说明", zh_readme)
-        self.assertIn("HTTPS_PROXY", zh_readme)
-        for other_fname in ("README.md", "README.zh-TW.md", "README.ja.md", "README.fr.md"):
-            self.assertNotIn("中国大陆网络与代理说明", readmes[other_fname], other_fname)
-            self.assertNotIn("HTTPS_PROXY", readmes[other_fname], other_fname)
+        # Keep all 5 READMEs symmetric without a region-specific proxy callout
+        for fname_all, text_all in readmes.items():
+            self.assertNotIn("中国大陆网络与代理说明", text_all, fname_all)
+            self.assertNotIn("HTTPS_PROXY", text_all, fname_all)
+            self.assertIn("https://www.youtube-transcript.io", text_all, fname_all)
+            self.assertIn("https://github.com/jdepoix/youtube-transcript-api", text_all, fname_all)
+            self.assertIn("https://socialdata.tools", text_all, fname_all)
+            self.assertIn("https://developer.x.com", text_all, fname_all)
         self.assertNotIn("China mainland", en_readme)
 
         self.assertIn("personal", en_readme.lower())

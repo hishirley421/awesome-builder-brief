@@ -58,7 +58,7 @@
 | **3&nbsp;·&nbsp;ビルダーブログ** | 14 の研究ラボ＆個人ブログ RSS 週次ダイジェスト | 二重ラボ PR フィルタ、ペイウォール明示、オプションの [`/socratic-tutor`](https://github.com/janestreet/agent_skills/tree/main/socratic-tutor) |
 | **4&nbsp;·&nbsp;GitHub&nbsp;&amp;&nbsp;HN** | 急上昇 GitHub リポジトリ（日次／週次）＋ HN Top 8 | 30 日間重複排除、README 抜粋＆発言者明記の HN 技術視点 |
 
-> **初日 API キー不要（`$0`）· いつでも BYOK カスタマイズ可能** — 毎日更新されるセントラルフィードを任意の出力言語（`ja`、`en`、`bilingual:<lang>` など）で即利用可能。独自の X リスト、YouTube チャンネル、RSS ブログ、プロンプト、配信先（チャット、Obsidian、Telegram、Email、Feishu、Slack、Discord）へいつでも切り替えられます。
+> **初日 API キー不要（`$0`）· いつでも BYOK カスタマイズ可能** — 毎日更新されるセントラルフィードを任意の出力言語で即利用可能。独自の X リスト、YouTube チャンネル、RSS ブログ、プロンプト、配信先へいつでも切り替えられます。
 
 ---
 
@@ -180,7 +180,7 @@ brief update                      # ローカル git クローンを安全に早
 | `brief doctor` | 並列ライブヘルス診断：Python、設定、新リリース確認、ローカル AI エンジン認証状態、キー、LLM エンドポイント、フィード／YouTube 字幕接続 |
 | `brief update [--check]` | 新リリース確認またはローカル git クローンの安全な早送り更新（`--ff-only`、依存変更時は `.venv` を自動再インストール） |
 
-> **ゼロキー中央フィード vs. 単体 CLI 執筆＆BYOK**：スターターソース（X、YouTube、ブログ RSS、GitHub & HN）は中央 `feeds` ブランチ経由で完全無料（`$0`）で動作します（Step 1 ポッドキャスト一覧はメタデータのみで字幕枠を消費しません）。`brief config` でログイン済みのローカル Agent CLI または主要 8 プロバイダーの API キー（Google、Anthropic、OpenAI、xAI、Kimi、Z.ai、DeepSeek、MiniMax、カスタム API）をライブモデル取得・モデル別 Thinking Effort 付きで設定でき、任意の `YOUTUBE_TRANSCRIPT_API_KEY`（`youtube-transcript.io` 月 25 本無料、`brief deep` で無料字幕失敗時のみフォールバック）も設定可能です。未設定時は `brief morning` が自動で当日の**クラウド最新シグナルレーダー**（読み取り専用・`$0`）を表示します。独自の X リストを取得するには `~/.awesome-builder-brief/.env` に `SOCIALDATA_API_KEY`（月額約 `$3–4`）または `X_BEARER_TOKEN` を追加します。
+> **ゼロキー中央フィード vs. 単体 CLI 執筆＆BYOK**：スターターソース（X、YouTube、ブログ RSS、GitHub & HN）は中央 `feeds` ブランチ経由で完全無料（`$0`）で動作します（Step 1 ポッドキャスト一覧はメタデータのみで字幕枠を消費しません）。`brief config` でログイン済みのローカル Agent CLI または主要 8 プロバイダーの API キー（Google、Anthropic、OpenAI、xAI、Kimi、Z.ai、DeepSeek、MiniMax、カスタム API）をライブモデル取得・モデル別 Thinking Effort 付きで設定でき、任意の `YOUTUBE_TRANSCRIPT_API_KEY`（[youtube-transcript.io](https://www.youtube-transcript.io) 月 25 本無料、`brief deep` で無料の [youtube-transcript-api](https://github.com/jdepoix/youtube-transcript-api) が失敗した時のみフォールバック）も設定可能です。未設定時は `brief morning` が自動で当日の **GitHub ホスト公開フィード**を `$0` で直接表示します。独自の X リストを取得するには `~/.awesome-builder-brief/.env` に [`SOCIALDATA_API_KEY`](https://socialdata.tools)（月額約 `$3–4`）または [`X_BEARER_TOKEN`](https://developer.x.com)（公式従量課金、毎日実行で月額約 `$80–120`）を追加します。
 
 ---
 
@@ -188,8 +188,8 @@ brief update                      # ローカル git クローンを安全に早
 
 - **初日 API キー不要（`$0`）、いつでも BYOK 拡張可能** — 日次更新のセントラルフィード（`en` / `zh` / `ja` / `bilingual:<lang>` / 任意言語）ですぐ始められ、必要に応じて自分の X リストや YouTube・RSS へ切り替えられます。
 - **単なるリンク集ではない、一次情報ベースの深い文脈** — X の長文記事・著者スレッド・リンク先ブログ・上位返信まで収録。長尺ポッドキャストは「週次リスト ＋ 3 層検証済み `[MM:SS]` チャプターガイド」へ構造化し、PR ノイズを除外してペイウォール記事の推測生成を行いません。
-- **プロンプト任せにしない決定論的ガードレール** — すべての出力は配信や重複排除記録の前に、URL ホワイトリスト検証、AI 定型表現・虚栄指標フィルタ、折り返し防止 Markdown テーブル整形を自動通過し、100 件以上のオフライン単体テストで保護されています。
-- **チャット操作にもヘッドレス自動配信にも対応** — Claude Code、Codex、Cursor、Antigravity、OpenClaw 内での対話実行に加え、`brief morning` と任意の LLM（`AGENT_CMD` またはゼロ SDK REST）、Telegram・Email・Feishu・Slack・Discord・Obsidian 向けフックによる定時配信が可能です。
+- **プロンプト任せにしない決定論的ガードレール** — すべての出力は配信や重複排除記録の前に、URL ホワイトリスト検証と AI 定型表現・虚栄指標フィルタを自動通過し、オフライン単体テストで保護されています。
+- **チャット操作にも自動定時配信にも対応** — Claude Code、Codex、Cursor、Antigravity、OpenClaw 内でのひと言インストール・対話実行に加え、各 AI Agent のクラウド定期タスクやローカルスケジュールへ組み込み、Telegram・Email・Feishu・Slack・Discord・Obsidian 向けフックで自動配信できます。
 
 ---
 
@@ -205,11 +205,11 @@ brief update                      # ローカル git クローンを安全に早
 
 ## スターターソース
 
-> あくまでスターター例です —— 自分の X リスト、YouTube チャンネル、RSS/Atom ブログをエージェントに渡せば、あなた専用のブリーフに作り替えられます。
+> あくまでスターター例です。自分の X リスト、YouTube チャンネル、RSS/Atom ブログをエージェントに渡すだけで、あなた専用のブリーフへカスタマイズできます。
 
 ### スターター X リスト — 80 名の AI ビルダー
 
-最前線の研究者、OSS メンテナー、AI プロダクトエンジニア 80 名の技術的議論を日次・週次で追跡します。
+最前線の研究者、OSS メンテナー、AI プロダクトエンジニア 80 名の技術的議論を追跡します。
 
 <!-- ROSTER:X:START -->
 [Tibo](https://x.com/thsottiaux) · [SemiAnalysis](https://x.com/SemiAnalysis_) · [Artificial Analysis](https://x.com/ArtificialAnlys) · [Unsloth AI](https://x.com/UnslothAI) · [METR](https://x.com/METR_Evals) · [Woosuk Kwon](https://x.com/woosuk_k) · [Noam Shazeer](https://x.com/NoamShazeer) · [Zach Lloyd](https://x.com/zachlloydtweets) · [Alex Albert](https://x.com/alexalbert__) · [Aman Sanger](https://x.com/amanrsanger) · [Hyung Won Chung](https://x.com/hwchung27) · [Jason Wei](https://x.com/_jasonwei) · [Emil Kowalski](https://x.com/emilkowalski) · [Philipp Schmid](https://x.com/_philschmid) · [Geoffrey Hinton](https://x.com/geoffreyhinton) · [Sergey Levine](https://x.com/svlevine) · [cat](https://x.com/_catwu) · [Sholto Douglas](https://x.com/_sholtodouglas) · [Lianmin Zheng](https://x.com/lm_zheng) · [Jeff Dean](https://x.com/JeffDean) · [DAIR.AI](https://x.com/dair_ai) · [Dario Amodei](https://x.com/DarioAmodei) · [Noam Brown](https://x.com/polynoamial) · [Mihail Eric](https://x.com/mihail_eric) · [Aravind Srinivas](https://x.com/AravSrinivas) · [Amanda Askell](https://x.com/AmandaAskell) · [Junyang Lin](https://x.com/JustinLin610) · [Oriol Vinyals](https://x.com/OriolVinyalsML) · [Craig Weiss](https://x.com/craigweiss) · [Georgi Gerganov](https://x.com/ggerganov) · [Brett Adcock](https://x.com/adcock_brett) · [Nathan Lambert](https://x.com/natolambert) · [hardmaru](https://x.com/hardmaru) · [lauren](https://x.com/poteto) · [Michael Truell](https://x.com/mntruell) · [Harrison Chase](https://x.com/hwchase17) · [Chelsea Finn](https://x.com/chelseabfinn) · [Trenton Bricken](https://x.com/TrentonBricken) · [Ilya Sutskever](https://x.com/ilyasut) · [Demis Hassabis](https://x.com/demishassabis) · [Rowan Cheung](https://x.com/rowancheung) · [Stratechery](https://x.com/stratechery) · [Jim Fan](https://x.com/DrJimFan) · [Sebastian Raschka](https://x.com/rasbt) · [Hamel Husain](https://x.com/HamelHusain) · [Alexandr Wang](https://x.com/alexandr_wang) · [Tri Dao](https://x.com/tri_dao) · [Jerry Liu](https://x.com/jerryjliu0) · [Thariq](https://x.com/trq212) · [Matt Pocock](https://x.com/mattpocockuk) · [Logan Kilpatrick](https://x.com/OfficialLoganK) · [Josh Woodward](https://x.com/joshwoodward) · [clem 🤗](https://x.com/ClementDelangue) · [Mira Murati](https://x.com/miramurati) · [Amjad Masad](https://x.com/amasad) · [Boris Cherny](https://x.com/bcherny) · [Fei-Fei Li](https://x.com/drfeifei) · [Lilian Weng](https://x.com/lilianweng) · [Anton Osika](https://x.com/antonosika) · [Julian Lehr](https://x.com/julianlehr) · [Soumith Chintala](https://x.com/soumithchintala) · [François Chollet](https://x.com/fchollet) · [Yann LeCun](https://x.com/ylecun) · [Ethan Mollick](https://x.com/emollick) · [Addy Osmani](https://x.com/addyosmani) · [Eugene Yan](https://x.com/eugeneyan) · [Andrej Karpathy](https://x.com/karpathy) · [swyx](https://x.com/swyx) · [Gergely Orosz](https://x.com/GergelyOrosz) · [Felix Rieseberg](https://x.com/felixrieseberg) · [Peter Steinberger](https://x.com/steipete) · [Ryo Lu](https://x.com/ryolu_) · [jason](https://x.com/jxnlco) · [Nan Yu](https://x.com/thenanyu) · [Guillermo Rauch](https://x.com/rauchg) · [Armin Ronacher ⇌](https://x.com/mitsuhiko) · [Mitchell Hashimoto](https://x.com/mitchellh) · [Aaron Levie](https://x.com/levie) · [Simon Willison](https://x.com/simonw) · [Sam Altman](https://x.com/sama)
@@ -235,8 +235,8 @@ brief update                      # ローカル git クローンを安全に早
 
 ## ドキュメントとリファレンス
 
-- **配信レシピ集（Telegram、Email、Feishu、Slack、Discord、Obsidian）**：[`docs/DELIVERY_RECIPES.md`](./docs/DELIVERY_RECIPES.md)
-- **6 コマンド CLI・3 層検証・BYOK・ヘッドレス自動化リファレンス**：[`docs/REFERENCE.md`](./docs/REFERENCE.md)
+- **配信レシピ集**：[`docs/DELIVERY_RECIPES.md`](./docs/DELIVERY_RECIPES.md)
+- **6 コマンド CLI・3 層検証・BYOK・自動定時配信リファレンス**：[`docs/REFERENCE.md`](./docs/REFERENCE.md)
 - **コントリビュート・モジュール構成・オフライン検証ゲート**：[`CONTRIBUTING.md`](./CONTRIBUTING.md)
-- **逐語トランスクリプト・図解付き長文記事生成**：[`youtube-transcript-scraper-and-summary`](https://github.com/hishirley421/youtube-transcript-scraper-and-summary)
-- **Agent Skill・プロンプト・設定ファイル**：[`SKILL.md`](./SKILL.md) · [`prompts/`](./prompts/) · [`.env.example`](./.env.example) · [`LICENSE`](./LICENSE)
+- **コアファイル＆ライセンス**：[`SKILL.md`](./SKILL.md) · [`prompts/`](./prompts/) · [`.env.example`](./.env.example) · [`LICENSE`](./LICENSE)
+- **関連リポジトリ（逐語トランスクリプト・図解付き長文記事生成）**：[`youtube-transcript-scraper-and-summary`](https://github.com/hishirley421/youtube-transcript-scraper-and-summary)

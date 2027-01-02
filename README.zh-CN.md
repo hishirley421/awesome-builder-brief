@@ -58,7 +58,7 @@
 | **3&nbsp;·&nbsp;开发者博客** | 14 个一线实验室与独立 Builder RSS 周报 | 实验室 PR 双层过滤、遇付费墙如实告知、可选 [`/socratic-tutor`](https://github.com/janestreet/agent_skills/tree/main/socratic-tutor) |
 | **4&nbsp;·&nbsp;GitHub&nbsp;&amp;&nbsp;HN** | 每日/每周 GitHub 飙升新星 + HN 热榜 Top 8 | 30 天已播去重、README 摘录与带署名的 HN 实战评论 |
 
-> **首日 0 API Key 开箱（`$0`）· 随时切换私有信源（BYOK）** — 直连托管公共源，自由指定任意输出语言（`zh`、`en`、`bilingual:<lang>` 等）；随时换成你自己的 X List、YouTube 频道、博客 RSS、写稿风格或推送渠道（对话内、Obsidian、Telegram、邮件、飞书、Slack、Discord）。
+> **首日 0 API Key 开箱（`$0`）· 随时切换私有信源（BYOK）** — 直连托管公共源，自由指定任意输出语言；随时换成你自己的 X List、YouTube 频道、博客 RSS、写稿风格或推送渠道。
 
 ---
 
@@ -180,9 +180,7 @@ brief update                      # 后续一键快进更新本地仓库与依�
 | `brief doctor` | 默认并发实时体检：Python、配置、新版检测、本地 AI 引擎登录态、密钥、LLM 端点及公共源 / YouTube 字幕连通性 |
 | `brief update [--check]` | 检查新版本或安全快进更新本地 git 仓库（`--ff-only`，依赖变更时自动重装 `.venv`） |
 
-> **零密钥云端公共源 vs. 独立 CLI 写稿与 BYOK**：默认起始信源（X、YouTube、博客 RSS 与 GitHub & HN）完全免费（`$0`，直读托管 `feeds` 公共源；Step 1 播客清单仅使用元数据，不消耗字幕额度）。运行 `brief config` 可自动扫描本机已登录的 Agent CLI，或选择 8 家主流厂商 API Key（Google、Anthropic、OpenAI、xAI、Kimi、Z.ai、DeepSeek、MiniMax 及自定义接口），支持实时拉取模型、按家族联动 Thinking Effort、国内备用端点自动切换，以及可选配置 `YOUTUBE_TRANSCRIPT_API_KEY`（`youtube-transcript.io` 每月 25 条免费额度，仅在 `brief deep` 免费字幕失败时兜底消费）；未配置模型或密钥时，`brief morning` 自动 0 密钥直读当日**云端实时信号雷达**（只读不污染账本）。如需换自己的 X List 实时抓 X，再于 `~/.awesome-builder-brief/.env` 填入 `SOCIALDATA_API_KEY`（约 `$3–4/月`）或 `X_BEARER_TOKEN`。
-
-> **中国大陆网络与代理说明**：`brief morning` 直连 GitHub 托管公共源，无需代理即可开箱；仅在使用 `brief deep` 拉取 YouTube 字幕时，国内网络需配置本地代理（`HTTPS_PROXY` / `HTTP_PROXY` 或开启系统 TUN 模式）。如遇拉取异常，运行 `brief doctor` 即可一键区分本地代理超时与云主机 IP 限流。
+> **零密钥云端公共源 vs. 独立 CLI 写稿与 BYOK**：默认起始信源（X、YouTube、博客 RSS 与 GitHub & HN）完全免费（`$0`，直读托管 `feeds` 公共源；Step 1 播客清单仅使用元数据，不消耗字幕额度）。运行 `brief config` 可自动扫描本机已登录的 Agent CLI，或选择 8 家主流厂商 API Key（Google、Anthropic、OpenAI、xAI、Kimi、Z.ai、DeepSeek、MiniMax 及自定义接口），支持实时拉取模型、按家族联动 Thinking Effort、国内备用端点自动切换，以及可选配置 `YOUTUBE_TRANSCRIPT_API_KEY`（[youtube-transcript.io](https://www.youtube-transcript.io) 每月 25 条免费额度，仅在 `brief deep` 调用免费 [youtube-transcript-api](https://github.com/jdepoix/youtube-transcript-api) 失败时兜底消费）；未配置模型或密钥时，`brief morning` 自动 0 密钥直读当日 **GitHub 托管公共源**。如需换自己的 X List 实时抓 X，再于 `~/.awesome-builder-brief/.env` 填入 [`SOCIALDATA_API_KEY`](https://socialdata.tools)（约 `$3–4/月`）或 [`X_BEARER_TOKEN`](https://developer.x.com)（官方按量计费，每日运行约 `$80–120/月`）。
 
 ---
 
@@ -190,8 +188,8 @@ brief update                      # 后续一键快进更新本地仓库与依�
 
 - **首日 0-Key 开箱（`$0`），随时切换私有信源（BYOK）** — 直读每日更新的托管公共源（支持英 / 中 / `bilingual:<lang>` 及任意语言），也可随时换成你自己的 X List、YouTube 频道与技术博客 RSS/Atom。
 - **真实上下文，而不是浅层标题链接清单** — 完整抓取 X 长文、作者自串、外链博客与高赞热评；把数小时技术播客变成「每周精选清单 + 3 层确定性校验 `[MM:SS]` 章节跳转导读」；双层过滤实验室 PR 噪音，遇付费墙如实标注绝不脑补。
-- **确定性工程护栏，而非只靠 Prompt 软约束** — 成稿在推送与写入去重状态前自动经过 URL 白名单核验、去 AI 腔与零运营噪音拦截、以及表格防折行归一化，并由百余项离线单测持续兜底。
-- **对话式 Agent 与无人值守自动化双栖** — 在 Claude Code、Codex、Cursor、Antigravity 或 OpenClaw 里一句话运行，也可用 `brief morning` 配合任意 LLM（`AGENT_CMD` 或零 SDK REST）与开箱即用的 Telegram、飞书、邮件、Slack、Discord、Obsidian 钩子定时推送。
+- **确定性工程护栏，而非只靠 Prompt 软约束** — 成稿在推送与写入去重状态前自动经过 URL 白名单核验、去 AI 腔与零运营噪音拦截，并由离线单测持续兜底。
+- **对话式 Agent 与无人值守自动化双栖** — 在 Claude Code、Codex、Cursor、Antigravity 或 OpenClaw 里一句话简易安装并随时运行，也可直接植入各 AI Agent 云端定时任务或本地调度，搭配 Telegram、飞书、邮件、Slack、Discord、Obsidian 等钩子定时推送。
 
 ---
 
@@ -207,11 +205,11 @@ brief update                      # 后续一键快进更新本地仓库与依�
 
 ## 默认起始信源
 
-> 仅供灵感参考 —— 把你自己的 X List、YouTube 频道或技术博客 RSS 发给你的 Agent，即可一键改造成你的专属简报。
+> 仅供灵感参考，后续可将你的 X List、YouTube 频道或技术博客 RSS 发给 Agent 即可一键定制你的专属简报。
 
 ### 初始 X List — 80 位 AI Builder
 
-精选 80 位一线模型研究者、开源维护者与 AI 产品工程师，每日与每周追踪高信噪比技术交锋。
+精选 80 位一线模型研究者、开源维护者与 AI 产品工程师，追踪高信噪比技术交锋。
 
 <!-- ROSTER:X:START -->
 [Tibo](https://x.com/thsottiaux) · [SemiAnalysis](https://x.com/SemiAnalysis_) · [Artificial Analysis](https://x.com/ArtificialAnlys) · [Unsloth AI](https://x.com/UnslothAI) · [METR](https://x.com/METR_Evals) · [Woosuk Kwon](https://x.com/woosuk_k) · [Noam Shazeer](https://x.com/NoamShazeer) · [Zach Lloyd](https://x.com/zachlloydtweets) · [Alex Albert](https://x.com/alexalbert__) · [Aman Sanger](https://x.com/amanrsanger) · [Hyung Won Chung](https://x.com/hwchung27) · [Jason Wei](https://x.com/_jasonwei) · [Emil Kowalski](https://x.com/emilkowalski) · [Philipp Schmid](https://x.com/_philschmid) · [Geoffrey Hinton](https://x.com/geoffreyhinton) · [Sergey Levine](https://x.com/svlevine) · [cat](https://x.com/_catwu) · [Sholto Douglas](https://x.com/_sholtodouglas) · [Lianmin Zheng](https://x.com/lm_zheng) · [Jeff Dean](https://x.com/JeffDean) · [DAIR.AI](https://x.com/dair_ai) · [Dario Amodei](https://x.com/DarioAmodei) · [Noam Brown](https://x.com/polynoamial) · [Mihail Eric](https://x.com/mihail_eric) · [Aravind Srinivas](https://x.com/AravSrinivas) · [Amanda Askell](https://x.com/AmandaAskell) · [Junyang Lin](https://x.com/JustinLin610) · [Oriol Vinyals](https://x.com/OriolVinyalsML) · [Craig Weiss](https://x.com/craigweiss) · [Georgi Gerganov](https://x.com/ggerganov) · [Brett Adcock](https://x.com/adcock_brett) · [Nathan Lambert](https://x.com/natolambert) · [hardmaru](https://x.com/hardmaru) · [lauren](https://x.com/poteto) · [Michael Truell](https://x.com/mntruell) · [Harrison Chase](https://x.com/hwchase17) · [Chelsea Finn](https://x.com/chelseabfinn) · [Trenton Bricken](https://x.com/TrentonBricken) · [Ilya Sutskever](https://x.com/ilyasut) · [Demis Hassabis](https://x.com/demishassabis) · [Rowan Cheung](https://x.com/rowancheung) · [Stratechery](https://x.com/stratechery) · [Jim Fan](https://x.com/DrJimFan) · [Sebastian Raschka](https://x.com/rasbt) · [Hamel Husain](https://x.com/HamelHusain) · [Alexandr Wang](https://x.com/alexandr_wang) · [Tri Dao](https://x.com/tri_dao) · [Jerry Liu](https://x.com/jerryjliu0) · [Thariq](https://x.com/trq212) · [Matt Pocock](https://x.com/mattpocockuk) · [Logan Kilpatrick](https://x.com/OfficialLoganK) · [Josh Woodward](https://x.com/joshwoodward) · [clem 🤗](https://x.com/ClementDelangue) · [Mira Murati](https://x.com/miramurati) · [Amjad Masad](https://x.com/amasad) · [Boris Cherny](https://x.com/bcherny) · [Fei-Fei Li](https://x.com/drfeifei) · [Lilian Weng](https://x.com/lilianweng) · [Anton Osika](https://x.com/antonosika) · [Julian Lehr](https://x.com/julianlehr) · [Soumith Chintala](https://x.com/soumithchintala) · [François Chollet](https://x.com/fchollet) · [Yann LeCun](https://x.com/ylecun) · [Ethan Mollick](https://x.com/emollick) · [Addy Osmani](https://x.com/addyosmani) · [Eugene Yan](https://x.com/eugeneyan) · [Andrej Karpathy](https://x.com/karpathy) · [swyx](https://x.com/swyx) · [Gergely Orosz](https://x.com/GergelyOrosz) · [Felix Rieseberg](https://x.com/felixrieseberg) · [Peter Steinberger](https://x.com/steipete) · [Ryo Lu](https://x.com/ryolu_) · [jason](https://x.com/jxnlco) · [Nan Yu](https://x.com/thenanyu) · [Guillermo Rauch](https://x.com/rauchg) · [Armin Ronacher ⇌](https://x.com/mitsuhiko) · [Mitchell Hashimoto](https://x.com/mitchellh) · [Aaron Levie](https://x.com/levie) · [Simon Willison](https://x.com/simonw) · [Sam Altman](https://x.com/sama)
@@ -237,8 +235,8 @@ brief update                      # 后续一键快进更新本地仓库与依�
 
 ## 完整技术参考
 
-- **即插即用推送配方（Telegram、邮件、飞书、Slack、Discord、Obsidian）**：[`docs/DELIVERY_RECIPES.md`](./docs/DELIVERY_RECIPES.md)
-- **6 命令 CLI、三层验真机制、BYOK 与无头定时任务**：[`docs/REFERENCE.md`](./docs/REFERENCE.md)
+- **即插即用推送配方**：[`docs/DELIVERY_RECIPES.md`](./docs/DELIVERY_RECIPES.md)
+- **6 命令 CLI、三层验真机制、BYOK 与无人值守定时任务**：[`docs/REFERENCE.md`](./docs/REFERENCE.md)
 - **参与贡献、模块结构与离线校验门禁**：[`CONTRIBUTING.md`](./CONTRIBUTING.md)
-- **完整逐字稿与图文出版级长文**：[`youtube-transcript-scraper-and-summary`](https://github.com/hishirley421/youtube-transcript-scraper-and-summary)
-- **Agent 技能、写稿提示词与配置模板**：[`SKILL.md`](./SKILL.md) · [`prompts/`](./prompts/) · [`.env.example`](./.env.example) · [`LICENSE`](./LICENSE)
+- **项目核心文件与协议**：[`SKILL.md`](./SKILL.md) · [`prompts/`](./prompts/) · [`.env.example`](./.env.example) · [`LICENSE`](./LICENSE)
+- **扩展仓库（完整逐字稿与图文出版级长文）**：[`youtube-transcript-scraper-and-summary`](https://github.com/hishirley421/youtube-transcript-scraper-and-summary)

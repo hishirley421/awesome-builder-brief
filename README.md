@@ -58,7 +58,7 @@
 | **3&nbsp;·&nbsp;Builder&nbsp;Blogs** | Weekly shortlist across 14 lab & independent RSS feeds | Dual-layer lab PR filter, paywall-honest, optional [`/socratic-tutor`](https://github.com/janestreet/agent_skills/tree/main/socratic-tutor) |
 | **4&nbsp;·&nbsp;GitHub&nbsp;&amp;&nbsp;HN** | Daily/weekly rising GitHub repos + Hacker News Top 8 | 30-day newcomer dedup, README excerpts & attributed HN viewpoints |
 
-> **Zero-key Day 1 (`$0`) · Fully customizable (`BYOK`)** — Starts free on rolling central feeds in any output language (`en`, `zh`, `bilingual:<lang>`, or any target language). Swap in your own X List, YouTube channels, RSS blogs, prompts, or push target (in-chat, Obsidian, Telegram, Email, Feishu, Slack, Discord) anytime.
+> **Zero-key Day 1 (`$0`) · Fully customizable (`BYOK`)** — Starts free on rolling central feeds in any output language. Swap in your own X List, YouTube channels, RSS blogs, prompts, or push target anytime.
 
 ---
 
@@ -180,7 +180,7 @@ brief update                      # safely fast-forward this git clone anytime (
 | `brief doctor` | Live concurrent health scan: Python, config, release updates, local AI engines, keys, LLM endpoint & feed/YouTube caption connectivity |
 | `brief update [--check]` | Check for new releases or safely fast-forward this git clone (`--ff-only`, auto-reinstalls `.venv` if dependencies change) |
 
-> **Zero-Key Cloud Feeds vs. Standalone CLI Drafting & BYOK**: Starter sources (X, YouTube, Blog RSS, and GitHub & HN) run free (`$0`) via the rolling central `feeds` branch (Step-1 podcast shortlists are metadata-only, zero transcript quota spent). Run `brief config` to pick a signed-in local Agent CLI or an API key from 8 mainstream providers (Google, Anthropic, OpenAI, xAI, Kimi, Z.ai, DeepSeek, MiniMax, plus custom endpoints) with live model discovery, per-family Thinking Effort, and an optional `YOUTUBE_TRANSCRIPT_API_KEY` fallback (`youtube-transcript.io`, 25 free videos/mo — only consumed by `brief deep` when free captions fail). When no engine or key is configured, `brief morning` renders today's read-only **Live Cloud Signal Radar** at `$0`. To track your own X List live, add `SOCIALDATA_API_KEY` (~`$3–4/mo`) or `X_BEARER_TOKEN` in `~/.awesome-builder-brief/.env`.
+> **Zero-Key Cloud Feeds vs. Standalone CLI Drafting & BYOK**: Starter sources (X, YouTube, Blog RSS, and GitHub & HN) run free (`$0`) via the rolling central `feeds` branch (Step-1 podcast shortlists are metadata-only, zero transcript quota spent). Run `brief config` to pick a signed-in local Agent CLI or an API key from 8 mainstream providers (Google, Anthropic, OpenAI, xAI, Kimi, Z.ai, DeepSeek, MiniMax, plus custom endpoints) with live model discovery, per-family Thinking Effort, and an optional `YOUTUBE_TRANSCRIPT_API_KEY` fallback ([youtube-transcript.io](https://www.youtube-transcript.io), 25 free videos/mo — only consumed by `brief deep` when free [youtube-transcript-api](https://github.com/jdepoix/youtube-transcript-api) fails). When no engine or key is configured, `brief morning` reads today's **GitHub-hosted central feeds** directly at `$0`. To track your own X List live, add [`SOCIALDATA_API_KEY`](https://socialdata.tools) (~`$3–4/mo`) or [`X_BEARER_TOKEN`](https://developer.x.com) (official pay-per-use, ~`$80–120/mo` for daily runs) in `~/.awesome-builder-brief/.env`.
 
 ---
 
@@ -188,8 +188,8 @@ brief update                      # safely fast-forward this git clone anytime (
 
 - **Zero-key Day 1 (`$0`), full BYOK anytime** — Start immediately on rolling central feeds (`en` / `zh` / `bilingual:<lang>` / any language), and swap in your own X List, YouTube channels, or RSS/Atom blogs whenever your focus shifts.
 - **Real context, not shallow link lists** — Captures full X Articles, author threads, linked blogs, and top replies; turns multi-hour podcasts into a weekly shortlist plus 3-layer timestamp-verified `[MM:SS]` chapter jump guides; filters lab PR noise and never fabricates behind paywalls.
-- **Deterministic guardrails, not prompt-only hopes** — Every digest passes deterministic URL whitelisting, anti-cliché/anti-vanity checks, and automatic non-breaking Markdown table formatting before delivery or dedup commit, backed by 100+ offline unit tests.
-- **Works in chat OR headless automation** — Run conversationally inside Claude Code, Codex, Cursor, Antigravity, or OpenClaw, or schedule headless `brief morning` with your own LLM (`AGENT_CMD` or zero-SDK REST) and turnkey hooks for Telegram, Email, Feishu, Slack, Discord, and Obsidian.
+- **Deterministic guardrails, not prompt-only hopes** — Every digest passes deterministic URL whitelisting and anti-cliché/anti-vanity checks before delivery or dedup commit, backed by offline unit tests.
+- **Works in chat OR headless automation** — Install and run with one sentence inside Claude Code, Codex, Cursor, Antigravity, or OpenClaw, or plug directly into AI Agent cloud automations and local schedules with turnkey hooks for Telegram, Email, Feishu, Slack, Discord, and Obsidian.
 
 ---
 
@@ -205,11 +205,11 @@ brief update                      # safely fast-forward this git clone anytime (
 
 ## Starter Sources
 
-> Inspiration only — send your agent your own X List, YouTube channels, or RSS/Atom blogs to turn this into your personal brief.
+> Inspiration only — send your agent your own X List, YouTube channels, or RSS/Atom blogs anytime to customize this into your personal brief.
 
 ### Starter X List — 80 Builders
 
-Curated frontier researchers, open-source maintainers, and AI product engineers tracked daily and weekly for technical debates.
+Curated frontier researchers, open-source maintainers, and AI product engineers tracked for technical debates.
 
 <!-- ROSTER:X:START -->
 [Tibo](https://x.com/thsottiaux) · [SemiAnalysis](https://x.com/SemiAnalysis_) · [Artificial Analysis](https://x.com/ArtificialAnlys) · [Unsloth AI](https://x.com/UnslothAI) · [METR](https://x.com/METR_Evals) · [Woosuk Kwon](https://x.com/woosuk_k) · [Noam Shazeer](https://x.com/NoamShazeer) · [Zach Lloyd](https://x.com/zachlloydtweets) · [Alex Albert](https://x.com/alexalbert__) · [Aman Sanger](https://x.com/amanrsanger) · [Hyung Won Chung](https://x.com/hwchung27) · [Jason Wei](https://x.com/_jasonwei) · [Emil Kowalski](https://x.com/emilkowalski) · [Philipp Schmid](https://x.com/_philschmid) · [Geoffrey Hinton](https://x.com/geoffreyhinton) · [Sergey Levine](https://x.com/svlevine) · [cat](https://x.com/_catwu) · [Sholto Douglas](https://x.com/_sholtodouglas) · [Lianmin Zheng](https://x.com/lm_zheng) · [Jeff Dean](https://x.com/JeffDean) · [DAIR.AI](https://x.com/dair_ai) · [Dario Amodei](https://x.com/DarioAmodei) · [Noam Brown](https://x.com/polynoamial) · [Mihail Eric](https://x.com/mihail_eric) · [Aravind Srinivas](https://x.com/AravSrinivas) · [Amanda Askell](https://x.com/AmandaAskell) · [Junyang Lin](https://x.com/JustinLin610) · [Oriol Vinyals](https://x.com/OriolVinyalsML) · [Craig Weiss](https://x.com/craigweiss) · [Georgi Gerganov](https://x.com/ggerganov) · [Brett Adcock](https://x.com/adcock_brett) · [Nathan Lambert](https://x.com/natolambert) · [hardmaru](https://x.com/hardmaru) · [lauren](https://x.com/poteto) · [Michael Truell](https://x.com/mntruell) · [Harrison Chase](https://x.com/hwchase17) · [Chelsea Finn](https://x.com/chelseabfinn) · [Trenton Bricken](https://x.com/TrentonBricken) · [Ilya Sutskever](https://x.com/ilyasut) · [Demis Hassabis](https://x.com/demishassabis) · [Rowan Cheung](https://x.com/rowancheung) · [Stratechery](https://x.com/stratechery) · [Jim Fan](https://x.com/DrJimFan) · [Sebastian Raschka](https://x.com/rasbt) · [Hamel Husain](https://x.com/HamelHusain) · [Alexandr Wang](https://x.com/alexandr_wang) · [Tri Dao](https://x.com/tri_dao) · [Jerry Liu](https://x.com/jerryjliu0) · [Thariq](https://x.com/trq212) · [Matt Pocock](https://x.com/mattpocockuk) · [Logan Kilpatrick](https://x.com/OfficialLoganK) · [Josh Woodward](https://x.com/joshwoodward) · [clem 🤗](https://x.com/ClementDelangue) · [Mira Murati](https://x.com/miramurati) · [Amjad Masad](https://x.com/amasad) · [Boris Cherny](https://x.com/bcherny) · [Fei-Fei Li](https://x.com/drfeifei) · [Lilian Weng](https://x.com/lilianweng) · [Anton Osika](https://x.com/antonosika) · [Julian Lehr](https://x.com/julianlehr) · [Soumith Chintala](https://x.com/soumithchintala) · [François Chollet](https://x.com/fchollet) · [Yann LeCun](https://x.com/ylecun) · [Ethan Mollick](https://x.com/emollick) · [Addy Osmani](https://x.com/addyosmani) · [Eugene Yan](https://x.com/eugeneyan) · [Andrej Karpathy](https://x.com/karpathy) · [swyx](https://x.com/swyx) · [Gergely Orosz](https://x.com/GergelyOrosz) · [Felix Rieseberg](https://x.com/felixrieseberg) · [Peter Steinberger](https://x.com/steipete) · [Ryo Lu](https://x.com/ryolu_) · [jason](https://x.com/jxnlco) · [Nan Yu](https://x.com/thenanyu) · [Guillermo Rauch](https://x.com/rauchg) · [Armin Ronacher ⇌](https://x.com/mitsuhiko) · [Mitchell Hashimoto](https://x.com/mitchellh) · [Aaron Levie](https://x.com/levie) · [Simon Willison](https://x.com/simonw) · [Sam Altman](https://x.com/sama)
@@ -235,8 +235,8 @@ Official engineering labs paired with independent practitioner essays across sys
 
 ## Docs & Advanced Reference
 
-- **Turnkey Delivery Recipes (Telegram, Email, Feishu, Slack, Discord, Obsidian)**: [`docs/DELIVERY_RECIPES.md`](./docs/DELIVERY_RECIPES.md)
-- **Full 6-Command CLI, 3-Layer Verification, BYOK & Headless Automation**: [`docs/REFERENCE.md`](./docs/REFERENCE.md)
+- **Turnkey Delivery Recipes**: [`docs/DELIVERY_RECIPES.md`](./docs/DELIVERY_RECIPES.md)
+- **Full 6-Command CLI, 3-Layer Verification, BYOK & Scheduled Automation**: [`docs/REFERENCE.md`](./docs/REFERENCE.md)
 - **Contributing, Module Map & Verification Gates**: [`CONTRIBUTING.md`](./CONTRIBUTING.md)
-- **Verbatim Transcripts & Long-Form Illustrated Articles**: [`youtube-transcript-scraper-and-summary`](https://github.com/hishirley421/youtube-transcript-scraper-and-summary)
-- **Agent Skill, Prompts & Config**: [`SKILL.md`](./SKILL.md) · [`prompts/`](./prompts/) · [`.env.example`](./.env.example) · [`LICENSE`](./LICENSE)
+- **Core Skill, Prompts, Config & License**: [`SKILL.md`](./SKILL.md) · [`prompts/`](./prompts/) · [`.env.example`](./.env.example) · [`LICENSE`](./LICENSE)
+- **Companion Repo (Verbatim Transcripts & Long-Form Illustrated Articles)**: [`youtube-transcript-scraper-and-summary`](https://github.com/hishirley421/youtube-transcript-scraper-and-summary)
